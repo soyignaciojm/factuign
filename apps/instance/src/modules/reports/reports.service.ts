@@ -376,6 +376,19 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
     return data;
   }
 
+  /** Marca como hecha (o deshace) una tarea de un informe de reunión. */
+  async setMeetingTaskDone(tenantId: string, id: string, body: { p?: number; t?: number; done?: boolean }) {
+    const { data: row } = await this.client.from('design_reports').select('full_analysis').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
+    const a: any = row?.full_analysis;
+    const task = a?.kind === 'meeting' ? a.responsibilities?.[Number(body.p)]?.tasks?.[Number(body.t)] : undefined;
+    if (!task) throw new BadRequestException('Tarea no encontrada en el informe');
+    if (body.done === false) { delete task.done; delete task.done_at; }
+    else { task.done = true; task.done_at = new Date().toISOString(); }
+    const { error } = await this.client.from('design_reports').update({ full_analysis: a }).eq('id', id).eq('tenant_id', tenantId);
+    if (error) throw new BadRequestException(error.message);
+    return { ok: true, done: !!task.done };
+  }
+
   list(tenantId: string, q: any) {
     return this.sb.paginate(
       'design_reports', tenantId,

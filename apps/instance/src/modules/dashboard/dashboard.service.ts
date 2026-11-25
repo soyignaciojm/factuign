@@ -69,8 +69,11 @@ export class DashboardService {
         .order('created_at', { ascending: false }).limit(60),
     ]);
 
-    type Item = { kind: 'delivery' | 'session' | 'meeting_date' | 'task'; date: string; days: number; time: string; title: string; context: string; client: string; link: string };
+    type Ref = { type: 'report'; report_id: string; p: number; t: number } | { type: 'task'; id: string };
+    type Item = { kind: 'delivery' | 'session' | 'meeting_date' | 'task'; date: string; days: number; time: string; title: string; context: string; client: string; link: string; ref?: Ref };
     const items: Item[] = [];
+    // Tareas sin fecha: no caben en la línea de tiempo, van en su propia lista.
+    const undated: { title: string; context: string; client: string; link: string; ref: Ref }[] = [];
 
     const open = ((projects ?? []) as any[]).map(p => {
       const sections: any[] = Array.isArray(p.sections) ? p.sections : [];
@@ -113,12 +116,30 @@ export class DashboardService {
         const time = /\d{2}:\d{2}/.exec(String(d.date).slice(10))?.[0] ?? '';
         items.push({ kind: 'meeting_date', date: d.date.slice(0, 10), days: n, time, title: d.what, context: `${a.title}${d.who ? ` · ${d.who}` : ''}`, client, link: `/quotes/report/${r.id}` });
       }
-      for (const p of a.responsibilities ?? []) for (const t of p.tasks ?? []) {
-        if (!isIso(t.due)) continue;
+      (a.responsibilities ?? []).forEach((p: any, pi: number) => (p.tasks ?? []).forEach((t: any, ti: number) => {
+        if (t.done) return;
+        const ref: Ref = { type: 'report', report_id: r.id, p: pi, t: ti };
+        const context = `${p.participant} · ${a.title}`;
+        if (!isIso(t.due)) { undated.push({ title: t.task, context, client, link: `/quotes/report/${r.id}`, ref }); return; }
         const n = daysTo(t.due);
-        if (n < -7 || n > HORIZON) continue;
-        items.push({ kind: 'task', date: t.due.slice(0, 10), days: n, time: '', title: t.task, context: `${p.participant} · ${a.title}`, client, link: `/quotes/report/${r.id}` });
-      }
+        // Ahora se pueden completar: las atrasadas siguen visibles (hasta 60 días) hasta que se marquen.
+        if (n < -60 || n > HORIZON) return;
+        items.push({ kind: 'task', date: t.due.slice(0, 10), days: n, time: '', title: t.task, context, client, link: `/quotes/report/${r.id}`, ref });
+      }));
+    }
+
+    // Tareas sueltas (tabla `tasks`, migración 027). Si la tabla aún no existe, simplemente no hay ninguna.
+    const { data: loose, error: looseErr } = await this.sb.from('tasks')
+      .select('id, title, due_date, due_time, client:clients(name), project:projects(name)')
+      .eq('tenant_id', tenantId).is('done_at', null);
+    for (const t of (looseErr ? [] : loose ?? []) as any[]) {
+      const ref: Ref = { type: 'task', id: t.id };
+      const context = t.project?.name ?? 'Tarea propia';
+      const client = t.client?.name ?? '';
+      if (!isIso(t.due_date)) { undated.push({ title: t.title, context, client, link: '', ref }); continue; }
+      const n = daysTo(t.due_date);
+      if (n > HORIZON) continue;
+      items.push({ kind: 'task', date: t.due_date.slice(0, 10), days: n, time: t.due_time ? String(t.due_time).slice(0, 5) : '', title: t.title, context, client, link: '', ref });
     }
 
     items.sort((x, y) => x.date.localeCompare(y.date) || (x.time || '99').localeCompare(y.time || '99'));
@@ -128,6 +149,8 @@ export class DashboardService {
       projects: open,
       overdue: items.filter(i => i.days < 0),
       upcoming: items.filter(i => i.days >= 0),
+      undated: undated.slice(0, 15),
+      tasks_ready: !looseErr,
       counts: { active: open.filter(p => p.status === 'active').length, draft: open.filter(p => p.status === 'draft').length },
     };
   }

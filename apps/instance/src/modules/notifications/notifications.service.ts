@@ -343,6 +343,48 @@ export class NotificationsService {
     this.logger.log(`Project deadlines email → ${opts.to} (${opts.items.length})`);
   }
 
+  /** Informe de reunión a los participantes: resumen, tareas y fechas en el cuerpo, y el PDF adjunto. */
+  async sendMeetingReportEmail(opts: { to: string[]; report: any; message?: string; primaryColor?: string; pdf?: Buffer }): Promise<{ ok: boolean; error?: string }> {
+    const transporter = this.getTransporter();
+    if (!transporter) return { ok: false, error: 'El correo saliente (SMTP) no está configurado en Ajustes → Integraciones.' };
+    const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const r = opts.report ?? {};
+    const color = opts.primaryColor ?? '#6366f1';
+    const d = (v: string) => /^\d{4}-\d{2}-\d{2}/.test(v ?? '') ? new Date(Date.UTC(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10))).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }) + v.slice(10) : (v ?? '');
+    const h = (t: string) => `<h2 style="font-size:15px;color:${color};margin:22px 0 8px">${t}</h2>`;
+    const tasks = (r.responsibilities ?? []).filter((p: any) => p.tasks?.length).map((p: any) =>
+      `<p style="margin:10px 0 4px;font-weight:700;color:#111827">${esc(p.participant)}</p><ul style="margin:0;padding-left:18px">${p.tasks.map((t: any) => `<li style="margin-bottom:3px">${esc(t.task)}${t.due ? ` <span style="color:#6b7280">— ${esc(d(t.due))}</span>` : ''}</li>`).join('')}</ul>`).join('');
+    const dates = (r.next_dates ?? []).map((x: any) => `<tr><td style="padding:6px 10px 6px 0;font-weight:700;white-space:nowrap;vertical-align:top">${esc(d(x.date))}</td><td style="padding:6px 0;vertical-align:top">${esc(x.what)}${x.who ? ` <span style="color:#6b7280">(${esc(x.who)})</span>` : ''}</td></tr>`).join('');
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#374151;font-size:14px;line-height:1.55">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Informe de reunión</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(r.title)}</h1>
+  ${r.meeting_date ? `<p style="margin:4px 0 0;color:rgba(255,255,255,.85);font-size:13px">${esc(d(r.meeting_date))}</p>` : ''}
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px">
+  ${opts.message ? `<p style="margin:0 0 16px;white-space:pre-wrap">${esc(opts.message)}</p>` : ''}
+  ${r.summary ? h('Resumen') + String(r.summary).split(/\n+/).map((p: string) => `<p style="margin:0 0 8px">${esc(p)}</p>`).join('') : ''}
+  ${(r.decisions ?? []).length ? h('Acuerdos') + `<ul style="margin:0;padding-left:18px">${r.decisions.map((x: string) => `<li style="margin-bottom:3px">${esc(x)}</li>`).join('')}</ul>` : ''}
+  ${tasks ? h('Qué aporta cada participante') + tasks : ''}
+  ${dates ? h('Próximas fechas') + `<table cellpadding="0" cellspacing="0" style="font-size:14px">${dates}</table>` : ''}
+  <p style="margin:24px 0 0;color:#9ca3af;font-size:12px">${opts.pdf ? 'El informe completo va adjunto en PDF.' : ''}</p>
+</td></tr></table></body></html>`;
+    const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+    const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+    const slug = String(r.title || 'reunion').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'reunion';
+    try {
+      await transporter.sendMail({
+        from: { name: 'Ignacio Jiménez', address }, to: opts.to, subject: `Informe de reunión: ${r.title ?? ''}`.trim(), html,
+        attachments: opts.pdf ? [{ filename: `informe-${slug}.pdf`, content: opts.pdf, contentType: 'application/pdf' }] : [],
+      });
+      this.logger.log(`Meeting report email → ${opts.to.length} destinatarios`);
+      return { ok: true };
+    } catch (err: any) {
+      this.logger.error(`Meeting report email: ${err.message}`);
+      return { ok: false, error: `El servidor de correo ha rechazado el envío: ${err.message}` };
+    }
+  }
+
   async sendQuoteSignedConfirmationEmail(opts: {
     to: string;
     clientName: string;

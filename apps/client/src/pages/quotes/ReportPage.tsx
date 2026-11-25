@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { ArrowLeft, Sparkles, Loader2, Download, Pencil, Save, X, Plus, Trash2, Users, CalendarDays } from 'lucide-react';
+import { ArrowLeft, Sparkles, Loader2, Download, Pencil, Save, X, Plus, Trash2, Users, CalendarDays, Send, Check as CheckIcon } from 'lucide-react';
 
 interface MeetingReport {
   kind: 'meeting';
@@ -13,7 +13,8 @@ interface MeetingReport {
   key_points: string[];
   decisions: string[];
   execution: { step: string; detail: string; owner: string; when: string }[];
-  responsibilities: { participant: string; tasks: { task: string; due: string }[] }[];
+  responsibilities: { participant: string; tasks: { task: string; due: string; done?: boolean; done_at?: string }[] }[];
+  sent?: { at: string; to: string[] }[];
   next_dates: { date: string; what: string; who: string }[];
   open_questions: string[];
 }
@@ -109,6 +110,53 @@ function NewReport() {
   );
 }
 
+/* ── Enviar el informe por correo ────────────────────────────── */
+function SendModal({ id, defaultTo, onClose }: { id: string; defaultTo: string; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [to, setTo] = useState(defaultTo);
+  const [message, setMessage] = useState('Hola,\n\nOs paso el informe de la reunión con los acuerdos, lo que aporta cada uno y las próximas fechas.\n\nUn saludo,\nIgnacio');
+  const send = useMutation({
+    mutationFn: () => api.post(`/reports/meeting/${id}/send`, { to: to.split(/[,;\s]+/).filter(Boolean), message }, { timeout: 90000 }).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['report', id] }),
+  });
+  const list = to.split(/[,;\s]+/).filter(Boolean);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-bold text-gray-900">Enviar el informe por correo</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar"><X size={18}/></button>
+        </div>
+        {send.isSuccess ? (
+          <>
+            <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-3">
+              Enviado a {send.data.sent_to.join(', ')}{send.data.with_pdf ? ', con el PDF adjunto.' : '. El PDF no se pudo generar y ha ido sin adjunto.'}
+            </p>
+            <div className="flex justify-end mt-4"><button onClick={onClose} className="btn-primary">Cerrar</button></div>
+          </>
+        ) : (
+          <>
+            <label className="label" htmlFor="send-to">Para</label>
+            <textarea id="send-to" value={to} onChange={e => setTo(e.target.value)} rows={2} className="input text-sm"
+              placeholder="correo1@empresa.com, correo2@empresa.com"/>
+            <p className="text-xs text-gray-400 mt-1 mb-3">Separa las direcciones con comas. {list.length} {list.length === 1 ? 'destinatario' : 'destinatarios'}.</p>
+            <label className="label" htmlFor="send-msg">Mensaje</label>
+            <textarea id="send-msg" value={message} onChange={e => setMessage(e.target.value)} rows={6} className="input text-sm"/>
+            <p className="text-xs text-gray-400 mt-1">Debajo del mensaje van el resumen, los acuerdos, las tareas de cada uno y las fechas. El informe completo se adjunta en PDF.</p>
+            {send.isError && <p className="text-sm text-red-600 mt-2">{errorText(send.error, 'No se ha podido enviar. Inténtalo de nuevo.')}</p>}
+            <div className="flex justify-end gap-2 mt-4">
+              <button onClick={onClose} className="btn-ghost">Cancelar</button>
+              <button onClick={() => send.mutate()} disabled={!list.length || send.isPending} className="btn-primary disabled:opacity-40">
+                {send.isPending ? <Loader2 size={14} className="animate-spin"/> : <Send size={14}/>} {send.isPending ? 'Enviando…' : 'Enviar'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ── Piezas de la vista ──────────────────────────────────────── */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -147,11 +195,17 @@ function ViewReport({ id }: { id: string }) {
   const [draft, setDraft] = useState<MeetingReport | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
   const [clientId, setClientId] = useState<string>('');
+  const [sending, setSending] = useState(false);
 
   const { data: clients } = useQuery({
     queryKey: ['clients-options'],
     queryFn: () => api.get('/clients', { params: { limit: 200 } }).then(r => r.data?.data ?? []),
     enabled: editing,
+  });
+
+  const toggleTask = useMutation({
+    mutationFn: (v: { p: number; t: number; done: boolean }) => api.put(`/reports/meeting/${id}/task`, v),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['report', id] }); qc.invalidateQueries({ queryKey: ['dashboard-agenda'] }); },
   });
 
   const { data, isLoading, isError } = useQuery({
@@ -206,6 +260,7 @@ function ViewReport({ id }: { id: string }) {
           ) : (
             <>
               <button onClick={() => setEditing(true)} className="btn-ghost text-sm"><Pencil size={14}/> Editar</button>
+              <button onClick={() => setSending(true)} className="btn-ghost text-sm"><Send size={14}/> Enviar por correo</button>
               <button onClick={() => pdf.mutate()} disabled={pdf.isPending} className="btn-primary text-sm disabled:opacity-40">
                 {pdf.isPending ? <Loader2 size={14} className="animate-spin"/> : <Download size={14}/>} Descargar PDF
               </button>
@@ -336,9 +391,14 @@ function ViewReport({ id }: { id: string }) {
                 <p className="text-sm font-semibold text-gray-900 mb-2">{p.participant}</p>
                 <ul className="space-y-1.5">
                   {p.tasks.map((t, k) => (
-                    <li key={k} className="text-sm text-gray-700 flex gap-2">
-                      <span className="text-gray-300">•</span>
-                      <span>{t.task}{t.due && <span className="text-xs text-gray-400"> — {niceDate(t.due)}</span>}</span>
+                    <li key={k} className="text-sm text-gray-700 flex gap-2 items-start">
+                      <button type="button" disabled={toggleTask.isPending}
+                        onClick={() => toggleTask.mutate({ p: i, t: k, done: !t.done })}
+                        aria-label={t.done ? `Desmarcar: ${t.task}` : `Marcar como hecha: ${t.task}`} aria-pressed={!!t.done}
+                        className={`mt-0.5 w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 ${t.done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-gray-300 hover:border-emerald-500'}`}>
+                        {t.done ? <CheckIcon size={11} strokeWidth={3}/> : null}
+                      </button>
+                      <span className={t.done ? 'line-through text-gray-400' : ''}>{t.task}{t.due && <span className="text-xs text-gray-400"> — {niceDate(t.due)}</span>}</span>
                     </li>
                   ))}
                 </ul>
@@ -382,6 +442,14 @@ function ViewReport({ id }: { id: string }) {
             : <ul className="list-disc pl-5 text-sm text-gray-700 space-y-1">{r.open_questions.map((k, i) => <li key={i}>{k}</li>)}</ul>}
         </Section>
       )}
+
+      {(report.sent ?? []).length > 0 && (
+        <p className="text-xs text-gray-400">
+          Enviado por correo: {(report.sent ?? []).slice(-3).map(x => `${new Date(x.at).toLocaleDateString('es-ES')} a ${x.to.join(', ')}`).join(' · ')}
+        </p>
+      )}
+
+      {sending && <SendModal id={id} defaultTo={data.client?.email ?? ''} onClose={() => setSending(false)}/>}
 
       <div className="card p-5">
         <button type="button" className="text-sm font-semibold text-gray-600 hover:text-gray-900" aria-expanded={showTranscript}
