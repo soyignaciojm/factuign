@@ -1,0 +1,31 @@
+{
+  "name": "factuign",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev:instance": "pnpm --filter instance dev",
+    "build:instance": "pnpm --filter instance build",
+    "db:migrate": "node db/apply-migrations.js",
+    "setup": "node scripts/setup.js",
+    "setup:migrate": "supabase db push --yes",
+    "build:client": "pnpm --filter client build",
+    "dev:client": "pnpm --filter client dev",
+    "dev": "concurrently \"pnpm dev:instance\" \"pnpm dev:client\"",
+    "generate-keys": "node scripts/generate-license-keys.js",
+    "db:migrate:cp": "SUPABASE_ACCESS_TOKEN=$SUPABASE_ACCESS_TOKEN supabase db push --yes"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@nestjs/core",
+      "msgpackr-extract",
+      "puppeteer",
+      "unrs-resolver",
+      "@swc/core",
+      "sharp"
+    ]
+  }
+}

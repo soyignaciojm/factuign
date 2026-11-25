@@ -1,0 +1,91 @@
+import { Controller, Get, Post, Param, Req, HttpCode, HttpStatus } from '@nestjs/common';
+import { PortalService } from './portal.service';
+import { Public } from '../auth/decorators/public.decorator';
+
+@Controller('portal')
+export class PortalController {
+  constructor(private svc: PortalService) {}
+
+  // ── Portal por factura individual ─────────────────────────────────────────
+  @Get('i/:invoiceId')
+  @Public()
+  getInvoice(@Param('invoiceId') id: string) {
+    return this.svc.getPublicInvoice(id);
+  }
+
+  @Post('i/:invoiceId/pay')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  payInvoice(@Param('invoiceId') id: string) {
+    return this.svc.createPortalPaymentIntent(id);
+  }
+
+  @Get('i/:invoiceId/status')
+  @Public()
+  invoiceStatus(@Param('invoiceId') id: string) {
+    return this.svc.getPaymentStatus(id);
+  }
+
+  // ── Portal del cliente (todas sus facturas) ───────────────────────────────
+  @Get('c/:clientId')
+  @Public()
+  getClientPortal(@Param('clientId') clientId: string) {
+    return this.svc.getClientPortal(clientId);
+  }
+
+  @Get('c/:clientId/invoice/:invoiceId')
+  @Public()
+  getClientInvoice(@Param('clientId') clientId: string, @Param('invoiceId') invoiceId: string) {
+    return this.svc.getClientInvoice(clientId, invoiceId);
+  }
+
+  @Get('c/:clientId/invoice/:invoiceId/pdf')
+  @Public()
+  getClientInvoicePdf(@Param('clientId') clientId: string, @Param('invoiceId') invoiceId: string) {
+    return this.svc.getInvoicePdfUrl(clientId, invoiceId);
+  }
+
+  @Post('c/:clientId/invoice/:invoiceId/pay')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  payClientInvoice(@Param('clientId') clientId: string, @Param('invoiceId') invoiceId: string) {
+    return this.svc.createPortalPaymentIntent(invoiceId, clientId);
+  }
+
+  // ── Portal de presupuestos ─────────────────────────────────────────────────
+
+  @Get('c/:clientId/quotes')
+  @Public()
+  getClientQuotes(@Param('clientId') clientId: string) {
+    return this.svc.getClientQuotes(clientId);
+  }
+
+  @Get('c/:clientId/quote/:quoteId')
+  @Public()
+  getClientQuote(@Param('clientId') clientId: string, @Param('quoteId') quoteId: string) {
+    return this.svc.getClientQuote(clientId, quoteId);
+  }
+
+  @Get('c/:clientId/quote/:quoteId/pdf')
+  @Public()
+  getQuotePdf(@Param('clientId') clientId: string, @Param('quoteId') quoteId: string) {
+    return this.svc.getQuotePdfUrl(clientId, quoteId);
+  }
+
+  @Get('c/:clientId/quote/:quoteId/report-pdf')
+  @Public()
+  getQuoteReportPdf(@Param('clientId') clientId: string, @Param('quoteId') quoteId: string) {
+    return this.svc.getQuoteReportPdf(clientId, quoteId);
+  }
+
+  @Post('c/:clientId/quote/:quoteId/accept')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  acceptQuote(@Req() req: any, @Param('clientId') clientId: string, @Param('quoteId') quoteId: string) {
+    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim()
+      || req.headers['x-real-ip']
+      || req.ip
+      || 'desconocida';
+    return this.svc.acceptQuote(clientId, quoteId, ip);
+  }
+}

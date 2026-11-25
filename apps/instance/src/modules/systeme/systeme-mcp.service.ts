@@ -1,0 +1,152 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import axios from 'axios';
+
+/**
+ * Cliente del servidor MCP oficial de Systeme.io (https://mcp.systeme.io/mcp).
+ * Autenticación con «MCP key» (Systeme.io → Ajustes → MCP & API keys → MCP keys), enviada como ?mcpKey=.
+ * Transporte Streamable HTTP: cada operación abre sesión (initialize) y llama a la herramienta.
+ */
+@Injectable()
+export class SystemeMcpService {
+  private readonly logger = new Logger(SystemeMcpService.name);
+  private readonly ENDPOINT = 'https://mcp.systeme.io/mcp';
+
+  constructor(private readonly config: ConfigService) {}
+
+  private key(override?: string): string {
+    return override || process.env.SYSTEME_IO_MCP_KEY || this.config.get<string>('SYSTEME_IO_MCP_KEY') || '';
+  }
+
+  get configured(): boolean { return !!this.key(); }
+
+  get leadTag(): string {
+    return (process.env.SYSTEME_IO_LEAD_TAG ?? this.config.get<string>('SYSTEME_IO_LEAD_TAG') ?? '').trim();
+  }
+
+  /** La respuesta puede llegar como JSON o como flujo SSE (`data: {...}`). */
+  private parse(body: unknown): any {
+    if (body && typeof body === 'object') return body;
+    const text = String(body ?? '');
+    const lines = text.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).filter(Boolean);
+    for (const l of lines.reverse()) {
+      try { const j = JSON.parse(l); if (j && (j.result !== undefined || j.error !== undefined)) return j; } catch { /* siguiente */ }
+    }
+    try { return JSON.parse(text); } catch { return null; }
+  }
+
+  private async rpc(key: string, method: string, params: unknown, sessionId?: string, notification = false) {
+    const res = await axios.post(
+      this.ENDPOINT,
+      notification ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: Date.now(), method, params },
+      {
+        params: { mcpKey: key },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+        },
+        timeout: 20000,
+        responseType: 'text',
+        transformResponse: [d => d],
+        validateStatus: s => s < 500,
+      },
+    );
+    if (res.status === 401 || res.status === 403) throw new Error('Systeme.io ha rechazado la MCP key (caducada o incorrecta)');
+    if (res.status >= 400) throw new Error(`Systeme.io MCP respondió ${res.status}`);
+    if (notification) return { session: sessionId, data: null };
+    const data = this.parse(res.data);
+    if (data?.error) throw new Error(data.error.message ?? 'Error del servidor MCP de Systeme.io');
+    return { session: (res.headers['mcp-session-id'] as string | undefined) ?? sessionId, data: data?.result };
+  }
+
+  private async open(key: string): Promise<string | undefined> {
+    const init = await this.rpc(key, 'initialize', {
+      protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'factuign', version: '1.0' },
+    });
+    await this.rpc(key, 'notifications/initialized', {}, init.session, true).catch(() => undefined);
+    return init.session;
+  }
+
+  /** Llama a una herramienta y devuelve su resultado ya interpretado (JSON si lo es). */
+  private async tool(key: string, session: string | undefined, name: string, args: Record<string, unknown>): Promise<any> {
+    const { data } = await this.rpc(key, 'tools/call', { name, arguments: args }, session);
+    const text = (data?.content ?? []).filter((c: any) => c?.type === 'text').map((c: any) => c.text).join('\n');
+    if (data?.isError) throw new Error(text.slice(0, 300) || `La herramienta ${name} ha fallado`);
+    if (data?.structuredContent) return data.structuredContent;
+    try { return JSON.parse(text); } catch { return text; }
+  }
+
+  private items(result: any): any[] {
+    if (Array.isArray(result)) return result;
+    return result?.items ?? result?.data ?? result?.results ?? [];
+  }
+
+  /** Prueba de conexión: abre sesión y cuenta las herramientas disponibles. */
+  async test(keyOverride?: string): Promise<{ ok: boolean; tools?: number; error?: string }> {
+    const key = this.key(keyOverride);
+    if (!key) return { ok: false, error: 'No hay MCP key configurada. Guárdala primero.' };
+    try {
+      const session = await this.open(key);
+      const { data } = await this.rpc(key, 'tools/list', {}, session);
+      return { ok: true, tools: (data?.tools ?? []).length };
+    } catch (e: any) {
+      return { ok: false, error: e.message };
+    }
+  }
+
+  /**
+   * Da de alta (o reutiliza) el contacto en Systeme.io y le pone la etiqueta configurada.
+   * No lanza: devuelve el motivo si algo falla, para no romper el flujo que lo llama.
+   */
+  async pushContact(c: { name?: string; email: string; phone?: string; tags?: string[] }): Promise<{ ok: boolean; contactId?: number; created?: boolean; missingTags?: string[]; error?: string }> {
+    const key = this.key();
+    if (!key) return { ok: false, error: 'sin MCP key' };
+    if (!c.email) return { ok: false, error: 'sin email' };
+    try {
+      const session = await this.open(key);
+
+      const found = this.items(await this.tool(key, session, 'get_contacts', { data: { email: c.email, limit: 10 } }));
+      let contactId: number | undefined = found[0]?.id;
+      const created = !contactId;
+
+      if (!contactId) {
+        const [first, ...rest] = (c.name ?? '').trim().split(/\s+/);
+        const fields = [
+          first ? { slug: 'first_name', value: first } : null,
+          rest.length ? { slug: 'surname', value: rest.join(' ') } : null,
+          c.phone ? { slug: 'phone_number', value: c.phone } : null,
+        ].filter(Boolean);
+        const res = await this.tool(key, session, 'create_contact', { data: { email: c.email, locale: 'es', fields } });
+        contactId = res?.id ?? res?.contact?.id;
+      }
+      if (!contactId) return { ok: false, error: 'Systeme.io no devolvió el id del contacto' };
+
+      // Etiqueta general (Ajustes) + etiqueta del pipeline asignado.
+      const wanted = [...new Set([this.leadTag, ...(c.tags ?? [])].map(t => (t ?? '').trim()).filter(Boolean))];
+      const missingTags: string[] = [];
+      for (const tagName of wanted) {
+        try {
+          const tags = this.items(await this.tool(key, session, 'get_tags', { data: { query: tagName, limit: 100 } }));
+          let tagId: number | undefined = tags.find((t: any) => String(t.name).toLowerCase() === tagName.toLowerCase())?.id;
+          if (!tagId) {
+            const t = await this.tool(key, session, 'create_tag', { data: { name: tagName.slice(0, 64) } });
+            tagId = t?.id ?? t?.tag?.id;
+          }
+          if (!tagId) throw new Error('sin id de etiqueta');
+          await this.tool(key, session, 'assign_contact_tag', { contactId, tagId });
+        } catch (e: any) {
+          // Si ya la tenía, Systeme.io responde con error: no es un fallo del alta.
+          if (!/already|ya /i.test(e.message)) missingTags.push(tagName);
+          this.logger.warn(`Systeme.io: etiqueta «${tagName}» no asignada (${e.message})`);
+        }
+      }
+
+      this.logger.log(`Systeme.io MCP: contacto ${created ? 'creado' : 'ya existente'} #${contactId}`);
+      return { ok: true, contactId, created, missingTags };
+    } catch (e: any) {
+      this.logger.error(`Systeme.io MCP: ${e.message}`);
+      return { ok: false, error: e.message };
+    }
+  }
+}

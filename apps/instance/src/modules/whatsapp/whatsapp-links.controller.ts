@@ -1,0 +1,107 @@
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Res, VERSION_NEUTRAL } from '@nestjs/common';
+import type { Response } from 'express';
+import { Public } from '../auth/decorators/public.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { UserRole } from '../auth/types';
+import { WhatsappLinksService } from './whatsapp-links.service';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
+
+/** Foto de perfil que encabeza la página pública (fichero junto al .env). */
+const PHOTO_FILE = join(process.cwd(), 'whatsapp-links-photo.jpg');
+
+const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/* ── Gestión (Ajustes → Enlaces de WhatsApp) ────────────────── */
+@Controller('whatsapp-links')
+export class WhatsappLinksController {
+  constructor(private readonly svc: WhatsappLinksService) {}
+
+  @Get()
+  list() { return { number: this.svc.number, links: this.svc.list() }; }
+
+  @Post() @Roles(UserRole.ADMIN)
+  create(@Body() body: any) { return this.svc.create(body ?? {}); }
+
+  @Put(':slug') @Roles(UserRole.ADMIN)
+  update(@Param('slug') slug: string, @Body() body: any) { return this.svc.update(slug, body ?? {}); }
+
+  @Delete(':slug') @Roles(UserRole.ADMIN)
+  remove(@Param('slug') slug: string) { return this.svc.remove(slug); }
+}
+
+/* ── Página pública: https://<dominio>/wa/<origen> ──────────── */
+@Controller({ path: 'wa', version: VERSION_NEUTRAL })
+@Public()
+export class WhatsappLinksPublicController {
+  constructor(private readonly svc: WhatsappLinksService) {}
+
+  private page(title: string, body: string, color: string) {
+    return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${esc(title)}</title>
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:image" content="/wa/foto.jpg">
+<meta property="og:description" content="Escríbeme por WhatsApp y te respondo enseguida.">
+<style>
+  *{box-sizing:border-box} body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f1f5f4;color:#111827}
+  .card{width:100%;max-width:440px;background:#fff;border-radius:20px;padding:28px 24px;box-shadow:0 10px 40px rgba(0,0,0,.08)}
+  .photo{display:block;width:112px;height:112px;border-radius:50%;object-fit:cover;object-position:center 20%;margin:0 auto 16px;box-shadow:0 4px 16px rgba(0,0,0,.12)}
+  h1,.card>p{text-align:center}
+  .mark{width:48px;height:48px;border-radius:14px;background:${esc(color)};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;margin-bottom:14px}
+  h1{font-size:22px;line-height:1.25;margin:0 0 6px} p{margin:0 0 16px;color:#4b5563;font-size:15px;line-height:1.5}
+  label{display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:6px}
+  textarea{width:100%;min-height:120px;border:1px solid #d1d5db;border-radius:12px;padding:12px;font:inherit;font-size:16px;resize:vertical}
+  textarea:focus{outline:2px solid #25D366;border-color:transparent}
+  button{width:100%;margin-top:14px;border:0;border-radius:12px;background:#25D366;color:#fff;font:inherit;font-size:17px;font-weight:700;padding:14px;cursor:pointer}
+  button:hover{background:#1ebe5b} small{display:block;margin-top:12px;color:#9ca3af;font-size:12px;text-align:center}
+</style></head><body><main class="card">${body}</main></body></html>`;
+  }
+
+  @Get('foto.jpg')
+  photo(@Res() res: Response) {
+    if (!existsSync(PHOTO_FILE)) { res.status(404).end(); return; }
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    // Se lee a mano: sendFile rechaza rutas con carpetas que empiezan por punto (el proyecto vive en ~/.claude).
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.end(readFileSync(PHOTO_FILE));
+  }
+
+  @Get(':slug')
+  async show(@Param('slug') slug: string, @Res() res: Response) {
+    const link = this.svc.find(slug);
+    const brand = await this.svc.branding();
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    const head = existsSync(PHOTO_FILE)
+      ? `<img class="photo" src="/wa/foto.jpg" alt="" width="112" height="112">`
+      : `<div class="mark">${esc((brand.name || 'W').slice(0, 1).toUpperCase())}</div>`;
+    if (!link || !this.svc.number) {
+      res.status(404).send(this.page('Enlace no disponible', `${head}<h1>Este enlace ya no está disponible</h1><p>Puede que la dirección esté mal escrita o que se haya retirado.</p>`, brand.color));
+      return;
+    }
+    this.svc.bump(link.slug, 'views');
+    res.send(this.page('Escríbeme por WhatsApp', `${head}
+<h1>Escríbeme por WhatsApp</h1>
+<p>Cuéntame qué necesitas. Al pulsar el botón se abre WhatsApp con tu mensaje listo para enviar.</p>
+<form method="get" action="/wa/${esc(link.slug)}/go">
+  <label for="t">Tu mensaje</label>
+  <textarea id="t" name="t" maxlength="600" placeholder="Por ejemplo: quiero información sobre la formación" autofocus></textarea>
+  <button type="submit">Abrir WhatsApp</button>
+</form>
+<small>Se abrirá la aplicación de WhatsApp. Solo tienes que pulsar enviar.</small>`, brand.color));
+  }
+
+  @Get(':slug/go')
+  go(@Param('slug') slug: string, @Query('t') t: string, @Res() res: Response) {
+    const link = this.svc.find(slug);
+    if (!link || !this.svc.number) { res.redirect(302, `/wa/${encodeURIComponent(slug)}`); return; }
+    this.svc.bump(link.slug, 'clicks');
+    const extra = String(t ?? '').trim().slice(0, 600);
+    const text = extra ? `${link.message}\n${extra}` : link.message;
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, `https://wa.me/${this.svc.number}?text=${encodeURIComponent(text)}`);
+  }
+}

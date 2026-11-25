@@ -1,0 +1,177 @@
+import { Injectable, Inject, Logger } from '@nestjs/common';
+import { SupabaseClient } from '@supabase/supabase-js';
+import { google } from 'googleapis';
+import { SUPABASE_ADMIN } from '../../config/supabase.provider';
+import { GoogleOAuthService } from './google-oauth.service';
+
+export interface Slot { start: Date; end: Date; }
+
+interface Availability {
+  timezone: string;
+  slot_minutes: number;
+  hours: Record<string, [string, string] | undefined>; // mon..sun -> ["09:00","18:00"]
+}
+
+const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/** Offset (wall-time − UTC) en ms para un instante y zona dados, vía Intl (sin librerías de TZ). */
+function tzOffsetMs(instant: Date, timeZone: string): number {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone, hour12: false,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+  const map: Record<string, string> = {};
+  for (const p of dtf.formatToParts(instant)) map[p.type] = p.value;
+  const asUTC = Date.UTC(+map.year, +map.month - 1, +map.day, +map.hour, +map.minute, +map.second);
+  return asUTC - instant.getTime();
+}
+
+/** Convierte una hora de pared (en `timeZone`) al instante UTC correcto. */
+function wallToUtc(y: number, mo: number, d: number, h: number, mi: number, timeZone: string): Date {
+  const utcGuess = Date.UTC(y, mo - 1, d, h, mi);
+  const off = tzOffsetMs(new Date(utcGuess), timeZone);
+  return new Date(utcGuess - off);
+}
+
+@Injectable()
+export class GoogleCalendarService {
+  private readonly logger = new Logger(GoogleCalendarService.name);
+
+  constructor(
+    @Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient,
+    private readonly oauth: GoogleOAuthService,
+  ) {}
+
+  private async loadTenant(tenantId: string): Promise<{ availability: Availability; calendarId: string } | null> {
+    const { data } = await this.sb.from('tenants')
+      .select('agent_availability, google_calendar_id').eq('id', tenantId).single();
+    if (!data) return null;
+    return {
+      availability: (data as any).agent_availability,
+      calendarId: (data as any).google_calendar_id ?? 'primary',
+    };
+  }
+
+  private async calendar(tenantId: string) {
+    const client = await this.oauth.getClient(tenantId);
+    if (!client) return null;
+    return google.calendar({ version: 'v3', auth: client });
+  }
+
+  /** Intervalos ocupados del calendario del negocio entre dos instantes. */
+  async getFreeBusy(tenantId: string, from: Date, to: Date): Promise<Slot[]> {
+    const cal = await this.calendar(tenantId);
+    const t = await this.loadTenant(tenantId);
+    if (!cal || !t) return [];
+    const res = await cal.freebusy.query({
+      requestBody: { timeMin: from.toISOString(), timeMax: to.toISOString(), items: [{ id: t.calendarId }] },
+    });
+    const busy = res.data.calendars?.[t.calendarId]?.busy ?? [];
+    return busy.map(b => ({ start: new Date(b.start!), end: new Date(b.end!) }));
+  }
+
+  /** Huecos disponibles para una fecha (YYYY-MM-DD) según disponibilidad − ocupación de Google. */
+  async findSlots(tenantId: string, dateStr: string, max = 6): Promise<Slot[]> {
+    const t = await this.loadTenant(tenantId);
+    if (!t) return [];
+    const av = t.availability;
+    const [y, mo, d] = dateStr.split('-').map(Number);
+    if (!y || !mo || !d) return [];
+
+    // Día de la semana en la zona del negocio
+    const midday = wallToUtc(y, mo, d, 12, 0, av.timezone);
+    const weekdayIdx = new Date(midday.toLocaleString('en-US', { timeZone: av.timezone })).getDay();
+    const range = av.hours?.[WEEKDAY_KEYS[weekdayIdx]];
+    if (!range) return []; // día no laborable
+
+    const [sh, sm] = range[0].split(':').map(Number);
+    const [eh, em] = range[1].split(':').map(Number);
+    const dayStart = wallToUtc(y, mo, d, sh, sm, av.timezone);
+    const dayEnd = wallToUtc(y, mo, d, eh, em, av.timezone);
+    const step = (av.slot_minutes ?? 30) * 60_000;
+
+    const busy = await this.getFreeBusy(tenantId, dayStart, dayEnd);
+    const now = Date.now();
+    const slots: Slot[] = [];
+    for (let ts = dayStart.getTime(); ts + step <= dayEnd.getTime() + 1; ts += step) {
+      const start = new Date(ts);
+      const end = new Date(ts + step);
+      if (start.getTime() <= now) continue; // no ofrecer huecos pasados
+      const overlaps = busy.some(b => start < b.end && end > b.start);
+      if (!overlaps) slots.push({ start, end });
+      if (slots.length >= max) break;
+    }
+    return slots;
+  }
+
+  /** ¿Está libre exactamente este intervalo? */
+  async isFree(tenantId: string, start: Date, end: Date): Promise<boolean> {
+    const busy = await this.getFreeBusy(tenantId, start, end);
+    return !busy.some(b => start < b.end && end > b.start);
+  }
+
+  async createEvent(tenantId: string, ev: { start: Date; end: Date; summary: string; description?: string }): Promise<string | null> {
+    const cal = await this.calendar(tenantId);
+    const t = await this.loadTenant(tenantId);
+    if (!cal || !t) return null;
+    const res = await cal.events.insert({
+      calendarId: t.calendarId,
+      requestBody: {
+        summary: ev.summary,
+        description: ev.description,
+        start: { dateTime: ev.start.toISOString(), timeZone: t.availability.timezone },
+        end: { dateTime: ev.end.toISOString(), timeZone: t.availability.timezone },
+      },
+    });
+    return res.data.id ?? null;
+  }
+
+  async updateEvent(tenantId: string, eventId: string, ev: { start: Date; end: Date }): Promise<void> {
+    const cal = await this.calendar(tenantId);
+    const t = await this.loadTenant(tenantId);
+    if (!cal || !t) return;
+    await cal.events.patch({
+      calendarId: t.calendarId, eventId,
+      requestBody: {
+        start: { dateTime: ev.start.toISOString(), timeZone: t.availability.timezone },
+        end: { dateTime: ev.end.toISOString(), timeZone: t.availability.timezone },
+      },
+    });
+  }
+
+  async deleteEvent(tenantId: string, eventId: string): Promise<void> {
+    const cal = await this.calendar(tenantId);
+    const t = await this.loadTenant(tenantId);
+    if (!cal || !t) return;
+    try {
+      await cal.events.delete({ calendarId: t.calendarId, eventId });
+    } catch (err: any) {
+      this.logger.warn(`deleteEvent ${eventId}: ${err.message}`);
+    }
+  }
+
+  /** Convierte una fecha (YYYY-MM-DD) + hora (HH:MM) en la zona del negocio a un instante UTC. */
+  async resolveWallTime(tenantId: string, dateStr: string, timeStr: string): Promise<Date | null> {
+    const t = await this.loadTenant(tenantId);
+    const tz = t?.availability.timezone ?? 'Europe/Madrid';
+    const [y, mo, d] = dateStr.split('-').map(Number);
+    const [h, mi] = timeStr.split(':').map(Number);
+    if (!y || !mo || !d || h == null || mi == null) return null;
+    return wallToUtc(y, mo, d, h, mi, tz);
+  }
+
+  async timezone(tenantId: string): Promise<string> {
+    const t = await this.loadTenant(tenantId);
+    return t?.availability.timezone ?? 'Europe/Madrid';
+  }
+
+  /** Formatea un instante en la zona del negocio para mostrarlo al cliente en WhatsApp. */
+  async formatForClient(tenantId: string, date: Date): Promise<string> {
+    const t = await this.loadTenant(tenantId);
+    const tz = t?.availability.timezone ?? 'Europe/Madrid';
+    return new Intl.DateTimeFormat('es-ES', {
+      timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
+    }).format(date);
+  }
+}

@@ -1,0 +1,209 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import { formatDate, formatDateTime, formatCurrency, STATUS_LABELS } from '@/lib/utils';
+import { Sparkles, StickyNote, Trash2, Loader2, Plus, CalendarDays, ClipboardList, FolderOpen } from 'lucide-react';
+
+const ISO = /^\d{4}-\d{2}-\d{2}/;
+const shortDate = (iso: string) => {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+};
+
+/* ── Informes de reunión del cliente + lo que viene ──────────── */
+export function ClientMeetingReports({ clientId }: { clientId: string }) {
+  const navigate = useNavigate();
+  const { data, isLoading } = useQuery({
+    queryKey: ['client-reports', clientId],
+    queryFn: () => api.get('/reports', { params: { client_id: clientId, limit: 100 } }).then(r => r.data),
+  });
+
+  const reports: any[] = (data?.data ?? [])
+    .filter((r: any) => r.full_analysis?.kind === 'meeting')
+    .sort((a: any, b: any) => String(b.full_analysis.meeting_date || b.created_at).localeCompare(String(a.full_analysis.meeting_date || a.created_at)));
+
+  // De un vistazo: fechas futuras de todas las reuniones con este cliente.
+  const today = new Date().toISOString().slice(0, 10);
+  const upcoming = reports
+    .flatMap(r => (r.full_analysis.next_dates ?? []).map((d: any) => ({ ...d, reportId: r.id })))
+    .filter((d: any) => ISO.test(d.date ?? '') && d.date.slice(0, 10) >= today)
+    .sort((a: any, b: any) => a.date.localeCompare(b.date))
+    .slice(0, 6);
+
+  return (
+    <div className="card p-5">
+      <div className="flex items-center gap-2 mb-4">
+        <ClipboardList size={14} className="text-gray-400"/>
+        <h3 className="font-semibold text-gray-900 text-sm">Informes de reunión</h3>
+        <span className="text-xs text-gray-400">{reports.length}</span>
+        <button onClick={() => navigate(`/quotes/report?client=${clientId}`)} className="btn-ghost text-xs py-1.5 px-3 ml-auto">
+          <Sparkles size={13}/> Nuevo informe
+        </button>
+      </div>
+
+      {isLoading ? <Loader2 className="animate-spin text-gray-300" size={18}/> : reports.length === 0 ? (
+        <p className="text-sm text-gray-400">Todavía no hay informes de reuniones con este cliente.</p>
+      ) : (
+        <>
+          {upcoming.length > 0 && (
+            <div className="rounded-xl bg-gray-50 border border-gray-100 p-3 mb-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-2">Próximas fechas</p>
+              <ul className="space-y-1.5">
+                {upcoming.map((d: any, i: number) => (
+                  <li key={i} className="flex items-baseline gap-3 text-sm">
+                    <span className="font-semibold text-gray-900 w-28 shrink-0 flex items-center gap-1.5">
+                      <CalendarDays size={12} className="text-gray-400"/> {shortDate(d.date)}
+                    </span>
+                    <Link to={`/quotes/report/${d.reportId}`} className="text-gray-700 hover:underline flex-1 min-w-0">{d.what}</Link>
+                    {d.who && <span className="text-xs text-gray-400 shrink-0">{d.who}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <ul className="divide-y divide-gray-50">
+            {reports.map(r => {
+              const a = r.full_analysis;
+              const tasks = (a.responsibilities ?? []).reduce((n: number, p: any) => n + (p.tasks?.length ?? 0), 0);
+              return (
+                <li key={r.id}>
+                  <Link to={`/quotes/report/${r.id}`} className="block py-3 hover:bg-gray-50 -mx-2 px-2 rounded-lg">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <p className="text-sm font-semibold text-gray-900 truncate">{a.title || 'Reunión sin título'}</p>
+                      <span className="text-xs text-gray-400 shrink-0">
+                        {ISO.test(a.meeting_date ?? '') ? formatDate(a.meeting_date) : formatDate(r.created_at)}
+                      </span>
+                    </div>
+                    <p className="text-sm text-gray-600 mt-1 line-clamp-2">{a.summary}</p>
+                    <p className="text-xs text-gray-400 mt-1">
+                      {(a.decisions ?? []).length} acuerdos · {tasks} tareas asignadas · {(a.next_dates ?? []).length} fechas
+                    </p>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ── Proyectos del cliente ───────────────────────────────────── */
+const PROJECT_COLORS: Record<string, string> = {
+  draft: 'bg-gray-100 text-gray-600', active: 'bg-blue-50 text-blue-700',
+  completed: 'bg-emerald-50 text-emerald-700', cancelled: 'bg-red-50 text-red-600',
+};
+
+export function ClientProjects({ clientId }: { clientId: string }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['client-projects', clientId],
+    queryFn: () => api.get('/projects', { params: { client_id: clientId, limit: 100 } }).then(r => r.data),
+  });
+  const projects: any[] = data?.data ?? [];
+
+  return (
+    <div className="card p-5">
+      <div className="flex items-center gap-2 mb-4">
+        <FolderOpen size={14} className="text-gray-400"/>
+        <h3 className="font-semibold text-gray-900 text-sm">Proyectos</h3>
+        <span className="text-xs text-gray-400">{projects.length}</span>
+        <Link to="/projects" className="btn-ghost text-xs py-1.5 px-3 ml-auto"><Plus size={13}/> Nuevo proyecto</Link>
+      </div>
+
+      {isLoading ? <Loader2 className="animate-spin text-gray-300" size={18}/> : projects.length === 0 ? (
+        <p className="text-sm text-gray-400">Este cliente todavía no tiene proyectos.</p>
+      ) : (
+        <ul className="divide-y divide-gray-50">
+          {projects.map(p => {
+            const sections: any[] = Array.isArray(p.sections) ? p.sections : [];
+            const done = sections.filter(s => s.status === 'completed' || s.status === 'done').length;
+            return (
+              <li key={p.id}>
+                <Link to={`/projects/${p.id}`} className="block py-3 hover:bg-gray-50 -mx-2 px-2 rounded-lg">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{p.name}</p>
+                    <span className={`text-xs font-medium px-2 py-0.5 rounded-full shrink-0 ${PROJECT_COLORS[p.status] ?? 'bg-gray-100 text-gray-600'}`}>
+                      {STATUS_LABELS[p.status] ?? p.status}
+                    </span>
+                  </div>
+                  {p.description && <p className="text-sm text-gray-600 mt-1 line-clamp-2">{p.description}</p>}
+                  <p className="text-xs text-gray-400 mt-1">
+                    {[
+                      p.total_amount != null ? formatCurrency(Number(p.total_amount), p.currency ?? 'EUR') : null,
+                      sections.length ? `${done} de ${sections.length} fases terminadas` : null,
+                      p.start_date || p.end_date
+                        ? `${p.start_date ? formatDate(p.start_date) : '—'} → ${p.end_date ? formatDate(p.end_date) : '—'}`
+                        : 'Sin fechas',
+                    ].filter(Boolean).join(' · ')}
+                  </p>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* ── Notas del cliente (con fecha) ───────────────────────────── */
+interface Note { id: string; text: string; created_at: string; }
+
+export function ClientNotes({ client }: { client: any }) {
+  const qc = useQueryClient();
+  const [text, setText] = useState('');
+  const notes: Note[] = Array.isArray(client.custom_data?.notas) ? client.custom_data.notas : [];
+
+  const save = useMutation({
+    mutationFn: (next: Note[]) => api.put(`/clients/${client.id}`, { custom_data: { ...(client.custom_data ?? {}), notas: next } }),
+    onSuccess: () => { setText(''); qc.invalidateQueries({ queryKey: ['client', client.id] }); },
+  });
+
+  const add = () => {
+    const t = text.trim();
+    if (!t) return;
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    save.mutate([{ id, text: t, created_at: new Date().toISOString() }, ...notes]);
+  };
+
+  return (
+    <div className="card p-5">
+      <div className="flex items-center gap-2 mb-3">
+        <StickyNote size={14} className="text-amber-400"/>
+        <h3 className="font-semibold text-gray-900 text-sm">Notas</h3>
+        <span className="text-xs text-gray-400">{notes.length}</span>
+      </div>
+
+      <div className="flex gap-2 items-start">
+        <textarea value={text} onChange={e => setText(e.target.value)} rows={2} className="input text-sm flex-1 resize-y"
+          placeholder="Escribe una nota sobre este cliente…" aria-label="Nueva nota"
+          onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) add(); }}/>
+        <button onClick={add} disabled={!text.trim() || save.isPending} className="btn-primary text-sm disabled:opacity-40 shrink-0">
+          {save.isPending ? <Loader2 size={14} className="animate-spin"/> : <Plus size={14}/>} Guardar
+        </button>
+      </div>
+      {save.isError && <p className="text-xs text-red-500 mt-1">No se ha podido guardar la nota. Inténtalo de nuevo.</p>}
+
+      {notes.length > 0 && (
+        <ul className="mt-4 space-y-3">
+          {notes.map(n => (
+            <li key={n.id} className="group flex gap-3 border-l-2 border-amber-200 pl-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-sm text-gray-700 whitespace-pre-wrap">{n.text}</p>
+                <p className="text-xs text-gray-400 mt-0.5">{formatDateTime(n.created_at)}</p>
+              </div>
+              <button type="button" aria-label="Eliminar nota" disabled={save.isPending}
+                onClick={() => window.confirm('¿Eliminar esta nota?') && save.mutate(notes.filter(x => x.id !== n.id))}
+                className="p-1 text-gray-300 hover:text-red-500 shrink-0 self-start">
+                <Trash2 size={13}/>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

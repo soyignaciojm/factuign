@@ -1,0 +1,55 @@
+import { z } from 'zod';
+
+export const envSchema = z.object({
+  SUPABASE_URL: z.string().url(),
+  SUPABASE_ANON_KEY: z.string().min(1),
+  SUPABASE_SERVICE_KEY: z.string().min(1),
+  JWT_SECRET: z.string().min(32),
+  JWT_EXPIRY: z.string().default('15m'),
+  JWT_REFRESH_EXPIRY: z.string().default('7d'),
+  STRIPE_SECRET_KEY: z.string().default(''),
+  STRIPE_PUBLISHABLE_KEY: z.string().default(''),
+  STRIPE_WEBHOOK_SECRET: z.string().default(''),
+  YCLOUD_API_KEY: z.string().default(''),
+  YCLOUD_BASE_URL: z.string().default('https://api.ycloud.com/v2'),
+  SYSTEME_IO_WEBHOOK_SECRET: z.string().default(''),
+  SYSTEME_IO_MCP_KEY: z.string().default(''),
+  SYSTEME_IO_LEAD_TAG: z.string().default(''),
+  LEAD_NOTIFY_EMAIL: z.string().default(''),
+  REDIS_HOST: z.string().default('localhost'),
+  REDIS_PORT: z.coerce.number().default(6379),
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z.coerce.number().default(4000),
+  LOG_LEVEL: z.string().default('info'),
+  ALLOWED_ORIGINS: z.string().default('http://localhost:5173'),
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: z.coerce.number().default(587),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASS: z.string().default(''),
+  SMTP_FROM: z.string().default('noreply@factuign.com'),
+  APP_URL: z.string().default('http://localhost:4000'),
+  LICENSE_KEY:            z.string().default(''),
+  LICENSE_PUBLIC_KEY:     z.string().default(''),
+  CONTROL_PLANE_URL:      z.string().default('https://cp.factuign.com'),
+  LICENSE_CHECK_INTERVAL_H: z.coerce.number().default(24),
+  LICENSE_GRACE_PERIOD_H:   z.coerce.number().default(72),
+  OPENAI_API_KEY: z.string().default(''),
+  MCP_API_KEY: z.string().default(''),
+  YCLOUD_WHATSAPP_NUMBER: z.string().default(''),
+  YCLOUD_PHONE_NUMBER_ID: z.string().default(''),
+  YCLOUD_WABA_ID: z.string().default(''),
+  GOOGLE_OAUTH_CLIENT_ID: z.string().default(''),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().default(''),
+  GOOGLE_OAUTH_REDIRECT_URI: z.string().default(''),
+}); 
+
+export type EnvConfig = z.infer<typeof envSchema>;
+
+export function validateEnv(config: Record<string, unknown>) {
+  const result = envSchema.safeParse(config);
+  if (!result.success) {
+    throw new Error(`Config validation error: ${result.error.message}`);
+  }
+  return result.data;
+}
+// Note: appended by setup — license fields are optional until control-plane is configured

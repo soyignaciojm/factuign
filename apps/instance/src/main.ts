@@ -1,0 +1,79 @@
+import { NestFactory } from '@nestjs/core';
+import { ValidationPipe, VersioningType } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { join } from 'path';
+import { existsSync, readFileSync } from 'fs';
+import helmet from 'helmet';
+import { Logger } from 'nestjs-pino';
+import { AppModule } from './app.module';
+import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
+import { RequestIdInterceptor } from './common/interceptors/request-id.interceptor';
+
+async function bootstrap() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+    rawBody: true,
+  });
+
+  // Las transcripciones de reuniones superan el límite por defecto (100 kB).
+  app.useBodyParser('json', { limit: '2mb' });
+
+  const config  = app.get(ConfigService);
+  const port    = config.get<number>('PORT', 4000);
+  const origins = config.get<string>('ALLOWED_ORIGINS', '').split(',');
+  const isProd  = config.get('NODE_ENV') === 'production';
+
+  app.useLogger(app.get(Logger));
+
+  // Seguridad HTTP
+  app.use(helmet({
+    contentSecurityPolicy: false,  // CSP gestionado por Nginx si se necesita
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  }));
+  app.enableCors({ origin: origins, credentials: true });
+
+  // Versionado API
+  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+
+  // Validación global de DTOs
+  app.useGlobalPipes(new ValidationPipe({
+    whitelist: true,
+    transform: true,
+    forbidNonWhitelisted: true,
+    stopAtFirstError: false,
+  }));
+
+  // Filtro global de excepciones — sanitiza errores en producción
+  app.useGlobalFilters(new GlobalExceptionFilter());
+
+  // Request ID en todas las respuestas
+  app.useGlobalInterceptors(new RequestIdInterceptor());
+
+  // Servir React SPA
+  const spaPath = join(__dirname, '..', 'client', 'dist-new');
+  if (existsSync(spaPath)) {
+    app.useStaticAssets(spaPath);
+    const indexFile = join(spaPath, 'index.html');
+    // Cachear el index.html al arrancar para evitar lecturas repetidas
+    const indexHtml = existsSync(indexFile) ? readFileSync(indexFile, 'utf-8') : null;
+
+    const expressApp = app.getHttpAdapter().getInstance();
+    expressApp.use((_req: any, res: any, next: any) => {
+      // Solo aplicar SPA fallback a rutas que NO son API ni webhooks
+      if (_req.path.startsWith('/v1/') || _req.path.startsWith('/webhooks/') || _req.path.startsWith('/license') || _req.path.startsWith('/whatsapp/') || _req.path.startsWith('/api/') || _req.path.startsWith('/wa/')) {
+        return next();
+      }
+      if (indexHtml) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(indexHtml);
+      } else {
+        next();
+      }
+    });
+  }
+
+  await app.listen(port);
+  app.get(Logger).log(`✅ factuIGN [${config.get('NODE_ENV')}] on port ${port}`);
+}
+bootstrap();

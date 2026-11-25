@@ -1,0 +1,120 @@
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req } from '@nestjs/common';
+import { WhatsappInboxService } from './whatsapp-inbox.service';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Public } from '../auth/decorators/public.decorator';
+import type { AuthUser } from '../auth/types';
+
+@Controller('whatsapp-inbox')
+export class WhatsappInboxController {
+  constructor(private readonly svc: WhatsappInboxService) {}
+
+  /* ── Conversaciones ─────────────────────────────────────── */
+  @Get('conversations')
+  listConversations(@CurrentUser() u: AuthUser) {
+    return this.svc.listConversations(u.tenantId);
+  }
+
+  @Post('conversations')
+  startConversation(
+    @CurrentUser() u: AuthUser,
+    @Body() body: { phone: string; client_id?: string },
+  ) {
+    return this.svc.getOrCreateConversation(u.tenantId, body.phone, body.client_id);
+  }
+
+  @Put('conversations/:id/link-client')
+  linkClient(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { client_id: string },
+  ) {
+    return this.svc.linkClient(u.tenantId, id, body.client_id);
+  }
+
+  @Post('conversations/:id/convert-to-client')
+  convertToClient(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { name: string; email: string; company?: string },
+  ) {
+    return this.svc.convertToClient(u.tenantId, id, body);
+  }
+
+  /* ── Mensajes ───────────────────────────────────────────── */
+  @Get('conversations/:id/messages')
+  getMessages(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.getMessages(u.tenantId, id);
+  }
+
+  @Post('conversations/:id/send-text')
+  sendText(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { text: string },
+  ) {
+    return this.svc.sendText(u.tenantId, id, body.text);
+  }
+
+  @Post('conversations/:id/send-template')
+  sendTemplate(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { template_name: string; params?: string[] },
+  ) {
+    return this.svc.sendTemplate(u.tenantId, id, body.template_name, body.params ?? []);
+  }
+
+  @Post('conversations/:id/send-media')
+  sendMedia(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { type: 'image' | 'audio' | 'document'; media_url: string; caption?: string },
+  ) {
+    return this.svc.sendMedia(u.tenantId, id, body.type, body.media_url, body.caption);
+  }
+
+  @Put('conversations/:id/ai-agent')
+  toggleAiAgent(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { enabled: boolean },
+  ) {
+    return this.svc.toggleAiAgent(u.tenantId, id, body.enabled);
+  }
+
+  /* ── Templates ──────────────────────────────────────────── */
+  @Get('templates')
+  listTemplates() {
+    return this.svc.listTemplates();
+  }
+
+  @Post('templates')
+  createTemplate(
+    @Body() body: { name: string; category: string; language?: string; components: any[] },
+  ) {
+    return this.svc.createTemplate({
+      name: body.name,
+      category: body.category,
+      language: body.language ?? 'es_ES',
+      components: body.components,
+    });
+  }
+
+  @Delete('templates/:name')
+  deleteTemplate(@Param('name') name: string) {
+    return this.svc.deleteTemplate(name);
+  }
+
+  /* ── Webhook entrante (YCloud → factuIGN) ──────────────── */
+  @Public()
+  @Post('webhook/incoming')
+  handleIncoming(@Req() req: any) {
+    return this.svc.handleIncoming(req.body);
+  }
+
+  @Public()
+  @Post('webhook/status')
+  handleStatus(@Req() req: any) {
+    return this.svc.handleStatusUpdate(req.body);
+  }
+}

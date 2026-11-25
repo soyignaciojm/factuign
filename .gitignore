@@ -1,0 +1,28 @@
+# Dependencias y compilados
+node_modules/
+dist/
+dist-new/
+coverage/
+*.tsbuildinfo
+.turbo/
+
+# Secretos y configuración local: NUNCA al repositorio
+.env
+.env.*
+!.env.example
+keys/
+*.pem
+*.key
+supabase/.temp/
+
+# Datos de esta instalación (no son código)
+apps/instance/whatsapp-links.json
+apps/instance/whatsapp-links-photo.jpg
+apps/instance/pdf-template.html
+apps/instance/report-example.txt
+
+# Varios
+logs/
+*.log
+*.db
+.DS_Store
