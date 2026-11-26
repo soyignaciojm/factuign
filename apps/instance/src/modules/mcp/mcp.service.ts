@@ -119,7 +119,7 @@ export class McpService {
               },
             },
             notes:    { type: 'string', description: 'Notas o condiciones del presupuesto (opcional)' },
-            tax_rate: { type: 'number', description: 'Porcentaje de IVA (por defecto 21)' },
+            tax_rate: { type: 'number', description: 'Porcentaje de IVA. Por defecto 0 (sin IVA): el negocio factura desde EE. UU. Indícalo solo si el usuario pide expresamente aplicar IVA.' },
           },
         },
       },
@@ -254,7 +254,7 @@ export class McpService {
         const prefix   = (tenant as any)?.quote_prefix ?? 'PRE';
         const currency = (tenant as any)?.currency ?? 'EUR';
         const invoiceNumber = `${prefix}-${year}-${String(seqNum).padStart(4, '0')}`;
-        const taxRate  = args.tax_rate ?? 21;
+        const taxRate  = args.tax_rate ?? 0;
 
         const items = (args.items as any[]).map(i => ({
           id:          randomUUID(),
@@ -290,7 +290,7 @@ export class McpService {
           `• Número: ${invoiceNumber}`,
           `• Cliente: ${client.name}`,
           `• Subtotal: ${subtotal} ${currency}`,
-          `• IVA (${taxRate}%): ${tax_amount} ${currency}`,
+          taxRate > 0 ? `• IVA (${taxRate}%): ${tax_amount} ${currency}` : '• Sin IVA',
           `• Total: ${total} ${currency}`,
           `• Estado: borrador`,
           ``,

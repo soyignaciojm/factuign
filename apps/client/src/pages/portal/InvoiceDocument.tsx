@@ -5,6 +5,9 @@ export function InvoiceDocument({ invoice, company }: { invoice: any; company: a
   const primary = company?.primary_color ?? '#7c3aed';
   const fmt = (n: number) => formatCurrency(n, invoice.currency);
 
+  // Documento sin IVA (p. ej. emisor fuera de la UE): no se muestra ni la columna ni la línea.
+  const hasTax = Number(invoice.tax_rate) > 0 || Number(invoice.tax_amount) > 0;
+
   return (
     <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
       {/* Cabecera de color */}
@@ -60,7 +63,7 @@ export function InvoiceDocument({ invoice, company }: { invoice: any; company: a
               <th className="text-left px-4 py-3 text-xs font-semibold text-white uppercase tracking-wide rounded-l-lg">Concepto</th>
               <th className="text-right px-4 py-3 text-xs font-semibold text-white uppercase tracking-wide w-20">Cant.</th>
               <th className="text-right px-4 py-3 text-xs font-semibold text-white uppercase tracking-wide w-28">Precio</th>
-              <th className="text-right px-4 py-3 text-xs font-semibold text-white uppercase tracking-wide w-16">IVA</th>
+              {hasTax && <th className="text-right px-4 py-3 text-xs font-semibold text-white uppercase tracking-wide w-16">IVA</th>}
               <th className="text-right px-4 py-3 text-xs font-semibold text-white uppercase tracking-wide w-28 rounded-r-lg">Total</th>
             </tr>
           </thead>
@@ -70,7 +73,7 @@ export function InvoiceDocument({ invoice, company }: { invoice: any; company: a
                 <td className="px-4 py-3 text-sm text-gray-700 whitespace-pre-line">{item.description}</td>
                 <td className="px-4 py-3 text-sm text-right text-gray-600">{item.quantity}</td>
                 <td className="px-4 py-3 text-sm text-right font-mono text-gray-600">{fmt(item.unit_price)}</td>
-                <td className="px-4 py-3 text-sm text-right text-gray-600">{item.tax_rate ?? invoice.tax_rate ?? 0}%</td>
+                {hasTax && <td className="px-4 py-3 text-sm text-right text-gray-600">{item.tax_rate ?? invoice.tax_rate ?? 0}%</td>}
                 <td className="px-4 py-3 text-sm text-right font-mono font-semibold text-gray-800">
                   {fmt(item.subtotal ?? item.quantity * item.unit_price)}
                 </td>

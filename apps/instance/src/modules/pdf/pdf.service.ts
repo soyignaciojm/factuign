@@ -72,13 +72,14 @@ export class PdfService {
     const primary   = tenant.primary_color   ?? '#6366f1';
     const secondary = tenant.secondary_color ?? '#1e293b';
     const items     = invoice.items ?? [];
+    const hasTax    = this.hasTax(invoice);
     const itemRows  = items.map((i: any) => `
       <tr>
         <td style="text-align:left;vertical-align:top;white-space:pre-line">${i.description ?? ''}</td>
         <td style="text-align:center;vertical-align:top">${i.quantity}</td>
         <td style="text-align:right;vertical-align:top">${this.fmt(i.unit_price, invoice.currency)}</td>
-        <td style="text-align:right;vertical-align:top">${i.tax_rate ?? invoice.tax_rate ?? 21}%</td>
-        <td style="text-align:right;vertical-align:top">${this.fmt(i.subtotal, invoice.currency)}</td>
+${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate ?? invoice.tax_rate ?? 0}%</td>
+` : ''}        <td style="text-align:right;vertical-align:top">${this.fmt(i.subtotal, invoice.currency)}</td>
       </tr>`).join('');
 
     const logoHtml = tenant.logo_url
@@ -114,7 +115,7 @@ export class PdfService {
       client_address:   invoice.client?.address ?? '',
       items_html:       itemRows,
       subtotal:         this.fmt(invoice.subtotal, invoice.currency),
-      tax_rate:         String(invoice.tax_rate ?? 21),
+      tax_rate:         String(invoice.tax_rate ?? 0),
       tax_amount:       this.fmt(invoice.tax_amount, invoice.currency),
       discount_amount:  invoice.discount_amount > 0 ? this.fmt(invoice.discount_amount, invoice.currency) : '',
       total:            this.fmt(invoice.total, invoice.currency),
@@ -122,20 +123,26 @@ export class PdfService {
       payment_link:     '',
     };
 
-    return template.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? '');
+    // Sin IVA: se quitan de la plantilla la columna «IVA» y la línea de IVA de los totales.
+    const tpl = hasTax ? template : template
+      .replace(/<th[^>]*>\s*IVA\s*<\/th>/gi, '')
+      .replace(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*\{\{tax_(?:rate|amount)\}\}(?:(?!<\/tr>)[\s\S])*<\/tr>/gi, '')
+      .replace(/Base imponible/g, 'Subtotal');
+    return tpl.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? '');
   }
 
   private buildHtml(invoice: any, tenant: any): string {
     const primary   = tenant.primary_color   ?? '#6366f1';
     const secondary = tenant.secondary_color ?? '#1e293b';
     const items     = invoice.items ?? [];
+    const hasTax    = this.hasTax(invoice);
     const itemRows  = items.map((i: any) => `
       <tr>
         <td style="text-align:left;vertical-align:top;white-space:pre-line">${i.description ?? ''}</td>
         <td style="text-align:center;vertical-align:top">${i.quantity}</td>
         <td style="text-align:right;vertical-align:top">${this.fmt(i.unit_price, invoice.currency)}</td>
-        <td style="text-align:right;vertical-align:top">${i.tax_rate ?? invoice.tax_rate ?? 21}%</td>
-        <td style="text-align:right;vertical-align:top">${this.fmt(i.subtotal, invoice.currency)}</td>
+${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate ?? invoice.tax_rate ?? 0}%</td>
+` : ''}        <td style="text-align:right;vertical-align:top">${this.fmt(i.subtotal, invoice.currency)}</td>
       </tr>`).join('');
 
     return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
@@ -191,12 +198,12 @@ export class PdfService {
         </div>
       </div>
       <table>
-        <thead><tr><th>Descripción</th><th style="text-align:center">Cant.</th><th style="text-align:right">Precio</th><th style="text-align:right">IVA</th><th style="text-align:right">Subtotal</th></tr></thead>
+        <thead><tr><th>Descripción</th><th style="text-align:center">Cant.</th><th style="text-align:right">Precio</th>${hasTax ? '<th style="text-align:right">IVA</th>' : ''}<th style="text-align:right">Subtotal</th></tr></thead>
         <tbody>${itemRows}</tbody>
       </table>
       <div class="totals"><table>
         <tr><td>Subtotal</td><td style="text-align:right">${this.fmt(invoice.subtotal, invoice.currency)}</td></tr>
-        <tr><td>IVA (${invoice.tax_rate}%)</td><td style="text-align:right">${this.fmt(invoice.tax_amount, invoice.currency)}</td></tr>
+        ${hasTax ? `<tr><td>IVA (${invoice.tax_rate}%)</td><td style="text-align:right">${this.fmt(invoice.tax_amount, invoice.currency)}</td></tr>` : ''}
         ${invoice.discount_amount > 0 ? `<tr><td>Descuento</td><td style="text-align:right">-${this.fmt(invoice.discount_amount, invoice.currency)}</td></tr>` : ''}
         <tr class="total-row"><td>TOTAL</td><td style="text-align:right">${this.fmt(invoice.total, invoice.currency)}</td></tr>
       </table></div>
@@ -204,6 +211,11 @@ export class PdfService {
     </div>
     <div class="footer">${tenant.footer_text ?? `${tenant.name} · ${tenant.email ?? ''} · ${tenant.nif_cif ? `CIF/NIF: ${tenant.nif_cif}` : ''}`}</div>
     </body></html>`;
+  }
+
+  /** ¿El documento lleva IVA? Sin tipo ni cuota, no se muestra nada de IVA en el PDF. */
+  private hasTax(invoice: any): boolean {
+    return Number(invoice?.tax_rate) > 0 || Number(invoice?.tax_amount) > 0;
   }
 
   private fmt(n: number, currency = 'EUR') {

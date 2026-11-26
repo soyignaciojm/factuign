@@ -85,7 +85,7 @@ export class InvoicesService {
   }
 
   async create(tenantId: string, dto: CreateInvoiceDto) {
-    const taxRate   = dto.tax_rate ?? 21;
+    const taxRate   = dto.tax_rate ?? 0;   // sin IVA salvo que el documento lo pida
     const discount  = dto.discount_amount ?? 0;
     const currency  = dto.currency ?? 'EUR';
     const items     = dto.items.map(i => ({ ...i, id: i.id ?? uuid(), subtotal: +(i.quantity * i.unit_price).toFixed(2) }));
@@ -128,7 +128,7 @@ export class InvoicesService {
     let newTotal = existing.total;
     if (dto.items) {
       const items    = dto.items.map(i => ({ ...i, id: i.id ?? uuid(), subtotal: +(i.quantity * i.unit_price).toFixed(2) }));
-      const taxRate  = (dto.tax_rate as number) ?? 21;
+      const taxRate  = (dto.tax_rate as number) ?? 0;
       const discount = (dto.discount_amount as number) ?? 0;
       const totals   = this.calcTotals(items, taxRate, discount);
       newTotal = totals.total;

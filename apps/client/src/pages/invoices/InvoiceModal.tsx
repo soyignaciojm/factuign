@@ -62,7 +62,7 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
     } : {
       type:            defaultType,
       items:           [{ description: '', quantity: 1, unit_price: 0 }],
-      tax_rate:        21,
+      tax_rate:        0,   // por defecto sin IVA; se activa con la casilla «Aplicar IVA»
       discount_amount: 0,
       currency:        'EUR',
       payment_plan:    'full',
@@ -78,7 +78,16 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items     = watch('items') ?? [];
-  const taxRate   = watch('tax_rate') ?? 21;
+  const taxRate   = Number(watch('tax_rate') ?? 0) || 0;
+  const withTax   = taxRate > 0;
+  // Tipo que se propone al activar el IVA: el de Ajustes → Empresa, o 21 si allí está a 0.
+  const { data: company } = useQuery<{ tax_rate?: number }>({ queryKey: ['company'], queryFn: () => api.get('/company').then(r => r.data), staleTime: 300_000 });
+  const defaultRate = Number(company?.tax_rate) > 0 ? Number(company?.tax_rate) : 21;
+  const toggleTax = (on: boolean) => {
+    setValue('tax_rate', on ? defaultRate : 0, { shouldDirty: true });
+    // El IVA por línea no se usa sin IVA: se vacía para que no aparezca en el documento.
+    (watch('items') ?? []).forEach((_, i) => setValue(`items.${i}.tax_rate` as any, on ? defaultRate : 0));
+  };
   const discount  = watch('discount_amount') ?? 0;
   const subtotal  = items.reduce((a, i) => a + (Number(i.quantity) || 0) * (Number(i.unit_price) || 0), 0);
   const taxAmount = subtotal * (taxRate / 100);
@@ -166,8 +175,21 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
               </select>
             </div>
             <div>
-              <label className="label">IVA global (%)</label>
-              <input {...register('tax_rate')} type="number" min="0" max="100" className="input" disabled={isReadonly}/>
+              <label className="label">IVA</label>
+              <div className="flex items-center gap-3 h-[42px]">
+                <label className="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
+                  <input type="checkbox" checked={withTax} onChange={e => toggleTax(e.target.checked)} disabled={isReadonly}
+                    className="w-4 h-4 accent-[var(--primary)]"/>
+                  Aplicar IVA
+                </label>
+                {withTax ? (
+                  <span className="inline-flex items-center gap-1">
+                    <input {...register('tax_rate')} type="number" min="0" max="100" className="input py-1.5 text-sm text-right" style={{ width: 76 }}
+                      disabled={isReadonly} aria-label="Porcentaje de IVA"/>
+                    <span className="text-sm text-gray-500">%</span>
+                  </span>
+                ) : <span className="text-xs text-gray-400">Documento sin IVA</span>}
+              </div>
             </div>
             <div>
               <label className="label">Fecha vencimiento</label>
@@ -224,7 +246,7 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
                         </button>
                       )}
                     </div>
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className={`grid gap-2 ${withTax ? 'grid-cols-4' : 'grid-cols-3'}`}>
                       <div>
                         <label className="text-xs font-semibold text-gray-400 mb-1 block">Cant.</label>
                         <input {...register(`items.${idx}.quantity`)} type="number" min="0" step="0.01" className="input py-1.5 text-sm text-right" disabled={isReadonly}/>
@@ -233,10 +255,12 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
                         <label className="text-xs font-semibold text-gray-400 mb-1 block">Precio unit.</label>
                         <input {...register(`items.${idx}.unit_price`)} type="number" min="0" step="0.01" className="input py-1.5 text-sm text-right" disabled={isReadonly}/>
                       </div>
-                      <div>
-                        <label className="text-xs font-semibold text-gray-400 mb-1 block">IVA %</label>
-                        <input {...register(`items.${idx}.tax_rate`)} type="number" min="0" max="100" className="input py-1.5 text-sm text-right" placeholder="21" disabled={isReadonly}/>
-                      </div>
+                      {withTax && (
+                        <div>
+                          <label className="text-xs font-semibold text-gray-400 mb-1 block">IVA %</label>
+                          <input {...register(`items.${idx}.tax_rate`)} type="number" min="0" max="100" className="input py-1.5 text-sm text-right" placeholder={String(taxRate)} disabled={isReadonly}/>
+                        </div>
+                      )}
                       <div>
                         <label className="text-xs font-semibold text-gray-400 mb-1 block">Subtotal</label>
                         <div className="input py-1.5 text-sm text-right font-mono font-semibold text-gray-700 bg-gray-50">
@@ -265,7 +289,9 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
             </div>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between py-1 text-gray-600"><span>Subtotal</span><span className="font-mono">{fmt(subtotal)}</span></div>
-              <div className="flex justify-between py-1 text-gray-600"><span>IVA ({taxRate}%)</span><span className="font-mono">{fmt(taxAmount)}</span></div>
+              {withTax
+                ? <div className="flex justify-between py-1 text-gray-600"><span>IVA ({taxRate}%)</span><span className="font-mono">{fmt(taxAmount)}</span></div>
+                : <div className="flex justify-between py-1 text-gray-400"><span>IVA</span><span>No se aplica</span></div>}
               <div className="flex items-center justify-between py-1">
                 <span className="text-gray-600">Descuento</span>
                 {isReadonly ? (
