@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req, BadRequestException } from '@nestjs/common';
 import { WhatsappInboxService } from './whatsapp-inbox.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
@@ -35,9 +35,16 @@ export class WhatsappInboxController {
   convertToClient(
     @CurrentUser() u: AuthUser,
     @Param('id') id: string,
-    @Body() body: { name: string; email: string; company?: string },
+    @Body() body: { name: string; email: string; company?: string; city?: string; address?: string; notes?: string },
   ) {
     return this.svc.convertToClient(u.tenantId, id, body);
+  }
+
+  /** Corrige a mano los datos captados del contacto (ficha lateral de la conversación). */
+  @Put('conversations/:id/contact-data')
+  async updateContactData(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) {
+    try { return await this.svc.updateContactData(u.tenantId, id, body ?? {}); }
+    catch (e: any) { throw new BadRequestException(e.message); }
   }
 
   /* ── Mensajes ───────────────────────────────────────────── */

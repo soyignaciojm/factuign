@@ -160,7 +160,7 @@ export class DashboardService {
     const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
     const [{ data: convs }, { data: msgs }, { data: leads }] = await Promise.all([
       this.sb.from('whatsapp_conversations')
-        .select('id, phone, client_id, last_message, last_message_at, unread_count, ai_agent_enabled, ai_autoreply_disabled, client:clients(id, name)')
+        .select('*, client:clients(id, name)')
         .eq('tenant_id', tenantId).order('last_message_at', { ascending: false }).limit(200),
       this.sb.from('whatsapp_messages')
         .select('conversation_id, direction, status, content, created_at')
@@ -180,7 +180,7 @@ export class DashboardService {
     type Alert = { kind: 'handoff' | 'unanswered' | 'unread' | 'no_data' | 'failed' | 'lead'; conversation_id: string | null; who: string; text: string; at: string; link: string };
     const alerts: Alert[] = [];
     const seen = new Set<string>();
-    const who = (c: any) => c.client?.name || c.phone;
+    const who = (c: any) => c.client?.name || c.contact_data?.name || c.phone;
     const link = (c: any) => `/whatsapp?conv=${c.id}`;
     const push = (a: Alert) => { const k = `${a.kind}:${a.conversation_id}`; if (!seen.has(k)) { seen.add(k); alerts.push(a); } };
     const byId = new Map(((convs ?? []) as any[]).map(c => [c.id, c]));
@@ -198,7 +198,7 @@ export class DashboardService {
         push({ kind: 'unread', conversation_id: c.id, who: who(c), text: c.last_message ?? '', at: c.last_message_at, link: link(c) });
       }
       if (!c.client_id && recent && [...last.values()].length && (msgs ?? []).some((m: any) => m.conversation_id === c.id && m.direction === 'inbound')) {
-        push({ kind: 'no_data', conversation_id: c.id, who: c.phone, text: c.last_message ?? '', at: c.last_message_at, link: link(c) });
+        push({ kind: 'no_data', conversation_id: c.id, who: c.contact_data?.name ? `${c.contact_data.name} (${c.phone})` : c.phone, text: c.last_message ?? '', at: c.last_message_at, link: link(c) });
       }
     }
     for (const m of failed) {

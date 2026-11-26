@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatDateTime } from '@/lib/utils';
 import {
   Send, Bot, BotOff, Plus, Search, MessageSquare, ChevronLeft,
   LayoutTemplate, Trash2, X, Check, Loader2, Phone, AlertCircle,
@@ -42,7 +42,14 @@ interface Conversation {
   ai_agent_enabled: boolean;
   ai_autoreply_disabled: boolean;
   client: { id: string; name: string; email: string } | null;
+  contact_data?: ContactData | null;
 }
+
+/** Datos que el contacto ha ido dando en la conversación, antes de convertirlo en cliente. */
+interface ContactData { name?: string; email?: string; company?: string; city?: string; address?: string; interest?: string; notes?: string; _updated_at?: string; }
+
+/** Nombre a mostrar: el del cliente, si no el que ha dicho en el chat, y si no el teléfono. */
+const displayName = (c: Conversation) => c.client?.name || c.contact_data?.name?.trim() || c.phone;
 
 interface Message {
   id: string;
@@ -328,17 +335,21 @@ function NewConversationModal({ onClose, onCreate }: {
 }
 
 /* ─── Convertir contacto de WhatsApp en cliente de facturación ── */
-function ConvertToClientModal({ conversationId, onClose, onDone }: {
+function ConvertToClientModal({ conversationId, initial, onClose, onDone }: {
   conversationId: string;
+  initial?: ContactData | null;
   onClose: () => void;
   onDone: () => void;
 }) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [company, setCompany] = useState('');
+  const [name, setName] = useState(initial?.name ?? '');
+  const [email, setEmail] = useState(initial?.email ?? '');
+  const [company, setCompany] = useState(initial?.company ?? '');
+  const [city, setCity] = useState(initial?.city ?? '');
+  const [address, setAddress] = useState(initial?.address ?? '');
+  const notes = [initial?.interest ? `Interés: ${initial.interest}` : '', initial?.notes ?? ''].filter(Boolean).join('\n');
 
   const save = useMutation({
-    mutationFn: () => api.post(`/whatsapp-inbox/conversations/${conversationId}/convert-to-client`, { name, email, company: company || undefined }),
+    mutationFn: () => api.post(`/whatsapp-inbox/conversations/${conversationId}/convert-to-client`, { name, email, company: company || undefined, city: city || undefined, address: address || undefined, notes: notes || undefined }),
     onSuccess: () => { onDone(); onClose(); },
   });
 
@@ -359,6 +370,19 @@ function ConvertToClientModal({ conversationId, onClose, onDone }: {
             <label className="label">Empresa (opcional)</label>
             <input value={company} onChange={e => setCompany(e.target.value)} className="input"/>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Ciudad</label>
+              <input value={city} onChange={e => setCity(e.target.value)} className="input"/>
+            </div>
+            <div>
+              <label className="label">Dirección</label>
+              <input value={address} onChange={e => setAddress(e.target.value)} className="input"/>
+            </div>
+          </div>
+          {initial && (initial.name || initial.email) && (
+            <p className="text-xs text-gray-400">Datos rellenados con lo que ha dicho en la conversación. Revísalos antes de crear el cliente.</p>
+          )}
         </div>
         {save.isError && <p className="text-xs text-red-500 mb-2">No se pudo crear el cliente (revisa que el email no esté ya en uso).</p>}
         <div className="flex justify-end gap-2">
@@ -369,6 +393,102 @@ function ConvertToClientModal({ conversationId, onClose, onDone }: {
         </div>
       </div>
     </div>
+  );
+}
+
+/* ─── Ficha lateral: lo que el contacto ha dicho de sí mismo ─── */
+const CONTACT_ROWS: { key: keyof ContactData; label: string; multiline?: boolean }[] = [
+  { key: 'name', label: 'Nombre' },
+  { key: 'email', label: 'Email' },
+  { key: 'company', label: 'Empresa' },
+  { key: 'city', label: 'Ciudad' },
+  { key: 'address', label: 'Dirección' },
+  { key: 'interest', label: 'Qué le interesa', multiline: true },
+  { key: 'notes', label: 'Notas', multiline: true },
+];
+
+function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () => void }) {
+  const qc = useQueryClient();
+  const data = conv.contact_data ?? {};
+  const [editing, setEditing] = useState<keyof ContactData | null>(null);
+  const [value, setValue] = useState('');
+
+  const save = useMutation({
+    mutationFn: (patch: Partial<ContactData>) => api.put(`/whatsapp-inbox/conversations/${conv.id}/contact-data`, patch),
+    onSuccess: () => { setEditing(null); qc.invalidateQueries({ queryKey: ['wa-conversations'] }); },
+  });
+
+  const filled = CONTACT_ROWS.filter(r => r.key !== 'notes' && String(data[r.key] ?? '').trim()).length;
+
+  return (
+    <aside className="hidden lg:flex flex-col w-72 shrink-0 border-l border-gray-100 bg-gray-50/60 overflow-y-auto">
+      <div className="px-4 py-3 border-b border-gray-100 bg-white">
+        <p className="text-xs font-bold uppercase tracking-wide text-gray-400">Ficha del contacto</p>
+        <p className="text-sm font-semibold text-gray-900 mt-1 truncate">{displayName(conv)}</p>
+        <p className="text-xs text-gray-400">{conv.phone}</p>
+      </div>
+
+      <div className="p-4 space-y-3 flex-1">
+        {conv.client ? (
+          <>
+            <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2">Ya es cliente.</p>
+            <dl className="space-y-2">
+              <div><dt className="text-[11px] font-semibold text-gray-400 uppercase">Nombre</dt><dd className="text-sm text-gray-800">{conv.client.name}</dd></div>
+              <div><dt className="text-[11px] font-semibold text-gray-400 uppercase">Email</dt><dd className="text-sm text-gray-800 break-all">{conv.client.email}</dd></div>
+            </dl>
+            <a href={`/clients/${conv.client.id}`} className="btn-ghost text-xs w-full justify-center">Abrir la ficha del cliente</a>
+          </>
+        ) : (
+          <>
+            <p className="text-xs text-gray-500">
+              {filled === 0
+                ? 'Todavía no ha dado ningún dato. Lo que diga de sí mismo se irá apuntando aquí solo.'
+                : 'Datos recogidos de lo que ha dicho en el chat. Pulsa uno para corregirlo.'}
+            </p>
+            <dl className="space-y-2">
+              {CONTACT_ROWS.map(r => {
+                const v = String(data[r.key] ?? '').trim();
+                return (
+                  <div key={r.key}>
+                    <dt className="text-[11px] font-semibold text-gray-400 uppercase">{r.label}</dt>
+                    {editing === r.key ? (
+                      <dd className="mt-1">
+                        {r.multiline
+                          ? <textarea autoFocus value={value} onChange={e => setValue(e.target.value)} rows={3} className="input text-sm"/>
+                          : <input autoFocus value={value} onChange={e => setValue(e.target.value)} className="input text-sm py-1.5"
+                              onKeyDown={e => { if (e.key === 'Enter') save.mutate({ [r.key]: value }); if (e.key === 'Escape') setEditing(null); }}/>}
+                        <div className="flex gap-2 mt-1">
+                          <button type="button" onClick={() => save.mutate({ [r.key]: value })} disabled={save.isPending} className="btn-primary text-xs py-1 px-2.5">Guardar</button>
+                          <button type="button" onClick={() => setEditing(null)} className="btn-ghost text-xs py-1 px-2.5">Cancelar</button>
+                        </div>
+                      </dd>
+                    ) : (
+                      <dd>
+                        <button type="button" onClick={() => { setEditing(r.key); setValue(v); }}
+                          className={`text-sm text-left w-full break-words hover:underline ${v ? 'text-gray-800' : 'text-gray-300'}`}>
+                          {v || 'Sin dato'}
+                        </button>
+                      </dd>
+                    )}
+                  </div>
+                );
+              })}
+            </dl>
+            {save.isError && <p className="text-xs text-red-500">{(save.error as any)?.response?.data?.message ?? 'No se ha podido guardar.'}</p>}
+            {data._updated_at && <p className="text-[11px] text-gray-400">Actualizado el {formatDateTime(data._updated_at)}</p>}
+          </>
+        )}
+      </div>
+
+      {!conv.client && (
+        <div className="p-4 border-t border-gray-100 bg-white">
+          <button type="button" onClick={onConvert} className="btn-primary text-sm w-full justify-center">
+            <UserPlus size={14}/> Convertir en cliente
+          </button>
+          <p className="text-[11px] text-gray-400 mt-2 text-center">Se abrirá con estos datos ya rellenados.</p>
+        </div>
+      )}
+    </aside>
   );
 }
 
@@ -456,18 +576,19 @@ function ConversationView({ conv, onBack }: { conv: Conversation; onBack: () => 
   };
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex h-full min-w-0">
+    <div className="flex flex-col h-full flex-1 min-w-0">
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-100 shrink-0 bg-white">
         <button onClick={onBack} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500 md:hidden">
           <ChevronLeft size={18}/>
         </button>
-        <Avatar name={conv.client?.name ?? conv.phone} size={9}/>
+        <Avatar name={displayName(conv)} size={9}/>
         <div className="flex-1 min-w-0">
           <div className="font-semibold text-sm text-gray-900 truncate">
-            {conv.client?.name ?? conv.phone}
+            {displayName(conv)}
           </div>
-          {conv.client && <div className="text-xs text-gray-400 truncate">{conv.phone}</div>}
+          {displayName(conv) !== conv.phone && <div className="text-xs text-gray-400 truncate">{conv.phone}{!conv.client ? ' · sin convertir en cliente' : ''}</div>}
         </div>
         {!conv.client && (
           <button
@@ -574,10 +695,13 @@ function ConversationView({ conv, onBack }: { conv: Conversation; onBack: () => 
       {showConvert && (
         <ConvertToClientModal
           conversationId={conv.id}
+          initial={conv.contact_data}
           onClose={() => setShowConvert(false)}
           onDone={() => { qc.invalidateQueries({ queryKey: ['wa-conversations'] }); qc.invalidateQueries({ queryKey: ['clients'] }); }}
         />
       )}
+    </div>
+    <ContactPanel conv={conv} onConvert={() => setShowConvert(true)}/>
     </div>
   );
 }
@@ -612,7 +736,8 @@ export default function WhatsAppPage() {
   const filtered = conversations.filter(c =>
     !search ||
     c.phone.includes(search) ||
-    c.client?.name?.toLowerCase().includes(search.toLowerCase())
+    displayName(c).toLowerCase().includes(search.toLowerCase()) ||
+    (c.contact_data?.email ?? '').toLowerCase().includes(search.toLowerCase())
   );
 
   if (view === 'templates') {
@@ -672,7 +797,7 @@ export default function WhatsAppPage() {
             <button key={c.id} onClick={() => setActiveConv(c)}
               className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors border-b border-gray-50 text-left ${activeConv?.id === c.id ? 'bg-[var(--primary-light)]' : ''}`}>
               <div className="relative">
-                <Avatar name={c.client?.name ?? c.phone} size={10}/>
+                <Avatar name={displayName(c)} size={10}/>
                 {c.ai_agent_enabled && !c.ai_autoreply_disabled && (
                   <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-purple-500 border-2 border-white flex items-center justify-center">
                     <Bot size={8} className="text-white"/>
@@ -682,7 +807,7 @@ export default function WhatsAppPage() {
               <div className="flex-1 min-w-0">
                 <div className="flex justify-between items-baseline">
                   <span className="font-semibold text-sm text-gray-900 truncate">
-                    {c.client?.name ?? c.phone}
+                    {displayName(c)}
                   </span>
                   <span className="text-[10px] text-gray-400 shrink-0 ml-2">
                     {c.last_message_at ? new Date(c.last_message_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''}
