@@ -46,7 +46,7 @@ export class WhatsappLinksPublicController {
     const ua = String(req.headers['user-agent'] ?? '');
     if (!ua || WhatsappLinksPublicController.BOT.test(ua)) return false;
     const ip = String(req.headers['x-real-ip'] ?? req.ip ?? '');
-    if (!ip || ip === '127.0.0.1' || ip === '::1') return false;   // pruebas desde el propio servidor
+    if (!ip || /^(::ffff:)?127\.|^::1$/.test(ip)) return false;   // pruebas desde el propio servidor
     const key = `${kind}:${slug}:${ip}`;
     const now = Date.now();
     if (now - (this.seen.get(key) ?? 0) < 24 * 3600 * 1000) return false;
