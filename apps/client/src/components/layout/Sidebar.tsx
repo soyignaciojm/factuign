@@ -32,7 +32,12 @@ export default function Sidebar() {
   });
 
   const handleSignOut = async () => { await signOut(); navigate('/login'); };
-  const isActive = (to: string) => to === '/' ? pathname === '/' : pathname.startsWith(to);
+  // Activa solo la entrada cuya ruta encaja mejor: «/quotes/reports» ilumina «Informes de reunión», no también «Presupuestos».
+  const matches = (to: string) => to === '/' ? pathname === '/' : (pathname === to || pathname.startsWith(to + '/'));
+  const best = [...NAV.map(n => n.to), '/settings'].filter(matches).sort((a, b) => b.length - a.length)[0];
+  // «/quotes/report» (un informe abierto) pertenece a «Informes de reunión».
+  const current = pathname === '/quotes/report' || pathname.startsWith('/quotes/report/') ? '/quotes/reports' : best;
+  const isActive = (to: string) => to === current;
 
   // Logo: usa logo_url del tenant si existe, si no muestra las iniciales del nombre
   const logoInitial = (tenant?.name ?? 'F').charAt(0).toUpperCase();
