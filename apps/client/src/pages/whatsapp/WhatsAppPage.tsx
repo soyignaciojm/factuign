@@ -10,6 +10,29 @@ import {
 } from 'lucide-react';
 
 /* ─── Types ────────────────────────────────────────────── */
+/** Convierte en enlaces pulsables las direcciones web, correos y teléfonos que aparecen en un mensaje. */
+const LINK_RE = /(https?:\/\/[^\s<]+|www\.[^\s<]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/gi;
+function Linkified({ text }: { text: string }) {
+  const parts = String(text ?? '').split(LINK_RE);
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (i % 2 === 0) return part;
+        // La puntuación final («…visita https://x.com.») no forma parte del enlace.
+        const trail = /[.,;:!?)\]]+$/.exec(part)?.[0] ?? '';
+        const core = trail ? part.slice(0, -trail.length) : part;
+        const href = core.includes('@') && !/^https?:|^www\./i.test(core) ? `mailto:${core}` : /^www\./i.test(core) ? `https://${core}` : core;
+        return (
+          <span key={i}>
+            <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:opacity-80"
+              onClick={e => e.stopPropagation()}>{core}</a>{trail}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 interface Conversation {
   id: string;
   phone: string;
@@ -363,7 +386,7 @@ function MediaContent({ message }: { message: Message }) {
             <ImageIcon size={14}/> Imagen recibida
           </div>
         )}
-        {message.content && <p className="whitespace-pre-wrap">{message.content}</p>}
+        {message.content && <p className="whitespace-pre-wrap break-words"><Linkified text={message.content}/></p>}
       </div>
     );
   }
@@ -500,7 +523,7 @@ function ConversationView({ conv, onBack }: { conv: Conversation; onBack: () => 
               {['image', 'audio', 'document'].includes(m.message_type) ? (
                 <MediaContent message={m}/>
               ) : (
-                <p className="whitespace-pre-wrap">{m.content}</p>
+                <p className="whitespace-pre-wrap break-words"><Linkified text={m.content}/></p>
               )}
               <div className={`flex items-center gap-1 mt-1 ${m.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
                 <span className={`text-[10px] ${m.direction === 'outbound' ? 'text-white/60' : 'text-gray-400'}`}>
