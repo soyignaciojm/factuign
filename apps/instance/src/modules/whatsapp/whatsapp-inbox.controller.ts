@@ -1,3 +1,4 @@
+import { LEAD_PIPELINES } from '../systeme/systeme-pipelines';
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req, BadRequestException } from '@nestjs/common';
 import { WhatsappInboxService } from './whatsapp-inbox.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -35,10 +36,14 @@ export class WhatsappInboxController {
   convertToClient(
     @CurrentUser() u: AuthUser,
     @Param('id') id: string,
-    @Body() body: { name: string; email: string; company?: string; city?: string; address?: string; notes?: string },
+    @Body() body: { name: string; email: string; company?: string; city?: string; address?: string; notes?: string; pipeline?: string },
   ) {
     return this.svc.convertToClient(u.tenantId, id, body);
   }
+
+  /** Pipelines comerciales entre los que se elige al convertir en cliente. */
+  @Get('pipelines')
+  pipelines() { return LEAD_PIPELINES.map(p => ({ key: p.key, label: p.label, tag: p.tag, when: p.when })); }
 
   /** Corrige a mano los datos captados del contacto (ficha lateral de la conversación). */
   @Put('conversations/:id/contact-data')

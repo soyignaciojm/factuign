@@ -272,7 +272,7 @@ export class NotificationsService {
     to: string; companyName: string; primaryColor?: string;
     name: string; email: string; phone: string; subject: string;
     inboxUrl: string;
-    pipeline: string; pipelineTag: string; origin?: string;
+    pipeline: string; pipelineTag: string; origin?: string; pending?: boolean;
     systemeOk: boolean; systemeCreated?: boolean; systemeError?: string; systemeMissingTags?: string[]; systemeUrl?: string;
   }) {
     if (!this.getTransporter()) return;
@@ -290,9 +290,11 @@ export class NotificationsService {
     <h1 style="margin:6px 0 0;color:#fff;font-size:22px;font-weight:700">Nuevo lead: ${esc(opts.name)}</h1>
   </td></tr>
   <tr><td style="background:#fff;padding:36px;border-radius:0 0 12px 12px">
-    <p style="margin:0 0 20px;color:#374151;font-size:15px">El agente de WhatsApp ha recogido los datos de una persona interesada y la ha guardado como cliente.</p>
-    <div style="border-radius:10px;padding:14px 18px;margin-bottom:16px;font-size:14px;${opts.systemeOk ? 'background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46' : 'background:#fef2f2;border:1px solid #fecaca;color:#991b1b'}">
-      ${opts.systemeOk
+    <p style="margin:0 0 20px;color:#374151;font-size:15px">El agente de WhatsApp ha recogido los datos de una persona interesada ${opts.pending ? 'y los ha dejado en la ficha de la conversación.' : 'y ya es cliente.'}</p>
+    <div style="border-radius:10px;padding:14px 18px;margin-bottom:16px;font-size:14px;${opts.pending ? 'background:#fffbeb;border:1px solid #fde68a;color:#92400e' : opts.systemeOk ? 'background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46' : 'background:#fef2f2;border:1px solid #fecaca;color:#991b1b'}">
+      ${opts.pending
+        ? `<strong>Pendiente de convertir en cliente.</strong> No se ha enviado a Systeme.io: se enviará cuando lo conviertas desde la conversación.<br>Pipeline que propone el agente: <strong>${esc(opts.pipeline)}</strong>`
+        : opts.systemeOk
         ? `<strong>Enviado a Systeme.io</strong> (${opts.systemeCreated ? 'contacto nuevo' : 'el contacto ya existía'}) · Pipeline: <strong>${esc(opts.pipeline)}</strong> · etiqueta ${esc(opts.pipelineTag)}${opts.systemeMissingTags?.length ? `<br>No se ha podido poner la etiqueta: ${esc(opts.systemeMissingTags.join(', '))}` : ''}`
         : `<strong>NO se ha enviado a Systeme.io</strong>: ${esc(opts.systemeError ?? 'error desconocido')}<br>Pipeline que le corresponde: <strong>${esc(opts.pipeline)}</strong>`}
     </div>
@@ -307,7 +309,7 @@ export class NotificationsService {
     <p style="margin:0;color:#9ca3af;font-size:13px">${esc(opts.companyName)}</p>
   </td></tr>
 </table></td></tr></table></body></html>`;
-    await this.send(opts.to, `Nuevo lead por WhatsApp: ${opts.name} → ${opts.pipeline}${opts.systemeOk ? '' : ' (NO enviado a Systeme.io)'}`, html, [], 'Ignacio Jiménez');
+    await this.send(opts.to, opts.pending ? `Nuevo lead por WhatsApp: ${opts.name} (pendiente de convertir)` : `Cliente de WhatsApp: ${opts.name} → ${opts.pipeline}${opts.systemeOk ? ' (enviado a Systeme.io)' : ' (NO enviado a Systeme.io)'}`, html, [], 'Ignacio Jiménez');
     this.logger.log(`New lead email → ${opts.to}`);
   }
 

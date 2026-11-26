@@ -46,7 +46,8 @@ interface Conversation {
 }
 
 /** Datos que el contacto ha ido dando en la conversación, antes de convertirlo en cliente. */
-interface ContactData { name?: string; email?: string; company?: string; city?: string; address?: string; interest?: string; notes?: string; _updated_at?: string; }
+interface ContactData { name?: string; email?: string; company?: string; city?: string; address?: string; interest?: string; notes?: string; pipeline?: string; _updated_at?: string; _lead_at?: string; }
+interface PipelineOpt { key: string; label: string; tag: string; when: string; }
 
 /** Nombre a mostrar: el del cliente, si no el que ha dicho en el chat, y si no el teléfono. */
 const displayName = (c: Conversation) => c.client?.name || c.contact_data?.name?.trim() || c.phone;
@@ -347,10 +348,14 @@ function ConvertToClientModal({ conversationId, initial, onClose, onDone }: {
   const [city, setCity] = useState(initial?.city ?? '');
   const [address, setAddress] = useState(initial?.address ?? '');
   const notes = [initial?.interest ? `Interés: ${initial.interest}` : '', initial?.notes ?? ''].filter(Boolean).join('\n');
+  const [pipeline, setPipeline] = useState(initial?.pipeline ?? '');
+  const { data: pipelines = [] } = useQuery<PipelineOpt[]>({
+    queryKey: ['wa-pipelines'], queryFn: () => api.get('/whatsapp-inbox/pipelines').then(r => r.data), staleTime: 600_000,
+  });
 
   const save = useMutation({
-    mutationFn: () => api.post(`/whatsapp-inbox/conversations/${conversationId}/convert-to-client`, { name, email, company: company || undefined, city: city || undefined, address: address || undefined, notes: notes || undefined }),
-    onSuccess: () => { onDone(); onClose(); },
+    mutationFn: () => api.post(`/whatsapp-inbox/conversations/${conversationId}/convert-to-client`, { name, email, company: company || undefined, city: city || undefined, address: address || undefined, notes: notes || undefined, pipeline: pipeline || undefined }).then(r => r.data),
+    onSuccess: () => { onDone(); },
   });
 
   return (
@@ -380,17 +385,40 @@ function ConvertToClientModal({ conversationId, initial, onClose, onDone }: {
               <input value={address} onChange={e => setAddress(e.target.value)} className="input"/>
             </div>
           </div>
+          <div>
+            <label className="label">Pipeline en Systeme.io</label>
+            <select value={pipeline} onChange={e => setPipeline(e.target.value)} className="input">
+              <option value="">Elegir automáticamente (consultoría)</option>
+              {pipelines.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+            </select>
+            <p className="text-xs text-gray-400 mt-1">
+              {pipeline ? pipelines.find(p => p.key === pipeline)?.when : 'Al crear el cliente se envía a Systeme.io con la etiqueta de este pipeline.'}
+              {initial?.pipeline && pipeline === initial.pipeline ? ' Es el que propuso el agente.' : ''}
+            </p>
+          </div>
           {initial && (initial.name || initial.email) && (
             <p className="text-xs text-gray-400">Datos rellenados con lo que ha dicho en la conversación. Revísalos antes de crear el cliente.</p>
           )}
         </div>
         {save.isError && <p className="text-xs text-red-500 mb-2">No se pudo crear el cliente (revisa que el email no esté ya en uso).</p>}
+        {save.isSuccess && (
+          <div className={`text-sm rounded-lg px-3 py-2.5 mb-3 border ${save.data?.systeme?.ok ? 'bg-emerald-50 border-emerald-100 text-emerald-800' : 'bg-amber-50 border-amber-100 text-amber-800'}`}>
+            <p className="font-semibold">Cliente creado.</p>
+            {save.data?.systeme?.ok
+              ? <p>Enviado a Systeme.io en el pipeline «{save.data?.pipeline?.label}» (etiqueta {save.data?.pipeline?.tag}).</p>
+              : <p>No se ha enviado a Systeme.io: {save.data?.systeme?.error ?? 'error desconocido'}.</p>}
+          </div>
+        )}
+        {save.isSuccess ? (
+          <div className="flex justify-end"><button onClick={onClose} className="btn-primary">Cerrar</button></div>
+        ) : (
         <div className="flex justify-end gap-2">
           <button onClick={onClose} className="btn-ghost">Cancelar</button>
           <button onClick={() => save.mutate()} disabled={!name || !email || save.isPending} className="btn-primary disabled:opacity-40">
             {save.isPending ? <Loader2 size={13} className="animate-spin"/> : <><UserPlus size={13}/> Crear y vincular</>}
           </button>
         </div>
+        )}
       </div>
     </div>
   );
@@ -474,6 +502,17 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
                 );
               })}
             </dl>
+            {data.pipeline && (
+              <div>
+                <p className="text-[11px] font-semibold text-gray-400 uppercase">Pipeline que propone el agente</p>
+                <p className="text-sm text-gray-800">{data.pipeline}</p>
+              </div>
+            )}
+            {data._lead_at && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+                Ha dado sus datos. Está pendiente de que lo conviertas en cliente; hasta entonces no se envía a Systeme.io.
+              </p>
+            )}
             {save.isError && <p className="text-xs text-red-500">{(save.error as any)?.response?.data?.message ?? 'No se ha podido guardar.'}</p>}
             {data._updated_at && <p className="text-[11px] text-gray-400">Actualizado el {formatDateTime(data._updated_at)}</p>}
           </>
@@ -485,7 +524,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
           <button type="button" onClick={onConvert} className="btn-primary text-sm w-full justify-center">
             <UserPlus size={14}/> Convertir en cliente
           </button>
-          <p className="text-[11px] text-gray-400 mt-2 text-center">Se abrirá con estos datos ya rellenados.</p>
+          <p className="text-[11px] text-gray-400 mt-2 text-center">Se abrirá con estos datos ya rellenados. Al crearlo se envía a Systeme.io.</p>
         </div>
       )}
     </aside>

@@ -101,9 +101,9 @@ export class WhatsappInboxService {
   }
 
   /** Crea un cliente de facturación nuevo a partir de un contacto de WhatsApp y lo vincula a la conversación. */
-  async convertToClient(tenantId: string, conversationId: string, dto: { name: string; email: string; company?: string; city?: string; address?: string; notes?: string }) {
+  async convertToClient(tenantId: string, conversationId: string, dto: { name: string; email: string; company?: string; city?: string; address?: string; notes?: string; pipeline?: string }) {
     const { data: conv, error: convError } = await this.sb
-      .from('whatsapp_conversations').select('phone, client_id').eq('id', conversationId).eq('tenant_id', tenantId).single();
+      .from('whatsapp_conversations').select('*').eq('id', conversationId).eq('tenant_id', tenantId).single();
     if (convError || !conv) throw new Error('Conversación no encontrada');
     if (conv.client_id) throw new Error('La conversación ya está vinculada a un cliente');
 
@@ -112,7 +112,12 @@ export class WhatsappInboxService {
       city: dto.city || undefined, address: dto.address || undefined, notes: dto.notes || undefined,
     } as any);
 
-    return this.linkClient(tenantId, conversationId, (client as any).id);
+    await this.linkClient(tenantId, conversationId, (client as any).id);
+    // Único momento en que el contacto se envía a Systeme.io: cuando una persona lo convierte en cliente.
+    const known = (conv as any).contact_data ?? {};
+    const pushed = await this.pushConvertedClient(tenantId, conv, { id: (client as any).id, name: dto.name, email: dto.email }, dto.pipeline || known.pipeline, known.interest ?? '')
+      .catch((err: any) => ({ pipeline: null, systeme: { ok: false, error: err.message }, origin: null }));
+    return { client_id: (client as any).id, ...pushed };
   }
 
   /* ── Mensajes ────────────────────────────────────────────── */
@@ -495,67 +500,65 @@ export class WhatsappInboxService {
   }
 
   /**
-   * Crea (o reutiliza) el cliente a partir de los datos capturados por el agente IA durante la
-   * conversación y lo vincula a la conversación de WhatsApp. Avisa por email al negocio y, si hay
-   * MCP key, lo da de alta en Systeme.io. Disparado por el agente al reunir nombre+email+asunto.
+   * El agente ha reunido nombre + email + asunto. NO crea el cliente ni lo envía a Systeme.io:
+   * eso solo ocurre cuando una persona pulsa «Convertir en cliente». Aquí se anota en la ficha de la
+   * conversación (con el pipeline que propone el agente) y se avisa por email, una sola vez.
    */
-  private async captureLead(tenantId: string, conv: any, args: { name?: string; email?: string; subject?: string; pipeline?: string }): Promise<string | undefined> {
-    if (!args?.name || !args?.email) return conv.client_id ?? undefined;
-    let clientId: string | undefined = conv.client_id ?? undefined;
-
-    const isNew = !clientId;
-    if (!clientId) {
-      try {
-        const known = await this.getContactData(conv.id);
-        const client = await this.clients.create(tenantId, {
-          name: args.name, email: args.email, phone_whatsapp: conv.phone,
-          company: known.company || undefined, city: known.city || undefined, address: known.address || undefined,
-          notes: args.subject ? `Lead capturado por el agente IA de WhatsApp — asunto: ${args.subject}` : 'Lead capturado por el agente IA de WhatsApp.',
-        } as any);
-        clientId = (client as any)?.id;
-        if (clientId) await this.linkClient(tenantId, conv.id, clientId);
-      } catch (err: any) {
-        this.logger.error(`captureLead: no se pudo crear el cliente: ${err.message}`);
-        return conv.client_id ?? undefined;
-      }
+  private async captureLead(tenantId: string, conv: any, args: { name?: string; email?: string; subject?: string; pipeline?: string }): Promise<boolean> {
+    if (!args?.name || !args?.email || conv.client_id) return false;
+    const pipeline = resolvePipeline(args.pipeline);
+    const current = await this.getContactData(conv.id);
+    const manual = new Set((current._manual ?? '').split(',').filter(Boolean));
+    const next: Record<string, string> = { ...current };
+    if (!manual.has('name')) next.name = String(args.name).trim().slice(0, 200);
+    if (!manual.has('email')) next.email = String(args.email).trim().slice(0, 200);
+    if (args.subject && !manual.has('interest')) next.interest = String(args.subject).trim().slice(0, 200);
+    next.pipeline = pipeline.key;
+    const first = !current._lead_at;
+    next._lead_at = current._lead_at ?? new Date().toISOString();
+    next._updated_at = new Date().toISOString();
+    if (await this.hasContactColumn()) {
+      await this.sb.from('whatsapp_conversations').update({ contact_data: next }).eq('id', conv.id).eq('tenant_id', tenantId);
     }
-    if (!clientId) return undefined;
-
-    // Solo cuando el lead es nuevo: alta en Systeme.io con la etiqueta de su pipeline y, después,
-    // correo al negocio diciendo si se ha enviado y a qué pipeline ha ido.
-    if (isNew) {
-      const pipeline = resolvePipeline(args.pipeline);
+    if (first) {
       (async () => {
-        // Origen (LinkedIn, Instagram…): el enlace /wa/<origen> por el que entró, si lo hay.
         const origin = await this.links.originOfConversation(conv.id).catch(() => undefined);
-        if (origin) {
-          const { data: cur } = await this.sb.from('clients').select('custom_data, notes').eq('id', clientId).maybeSingle();
-          await this.sb.from('clients').update({
-            custom_data: { ...((cur as any)?.custom_data ?? {}), origen: origin.label, origen_enlace: origin.slug },
-            notes: `${(cur as any)?.notes ?? ''}\nOrigen: ${origin.label}`.trim(),
-          }).eq('id', clientId).eq('tenant_id', tenantId);
-        }
-        let systeme: { ok: boolean; contactId?: number; created?: boolean; missingTags?: string[]; error?: string };
-        if (this.systemeMcp.configured) {
-          systeme = await this.systemeMcp.pushContact({ name: args.name, email: args.email!, phone: conv.phone, tags: [pipeline.tag] });
-          if (systeme.ok && systeme.contactId) {
-            await this.sb.from('clients').update({ systeme_io_id: String(systeme.contactId), from_systeme: true }).eq('id', clientId).eq('tenant_id', tenantId);
-          }
-        } else {
-          systeme = { ok: false, error: 'No hay MCP key de Systeme.io guardada en Ajustes → Integraciones' };
-        }
-        this.logger.log(`Lead ${args.email} → pipeline ${pipeline.key}, origen ${origin?.label ?? 'desconocido'} (Systeme.io: ${systeme.ok ? 'ok' : systeme.error})`);
-        await this.notifyNewLead(tenantId, conv, args, pipeline, systeme, origin?.label);
-      })().catch((err: any) => this.logger.error(`lead push/notify error: ${err.message}`));
+        this.logger.log(`Lead ${args.email} anotado (pendiente de convertir) → pipeline sugerido ${pipeline.key}, origen ${origin?.label ?? 'desconocido'}`);
+        await this.notifyNewLead(tenantId, conv, args, pipeline, { ok: false, pending: true }, origin?.label);
+      })().catch((err: any) => this.logger.error(`lead notify error: ${err.message}`));
     }
-    return clientId;
+    return true;
+  }
+
+  /** Alta en Systeme.io del cliente recién convertido, con la etiqueta de su pipeline, y correo con el resultado. */
+  private async pushConvertedClient(tenantId: string, conv: any, client: { id: string; name: string; email: string }, pipelineKey: string | undefined, subject: string) {
+    const pipeline = resolvePipeline(pipelineKey);
+    const origin = await this.links.originOfConversation(conv.id).catch(() => undefined);
+    if (origin) {
+      const { data: cur } = await this.sb.from('clients').select('custom_data').eq('id', client.id).maybeSingle();
+      await this.sb.from('clients').update({ custom_data: { ...((cur as any)?.custom_data ?? {}), origen: origin.label, origen_enlace: origin.slug } })
+        .eq('id', client.id).eq('tenant_id', tenantId);
+    }
+    let systeme: { ok: boolean; contactId?: number; created?: boolean; missingTags?: string[]; error?: string };
+    if (this.systemeMcp.configured) {
+      systeme = await this.systemeMcp.pushContact({ name: client.name, email: client.email, phone: conv.phone, tags: [pipeline.tag] });
+      if (systeme.ok && systeme.contactId) {
+        await this.sb.from('clients').update({ systeme_io_id: String(systeme.contactId), from_systeme: true }).eq('id', client.id).eq('tenant_id', tenantId);
+      }
+    } else {
+      systeme = { ok: false, error: 'No hay MCP key de Systeme.io guardada en Ajustes → Integraciones' };
+    }
+    this.logger.log(`Cliente ${client.email} convertido → pipeline ${pipeline.key}, origen ${origin?.label ?? 'desconocido'} (Systeme.io: ${systeme.ok ? 'ok' : systeme.error})`);
+    this.notifyNewLead(tenantId, conv, { name: client.name, email: client.email, subject }, pipeline, systeme, origin?.label)
+      .catch((err: any) => this.logger.error(`notify error: ${err.message}`));
+    return { pipeline: { key: pipeline.key, label: pipeline.label, tag: pipeline.tag }, systeme, origin: origin?.label ?? null };
   }
 
   /** Aviso por email al negocio cuando el agente capta un lead. */
   private async notifyNewLead(
     tenantId: string, conv: any, args: { name?: string; email?: string; subject?: string },
     pipeline: { label: string; tag: string },
-    systeme: { ok: boolean; contactId?: number; created?: boolean; missingTags?: string[]; error?: string },
+    systeme: { ok: boolean; pending?: boolean; contactId?: number; created?: boolean; missingTags?: string[]; error?: string },
     origin?: string,
   ) {
     const { data: tenant } = await this.sb.from('tenants').select('name, email, primary_color').eq('id', tenantId).single();
@@ -568,7 +571,7 @@ export class WhatsappInboxService {
       name: args.name ?? '', email: args.email ?? '', phone: conv.phone ?? '', subject: args.subject ?? '',
       inboxUrl: `${appUrl}/whatsapp?conv=${conv.id}`,
       pipeline: pipeline.label, pipelineTag: pipeline.tag, origin,
-      systemeOk: systeme.ok, systemeCreated: systeme.created, systemeError: systeme.error, systemeMissingTags: systeme.missingTags,
+      pending: systeme.pending, systemeOk: systeme.ok, systemeCreated: systeme.created, systemeError: systeme.error, systemeMissingTags: systeme.missingTags,
       systemeUrl: systeme.contactId ? `https://systeme.io/dashboard/contacts/${systeme.contactId}` : undefined,
     });
   }
@@ -629,7 +632,8 @@ export class WhatsappInboxService {
       const objectiveBlock = objectivePromptBlock(objectives);
 
       // Captura de leads: solo tiene sentido si el número aún no está vinculado a ningún cliente.
-      const captureEnabled = !conv.client_id;
+      // Una vez anotado el lead no se vuelve a pedir: queda pendiente de que una persona lo convierta.
+      const captureEnabled = !conv.client_id && !conv.contact_data?._lead_at;
       const captureBlock = captureEnabled
         ? '\n\nSi el cliente pregunta por nuestros servicios/productos, intenta obtener de forma natural (sin interrogarlo) su nombre, su email y el asunto de su interés a lo largo de la conversación. En cuanto tengas los tres datos, llama a la función capture_lead — nunca la llames si falta alguno. Al llamarla indica el pipeline que mejor encaja con lo que ha pedido:\n' + LEAD_PIPELINES.map(p => `- ${p.key}: ${p.when}`).join('\n') + '\nSi no está claro a cuál de las formaciones se refiere, pregúntaselo antes; si no es ninguna formación, usa consultoria.'
         : '';
@@ -698,17 +702,16 @@ export class WhatsappInboxService {
       const parseArgs = (c: any) => { try { return JSON.parse(c.function.arguments ?? '{}'); } catch { return {}; } };
 
       let reply: string | undefined;
-      let leadClientId: string | undefined;
 
       const bookCall = calls.find((t: any) => t.function?.name === 'book_appointment');
       const leadCall = calls.find((t: any) => t.function?.name === 'capture_lead');
 
       if (bookCall) {
         const args = parseArgs(bookCall);
-        // Si aún no hay cliente vinculado y tenemos datos, créalo antes de reservar.
-        let clientId: string | undefined = conv.client_id ?? undefined;
+        // Sin cliente vinculado, los datos se anotan en la ficha (no se crea cliente desde aquí).
+        const clientId: string | undefined = conv.client_id ?? undefined;
         if (!clientId && args.name && args.email) {
-          clientId = await this.captureLead(tenantId, conv, { name: args.name, email: args.email, subject: args.subject });
+          await this.captureLead(tenantId, conv, { name: args.name, email: args.email, subject: args.subject });
         }
         const r = await this.appointments.bookFromAgent({
           tenantId, conversationId: conv.id, clientId,
@@ -719,12 +722,8 @@ export class WhatsappInboxService {
         reply = r.reply;
       } else if (leadCall) {
         const args = parseArgs(leadCall);
-        leadClientId = await this.captureLead(tenantId, conv, args);
-        if (leadClientId) {
-          // Programa la secuencia de seguimiento por si el lead se enfría (se cancela si responde).
-          this.followups.scheduleFor(tenantId, leadClientId, conv.id).catch((err: any) => this.logger.error(`followups schedule error: ${err.message}`));
-        }
-        reply = leadClientId
+        const noted = await this.captureLead(tenantId, conv, args);
+        reply = noted
           ? `¡Gracias${args.name ? `, ${args.name}` : ''}! He registrado tu consulta${args.subject ? ` sobre ${args.subject}` : ''} y en breve nos pondremos en contacto contigo.`
           : undefined;
       } else {
@@ -745,7 +744,7 @@ export class WhatsappInboxService {
       const ycloudId = await this.ycloud.sendText(conv.phone, reply);
 
       await this.saveMessage({
-        tenantId, conversationId: conv.id, clientId: leadClientId ?? conv.client_id,
+        tenantId, conversationId: conv.id, clientId: conv.client_id,
         direction: 'outbound', content: reply, messageType: 'text', status: 'sent',
         ycloudMessageId: ycloudId, isAi: true,
       });
