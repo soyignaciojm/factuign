@@ -83,7 +83,8 @@ export class WhatsappInboxService {
 
     const { data: created, error } = await this.sb
       .from('whatsapp_conversations')
-      .insert({ tenant_id: tenantId, phone: cleaned, client_id: resolvedClientId ?? null })
+      // La columna nace en false en la BD: sin activarlo aquí, el agente no responde a quien escribe por primera vez.
+      .insert({ tenant_id: tenantId, phone: cleaned, client_id: resolvedClientId ?? null, ai_agent_enabled: true })
       .select().single();
     if (error) throw new Error(error.message);
     return created;
