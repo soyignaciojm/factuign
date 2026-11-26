@@ -1,5 +1,5 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, Res, VERSION_NEUTRAL } from '@nestjs/common';
-import type { Response } from 'express';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req, Res, VERSION_NEUTRAL } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../auth/types';
@@ -36,6 +36,25 @@ export class WhatsappLinksController {
 export class WhatsappLinksPublicController {
   constructor(private readonly svc: WhatsappLinksService) {}
 
+  /** Robots y generadores de vista previa (LinkedIn, Facebook/Instagram, WhatsApp…): abren el enlace, pero no son personas. */
+  private static readonly BOT = /bot|crawl|spider|preview|facebookexternalhit|meta-external|whatsapp|slack|telegram|twitter|discord|skype|curl|wget|python|headless|go-http|scan|monitor|lighthouse|pingdom|uptime/i;
+  /** Última visita contada por persona y enlace, para no sumar recargas (se cuenta una vez cada 24 h). */
+  private readonly seen = new Map<string, number>();
+
+  /** ¿Cuenta esta petición como visita de una persona nueva? */
+  private isRealVisit(req: Request, slug: string, kind: 'views' | 'clicks'): boolean {
+    const ua = String(req.headers['user-agent'] ?? '');
+    if (!ua || WhatsappLinksPublicController.BOT.test(ua)) return false;
+    const ip = String(req.headers['x-real-ip'] ?? req.ip ?? '');
+    if (!ip || ip === '127.0.0.1' || ip === '::1') return false;   // pruebas desde el propio servidor
+    const key = `${kind}:${slug}:${ip}`;
+    const now = Date.now();
+    if (now - (this.seen.get(key) ?? 0) < 24 * 3600 * 1000) return false;
+    this.seen.set(key, now);
+    if (this.seen.size > 20000) for (const [k, t] of this.seen) if (now - t > 24 * 3600 * 1000) this.seen.delete(k);
+    return true;
+  }
+
   private page(title: string, body: string, color: string) {
     return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -70,7 +89,7 @@ export class WhatsappLinksPublicController {
   }
 
   @Get(':slug')
-  async show(@Param('slug') slug: string, @Res() res: Response) {
+  async show(@Param('slug') slug: string, @Req() req: Request, @Res() res: Response) {
     const link = this.svc.find(slug);
     const brand = await this.svc.branding();
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -82,7 +101,7 @@ export class WhatsappLinksPublicController {
       res.status(404).send(this.page('Enlace no disponible', `${head}<h1>Este enlace ya no está disponible</h1><p>Puede que la dirección esté mal escrita o que se haya retirado.</p>`, brand.color));
       return;
     }
-    this.svc.bump(link.slug, 'views');
+    if (this.isRealVisit(req, link.slug, 'views')) this.svc.bump(link.slug, 'views');
     res.send(this.page('Escríbeme por WhatsApp', `${head}
 <h1>Escríbeme por WhatsApp</h1>
 <p>Cuéntame qué necesitas. Al pulsar el botón se abre WhatsApp con tu mensaje listo para enviar.</p>
@@ -95,10 +114,10 @@ export class WhatsappLinksPublicController {
   }
 
   @Get(':slug/go')
-  go(@Param('slug') slug: string, @Query('t') t: string, @Res() res: Response) {
+  go(@Param('slug') slug: string, @Query('t') t: string, @Req() req: Request, @Res() res: Response) {
     const link = this.svc.find(slug);
     if (!link || !this.svc.number) { res.redirect(302, `/wa/${encodeURIComponent(slug)}`); return; }
-    this.svc.bump(link.slug, 'clicks');
+    if (this.isRealVisit(req, link.slug, 'clicks')) this.svc.bump(link.slug, 'clicks');
     const extra = String(t ?? '').trim().slice(0, 600);
     const text = extra ? `${link.message}\n${extra}` : link.message;
     res.setHeader('Cache-Control', 'no-store');
