@@ -103,7 +103,13 @@ export function ClientCalls({ clientId }: { clientId: string }) {
     queryKey: ['client-calls', clientId],
     queryFn: () => api.get('/google-calendar/appointments', { params: { client_id: clientId } }).then(r => r.data ?? []),
   });
+  const qc = useQueryClient();
+  const refresh = useMutation({
+    mutationFn: (id: string) => api.post(`/google-calendar/appointments/${id}/brief`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['client-calls', clientId] }),
+  });
   if (isLoading || list.length === 0) return null;
+  const TYPE: Record<string, [string, string]> = { formacion: ['Formación', 'bg-violet-100 text-violet-700'], proyecto: ['Proyecto', 'bg-blue-100 text-blue-700'], otro: ['Otro motivo', 'bg-gray-100 text-gray-600'] };
   const STATUS: Record<string, [string, string]> = {
     confirmed: ['Confirmada', 'bg-emerald-100 text-emerald-700'], pending_confirmation: ['Sin confirmar', 'bg-amber-100 text-amber-700'],
     cancelled: ['Cancelada', 'bg-gray-100 text-gray-500'], rescheduled: ['Cambiada', 'bg-gray-100 text-gray-500'],
@@ -130,6 +136,34 @@ export function ClientCalls({ clientId }: { clientId: string }) {
                 <span className={`text-xs font-medium px-2 py-0.5 rounded-full shrink-0 ${cls}`}>{label}</span>
               </div>
               <p className="text-xs text-gray-400 mt-0.5">{fmt(c.starts_at)}</p>
+              {c.brief ? (() => {
+                const b = c.brief;
+                const rows: [string, string][] = b.type === 'formacion'
+                  ? [['Qué formación', b.what], ['Para cuántos', b.people], ['Dirigida a', b.need], ['Presupuesto', b.budget], ['Para cuándo', b.deadline], ['Empresa', b.company]]
+                  : [['Tipo de proyecto', b.what], ['Qué necesita', b.need], ['Para cuándo', b.deadline], ['Presupuesto estimado', b.budget], ['Empresa', b.company]];
+                const [tLabel, tCls] = TYPE[b.type] ?? TYPE.otro;
+                return (
+                  <div className="mt-2 rounded-lg bg-gray-50 border border-gray-100 p-3">
+                    <div className="flex items-start gap-2">
+                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${tCls}`}>{tLabel}</span>
+                      {b.summary && <p className="text-sm text-gray-700">{b.summary}</p>}
+                    </div>
+                    <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+                      {rows.filter(([, v]) => v).map(([label, v]) => (
+                        <div key={label}>
+                          <dt className="text-[11px] uppercase tracking-wide text-gray-400">{label}</dt>
+                          <dd className="text-sm text-gray-800 break-words">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {b.missing?.length > 0 && (
+                      <p className="text-xs text-amber-700 mt-2">Sin saber todavía: {b.missing.join(', ')}.</p>
+                    )}
+                  </div>
+                );
+              })() : c.conversation_id && (
+                <p className="text-xs text-gray-400 mt-2">Aún no hay resumen del motivo de esta reunión.</p>
+              )}
               <div className="flex flex-wrap gap-2 mt-2">
                 {!past && live && c.meet_link && <a href={c.meet_link} target="_blank" rel="noopener noreferrer" className="btn-ghost text-xs py-1 px-2"><Video size={12}/> Entrar a la videollamada</a>}
                 {past && live && (
@@ -138,6 +172,11 @@ export function ClientCalls({ clientId }: { clientId: string }) {
                   </Link>
                 )}
                 {c.conversation_id && <Link to={`/whatsapp?conv=${c.conversation_id}`} className="btn-ghost text-xs py-1 px-2">Ver conversación</Link>}
+                {c.conversation_id && (
+                  <button type="button" onClick={() => refresh.mutate(c.id)} disabled={refresh.isPending} className="btn-ghost text-xs py-1 px-2">
+                    {refresh.isPending && refresh.variables === c.id ? <Loader2 size={12} className="animate-spin"/> : <Sparkles size={12}/>} {c.brief ? 'Actualizar resumen' : 'Preparar resumen'}
+                  </button>
+                )}
               </div>
             </li>
           );

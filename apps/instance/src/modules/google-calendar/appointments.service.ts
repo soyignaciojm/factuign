@@ -58,6 +58,19 @@ export class AppointmentsService {
     await this.sb.from('appointments').update({ meta: { ...current, ...patch } }).eq('id', id);
   }
 
+  /** Genera (o actualiza) el resumen del motivo de la cita a partir de la conversación de WhatsApp. */
+  async refreshBrief(tenantId: string, id: string): Promise<Record<string, any> | null> {
+    if (!(await this.hasMeta())) return null;
+    const { data: appt } = await this.sb.from('appointments').select('id, conversation_id, meta, created_at').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
+    if (!appt || !(appt as any).conversation_id) return null;
+    const brief = await this.whatsapp.buildCallBrief(tenantId, (appt as any).conversation_id, (appt as any).meta?.subject ?? '', (appt as any).created_at);
+    if (!brief) return null;
+    // Se relee la cita antes de guardar: mientras tanto puede haberse confirmado o enviado un recordatorio.
+    const { data: fresh } = await this.sb.from('appointments').select('meta').eq('id', id).single();
+    await this.patchMeta(id, (fresh as any)?.meta ?? (appt as any).meta ?? {}, { brief });
+    return brief;
+  }
+
   private firstName(full?: string | null): string {
     return String(full ?? '').trim().split(/\s+/)[0] ?? '';
   }
@@ -157,6 +170,9 @@ export class AppointmentsService {
       ...((await this.hasMeta()) ? { meta: { meet_link: event?.meetLink ?? null, email, name, subject: params.subject ?? '' } } : {}),
     }).select('id').single();
 
+    // Ficha previa de la reunión (motivo, para cuántos, presupuesto…): se prepara aparte, sin frenar la reserva.
+    if (appt?.id) this.refreshBrief(tenantId, appt.id).catch((e: any) => this.logger.warn(`resumen de la cita ${appt.id}: ${e.message}`));
+
     const when = await this.calendar.formatForClient(tenantId, params.start);
     await this.whatsapp.sendButtons(tenantId, conversationId, {
       bodyText: `Te propongo una cita para el ${when}. ¿La confirmas?`,
@@ -195,6 +211,7 @@ export class AppointmentsService {
       await this.whatsapp.sendText(tenantId, conversationId, `¡Genial, nos vemos el ${when}!${link}`);
       return;
     }
+    this.refreshBrief(tenantId, appt.id).catch(() => undefined);
     const mail = meta.email ? ' Te acabo de enviar el enlace también por correo.' : '';
     await this.whatsapp.sendText(tenantId, conversationId, `¡Perfecto! La videollamada del ${when} queda confirmada.${link}\n${mail}`.replace(/\n +/g, '\n'));
     if (meta.email && !meta.confirm_email_at) {

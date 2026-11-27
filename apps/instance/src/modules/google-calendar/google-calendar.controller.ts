@@ -1,4 +1,5 @@
-import { Controller, Get, Put, Delete, Query, Body, Res, Req } from '@nestjs/common';
+import { Controller, Get, Put, Post, Delete, Query, Body, Res, Req, Param, BadRequestException } from '@nestjs/common';
+import { AppointmentsService } from './appointments.service';
 import type { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { GoogleOAuthService } from './google-oauth.service';
@@ -17,6 +18,7 @@ export class GoogleCalendarController {
     private readonly gcal: GoogleCalendarService,
     private readonly config: ConfigService,
     @Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient,
+    private readonly appts: AppointmentsService,
   ) {}
 
   /** Devuelve la URL de consentimiento de Google para conectar el calendario del negocio. */
@@ -59,8 +61,16 @@ export class GoogleCalendarController {
     if (error) return [];
     return ((data ?? []) as any[]).map(a => ({
       id: a.id, starts_at: a.starts_at, ends_at: a.ends_at, status: a.status, conversation_id: a.conversation_id,
-      subject: a.meta?.subject ?? '', meet_link: a.meta?.meet_link ?? '',
+      subject: a.meta?.subject ?? '', meet_link: a.meta?.meet_link ?? '', brief: a.meta?.brief ?? null,
     }));
+  }
+
+  /** Vuelve a generar el resumen del motivo de una videollamada a partir de la conversación. */
+  @Post('appointments/:id/brief')
+  async brief(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const brief = await this.appts.refreshBrief(u.tenantId, id);
+    if (!brief) throw new BadRequestException('No se ha podido preparar el resumen: la cita no tiene conversación de WhatsApp o falta la clave de OpenAI.');
+    return { brief };
   }
 
   /** Eventos de Google Calendar para el calendario de proyectos (?from=YYYY-MM-DD&to=YYYY-MM-DD). */
