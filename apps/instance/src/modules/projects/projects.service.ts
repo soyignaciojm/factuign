@@ -49,16 +49,58 @@ export class ProjectsService {
     if (end !== undefined) payload.end_date = end;
   }
 
+  /** Las columnas kind/training llegan con la migración 030. */
+  private kindReady: boolean | null = null;
+  private async hasKindColumns(): Promise<boolean> {
+    if (this.kindReady) return true;
+    const { error } = await this.sb.client.from('projects').select('kind, training').limit(1);
+    this.kindReady = !error;
+    return this.kindReady;
+  }
+
+  /** Tipo de proyecto y datos de la formación: limpia el payload y valida lo mínimo. */
+  private async applyKind(payload: Record<string, unknown>, isCreate: boolean) {
+    const has = (k: string) => Object.prototype.hasOwnProperty.call(payload, k);
+    if (has('client_id') && !payload.client_id) payload.client_id = null;
+    if (!(await this.hasKindColumns())) {
+      if (payload.kind === 'training') throw new BadRequestException('Los proyectos de formación todavía no están disponibles: falta ejecutar en Supabase la migración 030_project_kind_training.sql.');
+      delete payload.kind; delete payload.training;
+      if (isCreate && !payload.client_id) throw new BadRequestException('Elige el cliente del proyecto.');
+      if (payload.client_id === null) delete payload.client_id;
+      return;
+    }
+    if (isCreate && (payload.kind ?? 'client') === 'client' && !payload.client_id) throw new BadRequestException('Elige el cliente del proyecto.');
+    if (has('training')) {
+      const t = (payload.training ?? {}) as any;
+      const num = (v: unknown) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+      const txt = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+      payload.training = {
+        modality: ['presencial', 'online', 'mixta'].includes(t.modality) ? t.modality : 'presencial',
+        location: txt(t.location, 200), audience: txt(t.audience, 600), features: txt(t.features, 3000),
+        price: num(t.price), capacity: Math.round(num(t.capacity)), attendees: Math.round(num(t.attendees)),
+        signup_url: txt(t.signup_url, 400), agent_notes: txt(t.agent_notes, 3000),
+        agent_enabled: t.agent_enabled !== false,
+        // Comisión de Stripe por cobro: % + fijo. Por defecto la real de la cuenta (tarjeta europea + cambio de divisa).
+        stripe_pct: t.stripe_pct === undefined || t.stripe_pct === '' || t.stripe_pct === null ? 5.4 : Math.min(100, Math.max(0, num(t.stripe_pct))),
+        stripe_fixed: t.stripe_fixed === undefined || t.stripe_fixed === '' || t.stripe_fixed === null ? 0.3 : Math.max(0, num(t.stripe_fixed)),
+        expenses: (Array.isArray(t.expenses) ? t.expenses : [])
+          .map((e: any) => ({ concept: txt(e?.concept, 120), amount: num(e?.amount) })).filter((e: any) => e.concept || e.amount).slice(0, 50),
+      };
+    }
+  }
+
   async create(tenantId: string, dto: CreateProjectDto) {
     const sections = (dto.sections ?? []).map(s => ({ ...s, id: s.id ?? uuid(), status: s.status ?? 'pending' }));
     const total = sections.reduce((acc, s) => acc + (s.amount ?? 0), 0);
     const payload: Record<string, unknown> = { ...dto, tenant_id: tenantId, sections, total_amount: total };
     await this.applyDates(payload);
+    await this.applyKind(payload, true);
     return this.sb.create('projects', payload);
   }
   async update(tenantId: string, id: string, dto: UpdateProjectDto) {
     const payload: Record<string, unknown> = { ...dto };
     await this.applyDates(payload);
+    await this.applyKind(payload, false);
     if (dto.sections) {
       payload.sections = dto.sections.map(s => ({ ...s, id: s.id ?? uuid() }));
       payload.total_amount = dto.sections.reduce((a, s) => a + (s.amount ?? 0), 0);

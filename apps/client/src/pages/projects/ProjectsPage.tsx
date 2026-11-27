@@ -6,9 +6,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { api } from '@/lib/api';
 import ProjectsCalendar from './ProjectsCalendar';
+import { KindSelector, TrainingFields, emptyTraining, trainingFrom, trainingEconomics, MODALITY_LABELS, type ProjectKind, type TrainingData } from './TrainingFields';
 import { formatCurrency, formatDate, STATUS_LABELS } from '@/lib/utils';
 import type { Project, Client } from '@/types';
-import { Plus, X, Minus, Trash2, Search, Sparkles } from 'lucide-react';
+import { Plus, X, Minus, Trash2, Search, Sparkles, GraduationCap } from 'lucide-react';
 
 const sectionSchema = z.object({
   name:        z.string().min(1),
@@ -20,7 +21,7 @@ const sectionSchema = z.object({
   status:      z.string().optional(),
 });
 const schema = z.object({
-  client_id:   z.string().uuid(),
+  client_id:   z.string().optional(),
   name:        z.string().min(1),
   description: z.string().optional(),
   status:      z.enum(['draft','active','completed','cancelled']).default('draft'),
@@ -63,10 +64,16 @@ function ProjectModal({ onClose }: { onClose: () => void }) {
   const total = sections.reduce((a, s) => a + (Number(s.amount) || 0), 0);
   const fmt = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: watch('currency') || 'EUR' }).format(n);
 
+  const [kind, setKind] = useState<ProjectKind>('client');
+  const [training, setTraining] = useState<TrainingData>(emptyTraining);
+  const [clientError, setClientError] = useState(false);
+  const isTraining = kind === 'training';
+
   const save = useMutation({
-    mutationFn: (data: FormData) => project
-      ? api.put(`/projects/${project.id}`, data)
-      : api.post('/projects', data),
+    mutationFn: (data: FormData) => api.post('/projects', {
+      ...data, client_id: data.client_id || null, kind,
+      ...(isTraining ? { training } : {}),
+    }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['projects'] }); onClose(); },
   });
 
@@ -74,23 +81,24 @@ function ProjectModal({ onClose }: { onClose: () => void }) {
     <div className="fixed inset-0 bg-black/50 flex items-start justify-center z-50 p-4 overflow-y-auto">
       <div className="card p-6 w-full max-w-4xl my-4">
         <div className="flex justify-between items-center mb-5">
-          <h2 className="font-bold text-gray-900 text-lg">{project ? 'Editar proyecto' : 'Nuevo proyecto'}</h2>
+          <h2 className="font-bold text-gray-900 text-lg">Nuevo proyecto</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={20}/></button>
         </div>
-        <form onSubmit={handleSubmit(d => save.mutate(d))} className="space-y-4">
+        <form onSubmit={handleSubmit(d => { if (!isTraining && !d.client_id) { setClientError(true); return; } setClientError(false); save.mutate(d); })} className="space-y-4">
+          <KindSelector value={kind} onChange={setKind}/>
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2">
-              <label className="label">Nombre del proyecto *</label>
-              <input {...register('name')} className="input" placeholder="Ej: Renovación oficina central" />
+              <label className="label">{isTraining ? 'Nombre de la formación *' : 'Nombre del proyecto *'}</label>
+              <input {...register('name')} className="input" placeholder={isTraining ? 'Ej: Claude para directivos' : 'Ej: Renovación oficina central'} />
               {errors.name && <p className="text-red-500 text-xs mt-1">Campo obligatorio</p>}
             </div>
             <div>
-              <label className="label">Cliente *</label>
+              <label className="label">{isTraining ? 'Cliente (opcional)' : 'Cliente *'}</label>
               <select {...register('client_id')} className="input">
-                <option value="">Selecciona…</option>
+                <option value="">{isTraining ? 'Sin cliente — formación propia' : 'Selecciona…'}</option>
                 {(clients ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
-              {errors.client_id && <p className="text-red-500 text-xs mt-1">Selecciona un cliente</p>}
+              {clientError && !isTraining && <p className="text-red-500 text-xs mt-1">Selecciona un cliente</p>}
             </div>
             <div>
               <label className="label">Estado</label>
@@ -121,12 +129,14 @@ function ProjectModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
+          {isTraining && <TrainingFields value={training} onChange={setTraining} currency={watch('currency') || 'EUR'}/>}
+
           {/* Apartados / Secciones */}
           <div>
             <div className="flex justify-between items-center mb-2">
-              <label className="label mb-0">Apartados del proyecto</label>
+              <label className="label mb-0">{isTraining ? 'Sesiones (día y hora de cada una)' : 'Apartados del proyecto'}</label>
               <button type="button" onClick={() => append({ name: '', amount: 0 })} className="btn-ghost text-xs py-1 px-3">
-                <Plus size={13}/> Añadir apartado
+                <Plus size={13}/> {isTraining ? 'Añadir sesión' : 'Añadir apartado'}
               </button>
             </div>
             {fields.length === 0 ? (
@@ -190,11 +200,10 @@ function ProjectModal({ onClose }: { onClose: () => void }) {
             </p>
           )}
 
-          {save.isError && <p className="text-red-500 text-sm">Error al guardar.</p>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="btn-ghost">Cancelar</button>
             <button type="submit" disabled={isSubmitting || save.isPending} className="btn-primary">
-              {save.isPending ? 'Guardando…' : project ? 'Actualizar' : 'Crear proyecto'}
+              {save.isPending ? 'Guardando…' : isTraining ? 'Crear formación' : 'Crear proyecto'}
             </button>
           </div>
         </form>
@@ -268,13 +277,24 @@ export default function ProjectsPage() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3 mb-1.5">
                   <h3 className="font-semibold text-gray-900 truncate">{p.name}</h3>
+                  {(p as any).kind === 'training' && (
+                    <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 inline-flex items-center gap-1">
+                      <GraduationCap size={12}/> Formación
+                    </span>
+                  )}
                   <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_COLORS[p.status]}`}>
                     {STATUS_LABELS[p.status] ?? p.status}
                   </span>
                 </div>
                 <div className="flex items-center gap-4 text-sm text-gray-500">
-                  <span>{(p as any).client?.name}</span>
-                  <span>{p.sections?.length ?? 0} apartados</span>
+                  {(p as any).kind === 'training' ? (<>
+                    <span>{MODALITY_LABELS[(p as any).training?.modality] ?? 'Presencial'}{(p as any).training?.location ? ` · ${(p as any).training.location}` : ''}</span>
+                    <span>{p.sections?.length ?? 0} {p.sections?.length === 1 ? 'sesión' : 'sesiones'}</span>
+                    <span>{Number((p as any).training?.attendees) || 0}{Number((p as any).training?.capacity) ? ` de ${(p as any).training.capacity}` : ''} inscritos</span>
+                  </>) : (<>
+                    <span>{(p as any).client?.name}</span>
+                    <span>{p.sections?.length ?? 0} apartados</span>
+                  </>)}
                   <span>
                     {(p as any).start_date || (p as any).end_date
                       ? `${(p as any).start_date ? formatDate((p as any).start_date) : '—'} → ${(p as any).end_date ? formatDate((p as any).end_date) : '—'}`
@@ -283,12 +303,20 @@ export default function ProjectsPage() {
                 </div>
               </div>
               <div className="flex items-center gap-3 ml-4 flex-shrink-0" onClick={e => e.stopPropagation()}>
-                <div className="font-mono font-bold text-gray-900">{formatCurrency(p.total_amount, p.currency)}</div>
+                {(p as any).kind === 'training' ? (
+                  <div className="text-right">
+                    <div className="font-mono font-bold text-gray-900">{Number((p as any).training?.price) > 0 ? formatCurrency(Number((p as any).training.price), p.currency) : 'Gratuita'}</div>
+                    {Number((p as any).training?.price) > 0 && <div className="text-xs text-gray-400">por asistente</div>}
+                    {(() => { const pr = trainingEconomics(trainingFrom((p as any).training)).profit; return (
+                      <div className={`text-xs font-semibold mt-0.5 ${pr < 0 ? 'text-red-600' : 'text-emerald-700'}`}>Beneficio neto: {formatCurrency(pr, p.currency)}</div>
+                    ); })()}
+                  </div>
+                ) : <div className="font-mono font-bold text-gray-900">{formatCurrency(p.total_amount, p.currency)}</div>}
                 <button onClick={() => confirm('¿Eliminar proyecto?') && del.mutate(p.id)}
                   className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded"><Trash2 size={15}/></button>
               </div>
             </div>
-            {p.sections?.length > 0 && (
+            {p.sections?.length > 0 && (p as any).kind !== 'training' && (
               <div className="mt-3 pt-3 border-t border-gray-50 flex gap-2 flex-wrap">
                 {p.sections.slice(0,4).map((s: any) => (
                   <span key={s.id ?? s.name} className="text-xs bg-gray-50 text-gray-500 px-2 py-1 rounded border border-gray-100">

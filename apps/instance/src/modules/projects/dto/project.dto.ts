@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsUUID, IsNumber, IsArray, IsEnum, ValidateNested } from 'class-validator';
+import { IsString, IsOptional, IsUUID, IsNumber, IsArray, IsEnum, IsIn, IsObject, ValidateNested, ValidateIf } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PartialType } from '@nestjs/mapped-types';
 
@@ -14,7 +14,10 @@ export class ProjectSectionDto {
 }
 
 export class CreateProjectDto {
-  @IsUUID()                 client_id: string;
+  // En una formación propia no hay cliente: el campo puede venir vacío.
+  @ValidateIf(o => !!o.client_id) @IsUUID() client_id?: string;
+  @IsOptional() @IsIn(['client', 'training']) kind?: string;
+  @IsOptional() @IsObject() training?: Record<string, unknown>;
   @IsString()               name: string;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsEnum(['draft','active','completed','cancelled']) status?: string;

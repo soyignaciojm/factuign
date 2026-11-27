@@ -7,9 +7,10 @@ import { z } from 'zod';
 import { api } from '@/lib/api';
 import { formatCurrency, formatDate, statusBadgeClass, STATUS_LABELS } from '@/lib/utils';
 import type { Project, Invoice } from '@/types';
+import { KindSelector, TrainingFields, TrainingEconomics, trainingFrom, MODALITY_LABELS, type ProjectKind, type TrainingData } from './TrainingFields';
 import {
   ArrowLeft, Edit2, Trash2, Save, X, Plus, Minus,
-  FileText, ClipboardList, CheckCircle, Circle, Clock, Ban,
+  FileText, ClipboardList, CheckCircle, Circle, Clock, Ban, GraduationCap, Bot,
 } from 'lucide-react';
 
 /* ── Sección status helpers ─────────────────────────────── */
@@ -39,7 +40,7 @@ const sectionSchema = z.object({
   status:      z.string().optional(),
 });
 const editSchema = z.object({
-  client_id:   z.string().uuid(),
+  client_id:   z.string().optional(),
   name:        z.string().min(1),
   description: z.string().optional(),
   status:      z.enum(['draft', 'active', 'completed', 'cancelled']),
@@ -56,7 +57,7 @@ function EditModal({ project, onClose }: { project: Project; onClose: () => void
   const { register, handleSubmit, control, watch, formState: { errors } } = useForm<EditForm>({
     resolver: zodResolver(editSchema) as any,
     defaultValues: {
-      client_id: project.client_id, name: project.name,
+      client_id: project.client_id ?? '', name: project.name,
       description: project.description ?? '', status: project.status,
       currency: project.currency, notes: project.notes ?? '',
       start_date: (project as any).start_date?.slice(0, 10) ?? '', end_date: (project as any).end_date?.slice(0, 10) ?? '',
@@ -79,8 +80,16 @@ function EditModal({ project, onClose }: { project: Project; onClose: () => void
   const currency = watch('currency') || 'EUR';
   const fmt = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency }).format(n);
 
+  const [kind, setKind] = useState<ProjectKind>((project as any).kind === 'training' ? 'training' : 'client');
+  const [training, setTraining] = useState<TrainingData>(() => trainingFrom((project as any).training));
+  const [clientError, setClientError] = useState(false);
+  const isTraining = kind === 'training';
+
   const save = useMutation({
-    mutationFn: (data: EditForm) => api.put(`/projects/${project.id}`, data),
+    mutationFn: (data: EditForm) => api.put(`/projects/${project.id}`, {
+      ...data, client_id: data.client_id || null, kind,
+      ...(isTraining ? { training } : {}),
+    }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['project', project.id] });
       qc.invalidateQueries({ queryKey: ['projects'] });
@@ -95,7 +104,8 @@ function EditModal({ project, onClose }: { project: Project; onClose: () => void
           <h2 className="font-bold text-gray-900 text-lg">Editar proyecto</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={20}/></button>
         </div>
-        <form onSubmit={handleSubmit(d => save.mutate(d))} className="space-y-4">
+        <form onSubmit={handleSubmit(d => { if (!isTraining && !d.client_id) { setClientError(true); return; } setClientError(false); save.mutate(d); })} className="space-y-4">
+          <KindSelector value={kind} onChange={setKind}/>
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2">
               <label className="label">Nombre *</label>
@@ -103,14 +113,16 @@ function EditModal({ project, onClose }: { project: Project; onClose: () => void
               {errors.name && <p className="text-red-500 text-xs mt-1">Campo obligatorio</p>}
             </div>
             <div className="col-span-2">
-              <label className="label">Cliente</label>
+              <label className="label">{isTraining ? 'Cliente (opcional)' : 'Cliente'}</label>
               <select {...register('client_id')} className="input">
+                <option value="">{isTraining ? 'Sin cliente — formación propia' : 'Selecciona…'}</option>
                 {/* El cliente actual siempre está, aunque la lista aún no haya cargado */}
-                {!(clientOptions ?? []).some(c => c.id === project.client_id) && (
+                {project.client_id && !(clientOptions ?? []).some(c => c.id === project.client_id) && (
                   <option value={project.client_id}>{(project as any).client?.name ?? 'Cliente actual'}</option>
                 )}
                 {(clientOptions ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
+              {clientError && !isTraining && <p className="text-red-500 text-xs mt-1">Selecciona un cliente</p>}
             </div>
             <div>
               <label className="label">Estado</label>
@@ -141,10 +153,12 @@ function EditModal({ project, onClose }: { project: Project; onClose: () => void
             </div>
           </div>
 
+          {isTraining && <TrainingFields value={training} onChange={setTraining} currency={currency}/>}
+
           {/* Secciones */}
           <div>
             <div className="flex justify-between items-center mb-2">
-              <label className="label mb-0">Apartados</label>
+              <label className="label mb-0">{isTraining ? 'Sesiones (día y hora de cada una)' : 'Apartados'}</label>
               <button type="button" onClick={() => append({ name: '', amount: 0, status: 'pending' })}
                 className="btn-ghost text-xs py-1 px-3"><Plus size={13}/> Añadir</button>
             </div>
@@ -373,6 +387,10 @@ export default function ProjectDetailPage() {
   );
 
   const sections: any[] = project.sections ?? [];
+  const isTraining = (project as any).kind === 'training';
+  const training = trainingFrom((project as any).training);
+  // En una formación las sesiones no llevan importe: no se enseña un «0,00 €» en cada una.
+  const hideAmounts = isTraining && !Number(project.total_amount);
   const docs: Invoice[] = docsData?.data ?? [];
   const invoices = docs.filter(d => d.type === 'invoice');
   const quotes   = docs.filter(d => d.type === 'quote');
@@ -391,10 +409,14 @@ export default function ProjectDetailPage() {
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl font-bold text-gray-900 truncate">{project.name}</h1>
             <ProjectStatusSelect projectId={project.id} status={project.status}/>
+            {isTraining && (
+              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 inline-flex items-center gap-1">
+                <GraduationCap size={12}/> Formación
+              </span>
+            )}
           </div>
           <p className="text-sm text-gray-400 mt-0.5">
-            {(project as any).client?.name}
-            {project.description && <> · {project.description}</>}
+            {[isTraining ? `${MODALITY_LABELS[training.modality] ?? 'Presencial'}${training.location ? ` · ${training.location}` : ''}` : '', (project as any).client?.name, project.description].filter(Boolean).join(' · ')}
           </p>
           <p className="text-sm text-gray-600 mt-1">
             {(project as any).start_date || (project as any).end_date ? (
@@ -407,8 +429,13 @@ export default function ProjectDetailPage() {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <div className="text-right mr-2">
-            <div className="font-mono font-bold text-lg text-gray-900">{formatCurrency(project.total_amount, project.currency)}</div>
-            <div className="text-xs text-gray-400">total del proyecto</div>
+            {isTraining ? (<>
+              <div className="font-mono font-bold text-lg text-gray-900">{Number(training.price) > 0 ? formatCurrency(Number(training.price), project.currency) : 'Gratuita'}</div>
+              <div className="text-xs text-gray-400">{Number(training.price) > 0 ? 'por asistente' : 'sin coste'}</div>
+            </>) : (<>
+              <div className="font-mono font-bold text-lg text-gray-900">{formatCurrency(project.total_amount, project.currency)}</div>
+              <div className="text-xs text-gray-400">total del proyecto</div>
+            </>)}
           </div>
           <button onClick={() => setEditing(true)} className="btn-ghost py-1.5 px-3 text-sm">
             <Edit2 size={15}/> Editar
@@ -424,8 +451,46 @@ export default function ProjectDetailPage() {
         {/* Col izquierda: secciones + notas */}
         <div className="col-span-2 space-y-5">
 
+          {isTraining && (
+            <div className="card p-5 space-y-4">
+              <h2 className="font-semibold text-gray-900 text-sm">Cuentas de la formación</h2>
+              <TrainingEconomics training={training} currency={project.currency}/>
+              {training.expenses.length > 0 && (
+                <ul className="text-sm divide-y divide-gray-50 border-t border-gray-100 pt-1">
+                  {training.expenses.map((e, i) => (
+                    <li key={i} className="flex justify-between py-1.5 text-gray-600">
+                      <span className="truncate">{e.concept || 'Gasto'}</span>
+                      <span className="font-mono ml-3">{formatCurrency(Number(e.amount) || 0, project.currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {isTraining && (
+            <div className="card p-5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-semibold text-gray-900 text-sm flex items-center gap-2"><Bot size={16} className="text-emerald-600"/> Lo que sabe el agente de WhatsApp</h2>
+                <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${training.agent_enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
+                  {training.agent_enabled ? 'La ofrece' : 'No la ofrece'}
+                </span>
+              </div>
+              {[['A quién va dirigida', training.audience], ['Características', training.features], ['Enlace de inscripción', training.signup_url], ['Instrucciones para el agente', training.agent_notes]]
+                .filter(([, v]) => v).map(([label, v]) => (
+                  <div key={label}>
+                    <p className="text-[11px] uppercase tracking-wide text-gray-400">{label}</p>
+                    <p className="text-sm text-gray-700 whitespace-pre-wrap break-words mt-0.5">{v}</p>
+                  </div>
+                ))}
+              {!training.audience && !training.features && !training.agent_notes && (
+                <p className="text-sm text-gray-400">Aún no le has dado contexto. Pulsa Editar para contarle a quién va dirigida, qué incluye y cómo venderla.</p>
+              )}
+            </div>
+          )}
+
           {/* Progreso */}
-          {sections.length > 0 && (
+          {sections.length > 0 && !isTraining && (
             <div className="card p-5">
               <h2 className="font-semibold text-gray-900 text-sm mb-4">Progreso general</h2>
               <ProgressBar sections={sections}/>
@@ -449,7 +514,7 @@ export default function ProjectDetailPage() {
           {/* Apartados */}
           <div className="card p-5">
             <h2 className="font-semibold text-gray-900 text-sm mb-4">
-              Apartados <span className="text-gray-400 font-normal ml-1">({sections.length})</span>
+              {isTraining ? 'Sesiones' : 'Apartados'} <span className="text-gray-400 font-normal ml-1">({sections.length})</span>
             </h2>
             {sections.length === 0 ? (
               <div className="border-2 border-dashed border-gray-100 rounded-xl p-8 text-center text-sm text-gray-400">
@@ -472,17 +537,21 @@ export default function ProjectDetailPage() {
                       {s.description && <p className="text-xs text-gray-400 mt-0.5 truncate">{s.description}</p>}
                     </div>
                     <SectionStatusToggle section={s} projectId={id!}/>
-                    <div className="font-mono text-sm font-semibold text-gray-700 text-right min-w-[80px]">
-                      {formatCurrency(s.amount, project.currency)}
-                    </div>
+                    {!hideAmounts && (
+                      <div className="font-mono text-sm font-semibold text-gray-700 text-right min-w-[80px]">
+                        {formatCurrency(s.amount, project.currency)}
+                      </div>
+                    )}
                   </div>
                 ))}
+{!hideAmounts && (
                 <div className="flex justify-between items-center pt-3 border-t border-gray-100 px-3">
                   <span className="text-xs text-gray-400">Total</span>
                   <span className="font-mono font-bold" style={{ color: 'var(--primary)' }}>
                     {formatCurrency(project.total_amount, project.currency)}
                   </span>
                 </div>
+                )}
               </div>
             )}
           </div>
@@ -559,7 +628,7 @@ export default function ProjectDetailPage() {
             <h2 className="font-semibold text-gray-900 text-sm">Información</h2>
             <div className="flex justify-between text-gray-600">
               <span className="text-gray-400">Cliente</span>
-              <span className="font-medium truncate ml-2">{(project as any).client?.name}</span>
+              <span className="font-medium truncate ml-2">{(project as any).client?.name ?? (isTraining ? 'Formación propia' : '—')}</span>
             </div>
             <div className="flex justify-between text-gray-600">
               <span className="text-gray-400">Moneda</span>

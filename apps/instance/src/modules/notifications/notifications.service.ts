@@ -4,6 +4,17 @@ import * as nodemailer from 'nodemailer';
 type Attachment = { filename: string; content: Buffer; contentType: string };
 import axios from 'axios';
 
+/** Firma con la foto de perfil (la misma de las páginas /wa/, servida en público) para los correos a clientes. */
+function photoSignature(companyName: string): string {
+  const base = (process.env.APP_URL ?? '').replace(/\/$/, '');
+  const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const photo = base ? `<td style="padding-right:12px;vertical-align:middle"><img src="${base}/wa/foto.jpg" width="52" height="52" alt="Ignacio Jiménez" style="display:block;width:52px;height:52px;border-radius:50%;object-fit:cover"></td>` : '';
+  return `<table cellpadding="0" cellspacing="0" style="margin-top:4px"><tr>${photo}<td style="vertical-align:middle">
+    <p style="margin:0;color:#111827;font-size:14px;font-weight:600">Ignacio Jiménez</p>
+    ${companyName ? `<p style="margin:2px 0 0;color:#9ca3af;font-size:13px">${esc(companyName)}</p>` : ''}
+  </td></tr></table>`;
+}
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -290,7 +301,7 @@ export class NotificationsService {
   <p style="margin:0 0 18px;color:#6b7280;font-size:13px">O copia este enlace: ${esc(opts.meetLink)}</p>` : '<p style="margin:0 0 18px">Te enviaremos el enlace para conectarte antes de la reunión.</p>'}
   <p style="margin:0;color:#6b7280;font-size:13px">Si necesitas cambiar la hora, responde a este correo o escríbeme por WhatsApp.</p>
   <hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">
-  <p style="margin:0;color:#9ca3af;font-size:13px">Ignacio Jiménez · ${esc(opts.companyName)}</p>
+  ${photoSignature(opts.companyName)}
 </td></tr></table></body></html>`;
     const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
     const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
@@ -427,7 +438,8 @@ export class NotificationsService {
   ${(r.decisions ?? []).length ? h('Acuerdos') + `<ul style="margin:0;padding-left:18px">${r.decisions.map((x: string) => `<li style="margin-bottom:3px">${esc(x)}</li>`).join('')}</ul>` : ''}
   ${tasks ? h('Qué aporta cada participante') + tasks : ''}
   ${dates ? h('Próximas fechas') + `<table cellpadding="0" cellspacing="0" style="font-size:14px">${dates}</table>` : ''}
-  <p style="margin:24px 0 0;color:#9ca3af;font-size:12px">${opts.pdf ? 'El informe completo va adjunto en PDF.' : ''}</p>
+  <p style="margin:24px 0 12px;color:#9ca3af;font-size:12px">${opts.pdf ? 'El informe completo va adjunto en PDF.' : ''}</p>
+  ${photoSignature('')}
 </td></tr></table></body></html>`;
     const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
     const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
