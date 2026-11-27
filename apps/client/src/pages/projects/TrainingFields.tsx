@@ -100,16 +100,25 @@ export function TrainingEconomics({ training, currency }: { training: TrainingDa
       <p className="font-mono font-semibold text-sm mt-0.5 text-gray-900">{value}</p>
     </div>
   );
-  const loss = e.profit < 0;
+  const showFull = e.price > 0 && e.capacity > 0;
+  const marker = (title: string, sub: string, value: number) => {
+    const loss = value < 0;
+    return (
+      <div className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-3 ${loss ? 'bg-red-50 border-red-100' : 'bg-emerald-50 border-emerald-100'}`}>
+        <div className="min-w-0">
+          <p className={`text-[11px] uppercase tracking-wide font-semibold ${loss ? 'text-red-700' : 'text-emerald-700'}`}>{title}</p>
+          <p className="text-xs text-gray-500 mt-0.5">{sub}</p>
+        </div>
+        <p className={`font-mono font-bold text-xl shrink-0 ${loss ? 'text-red-600' : 'text-emerald-700'}`}>{fmt(value)}</p>
+      </div>
+    );
+  };
   return (
     <div className="space-y-2">
-      {/* Marcador: lo que queda limpio */}
-      <div className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-4 ${loss ? 'bg-red-50 border-red-100' : 'bg-emerald-50 border-emerald-100'}`}>
-        <div className="min-w-0">
-          <p className={`text-[11px] uppercase tracking-wide font-semibold ${loss ? 'text-red-700' : 'text-emerald-700'}`}>Beneficio neto</p>
-          <p className="text-xs text-gray-500 mt-0.5">Ingresos menos gastos y comisiones de Stripe</p>
-        </div>
-        <p className={`font-mono font-bold text-2xl shrink-0 ${loss ? 'text-red-600' : 'text-emerald-700'}`}>{fmt(e.profit)}</p>
+      {/* Marcadores: lo que queda limpio, con las plazas llenas y con los inscritos de ahora */}
+      <div className={`grid grid-cols-1 gap-2 ${showFull ? 'sm:grid-cols-2' : ''}`}>
+        {showFull && marker('Beneficio neto previsto', `Con las ${e.capacity} plazas llenas`, e.fullProfit)}
+        {marker(showFull ? 'Beneficio neto ahora' : 'Beneficio neto', `Con ${e.attendees} ${e.attendees === 1 ? 'inscrito' : 'inscritos'}${e.attendees === 0 ? ' todavía' : ''}`, e.profit)}
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {cell('Inscritos', e.capacity ? `${e.attendees} de ${e.capacity}` : String(e.attendees))}
@@ -121,7 +130,7 @@ export function TrainingEconomics({ training, currency }: { training: TrainingDa
         <p className="text-xs text-gray-500">
           {e.price > 0 && <>Stripe se queda {fmt(e.feeEach)} de cada inscripción. </>}
           {e.price > 0 && e.expenses > 0 && e.breakEven > 0 && <>Cubres gastos con {e.breakEven} {e.breakEven === 1 ? 'inscrito' : 'inscritos'}. </>}
-          {e.price > 0 && e.capacity > 0 && <>Con todas las plazas llenas el beneficio neto sería de {fmt(e.fullProfit)}.</>}
+          Beneficio neto = ingresos − gastos − comisiones de Stripe.
         </p>
       )}
     </div>

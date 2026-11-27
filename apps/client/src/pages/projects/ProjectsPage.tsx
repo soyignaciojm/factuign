@@ -319,8 +319,8 @@ export default function ProjectsPage() {
                   <div className="text-right">
                     <div className="font-mono font-bold text-gray-900">{Number((p as any).training?.price) > 0 ? formatCurrency(Number((p as any).training.price), p.currency) : 'Gratuita'}</div>
                     {Number((p as any).training?.price) > 0 && <div className="text-xs text-gray-400">por asistente</div>}
-                    {(() => { const pr = trainingEconomics(trainingFrom((p as any).training)).profit; return (
-                      <div className={`text-xs font-semibold mt-0.5 ${pr < 0 ? 'text-red-600' : 'text-emerald-700'}`}>Beneficio neto: {formatCurrency(pr, p.currency)}</div>
+                    {(() => { const ec = trainingEconomics(trainingFrom((p as any).training)); const planned = ec.attendees === 0 && ec.capacity > 0; const pr = planned ? ec.fullProfit : ec.profit; return (
+                      <div className={`text-xs font-semibold mt-0.5 ${pr < 0 ? 'text-red-600' : 'text-emerald-700'}`}>{planned ? 'Beneficio neto previsto' : 'Beneficio neto'}: {formatCurrency(pr, p.currency)}</div>
                     ); })()}
                   </div>
                 ) : <div className="font-mono font-bold text-gray-900">{formatCurrency(p.total_amount, p.currency)}</div>}
