@@ -10,6 +10,8 @@ import { join } from 'path';
 /** Foto de perfil que encabeza la página pública (fichero junto al .env). */
 const PHOTO_FILE = join(process.cwd(), 'whatsapp-links-photo.jpg');
 
+const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'] as const;
+
 const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /* ── Gestión (Ajustes → Enlaces de WhatsApp) ────────────────── */
@@ -102,10 +104,16 @@ export class WhatsappLinksPublicController {
       return;
     }
     if (this.isRealVisit(req, link.slug, 'views')) this.svc.bump(link.slug, 'views');
+    // Los UTM con los que llega (…/wa/linkedin?utm_campaign=…) se conservan hasta el clic.
+    const utmFields = UTM_KEYS.map(k => {
+      const v = String((req.query as any)?.[k] ?? '').slice(0, 80);
+      return v ? `<input type="hidden" name="${k}" value="${esc(v)}">` : '';
+    }).join('');
     res.send(this.page('Escríbeme por WhatsApp', `${head}
 <h1>Escríbeme por WhatsApp</h1>
 <p>Cuéntame qué necesitas. Al pulsar el botón se abre WhatsApp con tu mensaje listo para enviar.</p>
 <form method="get" action="/wa/${esc(link.slug)}/go">
+  ${utmFields}
   <label for="t">Tu mensaje</label>
   <textarea id="t" name="t" maxlength="600" placeholder="Por ejemplo: quiero información sobre la formación" autofocus></textarea>
   <button type="submit">Abrir WhatsApp</button>
@@ -118,8 +126,13 @@ export class WhatsappLinksPublicController {
     const link = this.svc.find(slug);
     if (!link || !this.svc.number) { res.redirect(302, `/wa/${encodeURIComponent(slug)}`); return; }
     if (this.isRealVisit(req, link.slug, 'clicks')) this.svc.bump(link.slug, 'clicks');
-    const extra = String(t ?? '').trim().slice(0, 600);
-    const text = extra ? `${link.message}\n${extra}` : link.message;
+    // El mensaje es solo lo que ha escrito la persona. El origen va en una marca invisible al final
+    // y, además, el clic queda apuntado con sus UTM para casarlo con el mensaje cuando llegue.
+    const written = String(t ?? '').trim().slice(0, 600) || 'Hola';
+    const utm: Record<string, string> = {};
+    for (const k of UTM_KEYS) { const v = String((req.query as any)?.[k] ?? '').trim().slice(0, 80); if (v) utm[k] = v; }
+    this.svc.registerClick(link.slug, written, utm);
+    const text = `${written}${this.svc.marker(link)}`;
     res.setHeader('Cache-Control', 'no-store');
     res.redirect(302, `https://wa.me/${this.svc.number}?text=${encodeURIComponent(text)}`);
   }

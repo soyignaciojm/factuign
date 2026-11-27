@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Plus, Trash2, Loader2, Copy, Check, ExternalLink, Save } from 'lucide-react';
+import { Plus, Trash2, Loader2, Copy, Check, ExternalLink } from 'lucide-react';
 
 interface WaLink {
   slug: string; label: string; message: string; clicks: number; views: number; url: string;
@@ -14,14 +14,9 @@ function errorText(e: any): string {
 
 function LinkRow({ link }: { link: WaLink }) {
   const qc = useQueryClient();
-  const [message, setMessage] = useState(link.message);
   const [copied, setCopied] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ['whatsapp-links'] });
 
-  const save = useMutation({
-    mutationFn: () => api.put(`/whatsapp-links/${link.slug}`, { message }),
-    onSuccess: refresh,
-  });
   const remove = useMutation({ mutationFn: () => api.delete(`/whatsapp-links/${link.slug}`), onSuccess: refresh });
 
   const copy = async () => {
@@ -49,23 +44,17 @@ function LinkRow({ link }: { link: WaLink }) {
         </a>
       </div>
 
-      <div>
-        <label className="label">Primera línea del mensaje (identifica el origen)</label>
-        <div className="flex gap-2">
-          <input value={message} onChange={e => setMessage(e.target.value)} maxLength={200} className="input flex-1"/>
-          <button type="button" onClick={() => save.mutate()} disabled={save.isPending || message.trim() === link.message || !message.trim()}
-            className="btn-primary text-xs py-1.5 px-3 disabled:opacity-40 shrink-0">
-            {save.isPending ? <Loader2 size={13} className="animate-spin"/> : <Save size={13}/>} Guardar
-          </button>
-          <button type="button" disabled={remove.isPending}
-            onClick={() => window.confirm(`¿Eliminar el enlace de ${link.label}? Quien lo tenga puesto en su perfil verá «enlace no disponible».`) && remove.mutate()}
-            className="btn-ghost text-xs py-1.5 px-3 text-red-600 shrink-0" aria-label={`Eliminar el enlace de ${link.label}`}>
-            <Trash2 size={13}/>
-          </button>
-        </div>
-        {save.isError && <p className="text-xs text-red-500 mt-1">{errorText(save.error)}</p>}
-        {remove.isError && <p className="text-xs text-red-500 mt-1">{errorText(remove.error)}</p>}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-gray-400">
+          Con campaña: <code className="bg-gray-50 px-1 rounded">{link.url}?utm_campaign=nombre</code>
+        </p>
+        <button type="button" disabled={remove.isPending}
+          onClick={() => window.confirm(`¿Eliminar el enlace de ${link.label}? Quien lo tenga puesto en su perfil verá «enlace no disponible».`) && remove.mutate()}
+          className="btn-ghost text-xs py-1.5 px-3 text-red-600 shrink-0" aria-label={`Eliminar el enlace de ${link.label}`}>
+          <Trash2 size={13}/> Eliminar
+        </button>
       </div>
+      {remove.isError && <p className="text-xs text-red-500 mt-1">{errorText(remove.error)}</p>}
     </div>
   );
 }
@@ -91,8 +80,8 @@ export default function WhatsappLinksSection() {
       <div>
         <h2 className="font-bold text-gray-900">Enlaces de WhatsApp</h2>
         <p className="text-sm text-gray-500 mt-1">
-          Una dirección web por cada red social. Quien la abre escribe su mensaje, se le abre WhatsApp y te llega con el origen
-          en la primera línea, así el agente responde y el lead queda marcado con la red de la que viene.
+          Una dirección web por cada red social. Quien la abre escribe su mensaje y se le abre WhatsApp con ese texto, sin nada añadido.
+          El origen se reconoce solo y queda apuntado en la ficha del contacto; si añades parámetros UTM al enlace, también se guardan.
         </p>
       </div>
 
@@ -120,7 +109,7 @@ export default function WhatsappLinksSection() {
       </div>
 
       <p className="text-xs text-gray-400">
-        El origen se reconoce por la primera línea del mensaje. Si la persona la borra antes de enviar, el lead entra igual pero sin origen.
+        El origen viaja oculto en el mensaje y además se apunta cada clic. Si la persona borra el texto entero y escribe otro distinto en WhatsApp, puede perderse.
       </p>
     </div>
   );

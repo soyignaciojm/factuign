@@ -46,7 +46,8 @@ interface Conversation {
 }
 
 /** Datos que el contacto ha ido dando en la conversación, antes de convertirlo en cliente. */
-interface ContactData { name?: string; email?: string; company?: string; city?: string; address?: string; interest?: string; notes?: string; pipeline?: string; _updated_at?: string; _lead_at?: string; }
+interface ContactData { name?: string; email?: string; company?: string; city?: string; address?: string; interest?: string; notes?: string; pipeline?: string; _updated_at?: string; _lead_at?: string;
+  origin?: { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; at?: string } | null; }
 interface PipelineOpt { key: string; label: string; tag: string; when: string; }
 
 /** Nombre a mostrar: el del cliente, si no el que ha dicho en el chat, y si no el teléfono. */
@@ -502,6 +503,17 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
                 );
               })}
             </dl>
+            {data.origin?.label && (
+              <div>
+                <p className="text-[11px] font-semibold text-gray-400 uppercase">Origen</p>
+                <p className="text-sm text-gray-800">{data.origin.label}</p>
+                {(data.origin.utm_campaign || data.origin.utm_source || data.origin.utm_medium) && (
+                  <p className="text-xs text-gray-400 break-words">
+                    {[data.origin.utm_campaign && `campaña: ${data.origin.utm_campaign}`, data.origin.utm_source && `fuente: ${data.origin.utm_source}`, data.origin.utm_medium && `medio: ${data.origin.utm_medium}`, data.origin.utm_content && `contenido: ${data.origin.utm_content}`].filter(Boolean).join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
             {data.pipeline && (
               <div>
                 <p className="text-[11px] font-semibold text-gray-400 uppercase">Pipeline que propone el agente</p>

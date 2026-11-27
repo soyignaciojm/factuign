@@ -395,7 +395,9 @@ export class WhatsappInboxService {
       // Contenido: texto libre o medio (imagen/audio/documento)
       const mediaObj = msg.image ?? msg.audio ?? msg.document ?? null;
       const messageType = msg.type ?? (mediaObj ? Object.keys(msg).find(k => ['image', 'audio', 'document'].includes(k)) : 'text') ?? 'text';
-      const text = msg.text?.body ?? msg.body ?? msg.content ?? (mediaObj ? (mediaObj.caption ?? `[${messageType}]`) : '');
+      // rawText conserva la marca invisible del enlace de origen; text es lo que se guarda y se muestra.
+      const rawText: string = msg.text?.body ?? msg.body ?? msg.content ?? (mediaObj ? (mediaObj.caption ?? `[${messageType}]`) : '');
+      const text = WhatsappLinksService.clean(rawText) || (mediaObj ? `[${messageType}]` : '');
 
       if (!phone || (!text && !mediaObj)) return { ok: true };
 
@@ -441,8 +443,18 @@ export class WhatsappInboxService {
       });
 
       this.logger.log(`Inbound WA from ${phone}: ${String(text).slice(0, 60)}`);
-      const viaLink = this.links.detect(String(text));
-      if (viaLink) this.logger.log(`Origen del contacto ${phone}: ${viaLink.label} (/wa/${viaLink.slug})`);
+      // Origen: enlace /wa/<origen> por el que ha entrado (marca invisible, clic apuntado o texto fijo antiguo).
+      const isNewConv = !!conv.created_at && Date.now() - Date.parse(conv.created_at) < 20000;
+      if (!conv.contact_data?.origin) {
+        const origin = this.links.resolveOrigin(String(rawText), isNewConv);
+        if (origin) {
+          this.logger.log(`Origen del contacto ${phone}: ${origin.label} (/wa/${origin.slug}, por ${origin.via}${origin.utm_campaign ? `, campaña ${origin.utm_campaign}` : ''})`);
+          if (await this.hasContactColumn()) {
+            conv.contact_data = { ...(conv.contact_data ?? {}), origin: { ...origin, at: new Date().toISOString() } };
+            await this.sb.from('whatsapp_conversations').update({ contact_data: conv.contact_data }).eq('id', conv.id);
+          }
+        }
+      }
 
       // Doble check azul para el cliente: el mensaje ya está recogido en la bandeja.
       // Si el agente va a contestar, además se muestra «escribiendo…» en el móvil del cliente mientras prepara la respuesta.
@@ -665,7 +677,9 @@ export class WhatsappInboxService {
           d.name ? `nombre de pila: ${firstName(d.name)}` : '', d.company ? `empresa: ${d.company}` : '', d.city ? `ciudad: ${d.city}` : '',
           d.email ? 'email: ya lo ha dado' : '', d.interest ? `le interesa: ${d.interest}` : '',
         ].filter(Boolean).join('; ');
-        if (known) clientContext = `\n\nDATOS QUE ESTE CONTACTO YA HA DADO en la conversación (${known}). No vuelvas a preguntarle ninguno de ellos; pide solo lo que falte y únicamente si hace falta.`;
+        const from = d.origin && (d.origin as any).label ? ` Ha llegado desde ${(d.origin as any).label}.` : '';
+        if (!known && from) clientContext = `\n\nCONTEXTO:${from} No se lo menciones salvo que venga al caso.`;
+        if (known) clientContext = `\n\nDATOS QUE ESTE CONTACTO YA HA DADO en la conversación (${known}).${from} No vuelvas a preguntarle ninguno de ellos; pide solo lo que falte y únicamente si hace falta.`;
       }
       if (conv.client_id && settings.ai_agent_use_billing_status !== false) {
         clientContext += await this.getClientBillingSummary(tenantId, conv.client_id);
