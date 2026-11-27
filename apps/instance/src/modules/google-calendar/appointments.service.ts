@@ -196,7 +196,7 @@ export class AppointmentsService {
       return;
     }
     const mail = meta.email ? ' Te acabo de enviar el enlace también por correo.' : '';
-    await this.whatsapp.sendText(tenantId, conversationId, `¡Perfecto! La videollamada del ${when} queda confirmada.${link}\n${mail} Te la recordaré el día antes y una hora antes.`.replace(/\n +/g, '\n'));
+    await this.whatsapp.sendText(tenantId, conversationId, `¡Perfecto! La videollamada del ${when} queda confirmada.${link}\n${mail}`.replace(/\n +/g, '\n'));
     if (meta.email && !meta.confirm_email_at) {
       const r = await this.sendCallEmail(tenantId, 'confirm', appt, when);
       if (r) await this.patchMeta(appointmentId, meta, { confirm_email_at: new Date().toISOString() });
