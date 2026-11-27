@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatDate, formatDateTime, formatCurrency, STATUS_LABELS } from '@/lib/utils';
-import { Sparkles, StickyNote, Trash2, Loader2, Plus, CalendarDays, ClipboardList, FolderOpen, GraduationCap } from 'lucide-react';
+import { Sparkles, StickyNote, Trash2, Loader2, Plus, CalendarDays, ClipboardList, FolderOpen, GraduationCap, Video } from 'lucide-react';
 
 const ISO = /^\d{4}-\d{2}-\d{2}/;
 const shortDate = (iso: string) => {
@@ -96,6 +96,56 @@ const PROJECT_COLORS: Record<string, string> = {
   draft: 'bg-gray-100 text-gray-600', active: 'bg-blue-50 text-blue-700',
   completed: 'bg-emerald-50 text-emerald-700', cancelled: 'bg-red-50 text-red-600',
 };
+
+/* ── Videollamadas del cliente ────────────────────────────── */
+export function ClientCalls({ clientId }: { clientId: string }) {
+  const { data: list = [], isLoading } = useQuery<any[]>({
+    queryKey: ['client-calls', clientId],
+    queryFn: () => api.get('/google-calendar/appointments', { params: { client_id: clientId } }).then(r => r.data ?? []),
+  });
+  if (isLoading || list.length === 0) return null;
+  const STATUS: Record<string, [string, string]> = {
+    confirmed: ['Confirmada', 'bg-emerald-100 text-emerald-700'], pending_confirmation: ['Sin confirmar', 'bg-amber-100 text-amber-700'],
+    cancelled: ['Cancelada', 'bg-gray-100 text-gray-500'], rescheduled: ['Cambiada', 'bg-gray-100 text-gray-500'],
+  };
+  const fmt = (iso: string) => new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <div className="card p-5">
+      <div className="flex items-center gap-2 mb-3">
+        <Video size={14} className="text-gray-400"/>
+        <h3 className="font-semibold text-gray-900 text-sm">Videollamadas</h3>
+        <span className="text-xs text-gray-400">{list.length}</span>
+      </div>
+      <ul className="divide-y divide-gray-50">
+        {list.map(c => {
+          const end = Date.parse(c.ends_at ?? c.starts_at);
+          const past = end < Date.now();
+          const live = !['cancelled', 'rescheduled'].includes(c.status);
+          const [label, cls] = past && c.status === 'confirmed' ? ['Realizada', 'bg-gray-100 text-gray-600'] : (STATUS[c.status] ?? [c.status, 'bg-gray-100 text-gray-600']);
+          return (
+            <li key={c.id} className="py-3">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-gray-900 truncate">{c.subject || 'Videollamada'}</p>
+                <span className={`text-xs font-medium px-2 py-0.5 rounded-full shrink-0 ${cls}`}>{label}</span>
+              </div>
+              <p className="text-xs text-gray-400 mt-0.5">{fmt(c.starts_at)}</p>
+              <div className="flex flex-wrap gap-2 mt-2">
+                {!past && live && c.meet_link && <a href={c.meet_link} target="_blank" rel="noopener noreferrer" className="btn-ghost text-xs py-1 px-2"><Video size={12}/> Entrar a la videollamada</a>}
+                {past && live && (
+                  <Link to={`/quotes/report?client=${clientId}&date=${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date(c.starts_at))}`} className="btn-ghost text-xs py-1 px-2">
+                    <Sparkles size={12}/> Crear informe de reunión
+                  </Link>
+                )}
+                {c.conversation_id && <Link to={`/whatsapp?conv=${c.conversation_id}`} className="btn-ghost text-xs py-1 px-2">Ver conversación</Link>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
 
 /* ── Formaciones que ha hecho el cliente ──────────────────── */
 export function ClientTrainings({ clientId }: { clientId: string }) {

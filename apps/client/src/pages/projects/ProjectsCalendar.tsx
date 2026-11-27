@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Video } from 'lucide-react';
 
 interface Proj {
   id: string; name: string; status: string;
@@ -19,7 +19,7 @@ const STATUS_BAR: Record<string, string> = {
   cancelled: 'bg-red-300 text-red-900 line-through',
 };
 const STATUS_NAME: Record<string, string> = { draft: 'Borrador', active: 'Activo', completed: 'Completado', cancelled: 'Cancelado' };
-interface GEvent { id: string; title: string; all_day: boolean; date: string; end_date: string; start_time: string; end_time: string; link: string | null; }
+interface GEvent { id: string; title: string; all_day: boolean; date: string; end_date: string; start_time: string; end_time: string; link: string | null; call?: boolean; conversation_id?: string | null; pending?: boolean; who?: string; }
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
@@ -100,12 +100,13 @@ export default function ProjectsCalendar() {
   const { data: gcal } = useQuery<{ connected: boolean; events: GEvent[]; error?: string }>({
     queryKey: ['gcal-events', rangeFrom, rangeTo],
     queryFn: () => api.get('/google-calendar/events', { params: { from: rangeFrom, to: rangeTo } }).then(r => r.data),
-    enabled: !!rangeFrom, staleTime: 120_000,
+    // Una cita reservada por WhatsApp debe verse enseguida: se vuelve a pedir al entrar y cada minuto.
+    enabled: !!rangeFrom, staleTime: 30_000, refetchOnMount: 'always', refetchInterval: 60_000,
   });
   const googleByDay = useMemo(() => {
     const map = new Map<string, GEvent[]>();
-    if (!showGoogle) return map;
-    for (const e of gcal?.events ?? []) {
+    // Las videollamadas del programa se ven siempre, aunque se oculte Google Calendar.
+    for (const e of (gcal?.events ?? []).filter(e => showGoogle || e.call)) {
       // Un evento de varios días aparece en cada uno de ellos.
       for (let t = toDay(e.date); t <= toDay(e.end_date || e.date); t += DAY) {
         const k = isoOf(t);
@@ -176,8 +177,10 @@ export default function ProjectsCalendar() {
                       const inMonth = new Date(t).getUTCMonth() === cursor.m;
                       const phases = phasesByDay.get(isoOf(t)) ?? [];
                       const shown = phases.slice(0, 4);
-                      const gEvents = googleByDay.get(isoOf(t)) ?? [];
-                      const gShown = gEvents.slice(0, 3);
+                      const gAll = googleByDay.get(isoOf(t)) ?? [];
+                      // Las videollamadas van primero: nunca quedan escondidas en el «+N de Google».
+                      const gEvents = [...gAll.filter(e => e.call), ...gAll.filter(e => !e.call)];
+                      const gShown = gEvents.slice(0, Math.max(3, gAll.filter(e => e.call).length));
                       const googleClash = phases.some(f => !f.done && hitsGoogle(isoOf(t), f.start, f.end));
                       return (
                         <div key={t} className={`border-r border-gray-50 last:border-r-0 px-1.5 pt-1.5 pb-1.5 min-w-0 ${inMonth ? '' : 'bg-gray-50/60'}`}
@@ -206,9 +209,19 @@ export default function ProjectsCalendar() {
                               </p>
                             )}
                             {gShown.map(e => {
-                              const cls = "block w-full text-left text-[11px] leading-tight rounded px-1.5 py-1 border border-gray-200 bg-white text-gray-700 truncate hover:bg-gray-50";
-                              const body = <>{e.all_day ? null : <span className="font-mono font-semibold text-gray-800">{e.start_time}–{e.end_time} </span>}{e.title}</>;
-                              const tip = `Google Calendar\n${e.title}\n${e.all_day ? 'Todo el día' : `${e.start_time}–${e.end_time}`}`;
+                              const cls = e.call
+                                ? "block w-full text-left text-[11px] leading-tight rounded px-1.5 py-1 border border-emerald-200 bg-emerald-50 text-emerald-800 truncate hover:bg-emerald-100"
+                                : "block w-full text-left text-[11px] leading-tight rounded px-1.5 py-1 border border-gray-200 bg-white text-gray-700 truncate hover:bg-gray-50";
+                              const body = <>
+                                {e.call && <Video size={11} className="inline -mt-0.5 mr-1" aria-hidden="true"/>}
+                                {e.all_day ? null : <span className="font-mono font-semibold">{e.start_time}–{e.end_time} </span>}
+                                {e.call && e.who ? `${e.who} · ` : ''}{e.title}{e.call && e.pending ? ' (sin confirmar)' : ''}
+                              </>;
+                              const tip = `${e.call ? 'Videollamada reservada' : 'Google Calendar'}\n${e.title}${e.who ? `\n${e.who}` : ''}\n${e.all_day ? 'Todo el día' : `${e.start_time}–${e.end_time}`}`;
+                              if (e.call && e.conversation_id) {
+                                return <button key={`g-${e.id}`} type="button" title={tip} className={cls}
+                                  onClick={ev => { ev.stopPropagation(); navigate(`/whatsapp?conv=${e.conversation_id}`); }}>{body}</button>;
+                              }
                               return e.link
                                 ? <a key={`g-${e.id}`} href={e.link} target="_blank" rel="noopener noreferrer" title={tip} className={cls}>{body}</a>
                                 : <div key={`g-${e.id}`} title={tip} className={cls}>{body}</div>;

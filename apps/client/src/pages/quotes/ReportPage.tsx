@@ -44,7 +44,7 @@ function NewReport() {
   const [transcription, setTranscription] = useState('');
   const [params] = useSearchParams();
   const [clientId, setClientId] = useState(params.get('client') ?? '');
-  const [meetingDate, setMeetingDate] = useState('');
+  const [meetingDate, setMeetingDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : '');
 
   const { data: clients } = useQuery({
     queryKey: ['clients-options'],

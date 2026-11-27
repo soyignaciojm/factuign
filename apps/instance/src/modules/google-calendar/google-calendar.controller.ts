@@ -49,13 +49,52 @@ export class GoogleCalendarController {
     return { ok: true };
   }
 
+  /** Videollamadas de un cliente (ficha del cliente): próximas y pasadas, de la más reciente a la más antigua. */
+  @Get('appointments')
+  async appointments(@CurrentUser() u: AuthUser, @Query('client_id') clientId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(clientId ?? '')) return [];
+    const { data, error } = await this.sb.from('appointments')
+      .select('id, starts_at, ends_at, status, conversation_id, meta')
+      .eq('tenant_id', u.tenantId).eq('client_id', clientId).order('starts_at', { ascending: false }).limit(50);
+    if (error) return [];
+    return ((data ?? []) as any[]).map(a => ({
+      id: a.id, starts_at: a.starts_at, ends_at: a.ends_at, status: a.status, conversation_id: a.conversation_id,
+      subject: a.meta?.subject ?? '', meet_link: a.meta?.meet_link ?? '',
+    }));
+  }
+
   /** Eventos de Google Calendar para el calendario de proyectos (?from=YYYY-MM-DD&to=YYYY-MM-DD). */
   @Get('events')
   async events(@CurrentUser() u: AuthUser, @Query('from') from: string, @Query('to') to: string) {
     const ok = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
     if (!ok(from) || !ok(to)) return { connected: false, events: [] };
-    try { return await this.gcal.listEvents(u.tenantId, from, to); }
-    catch (e: any) { return { connected: true, events: [], error: e?.message ?? 'No se han podido leer los eventos de Google' }; }
+    let res: { connected: boolean; events: any[]; error?: string; timezone?: string };
+    try { res = await this.gcal.listEvents(u.tenantId, from, to); }
+    catch (e: any) { res = { connected: true, events: [], error: e?.message ?? 'No se han podido leer los eventos de Google' }; }
+
+    // Videollamadas reservadas en el programa: se marcan sobre su evento de Google y, si el evento
+    // no ha llegado (Google desconectado o con error), se añaden igualmente para que nunca falten.
+    const { data: appts } = await this.sb.from('appointments')
+      .select('id, starts_at, ends_at, status, google_event_id, conversation_id, meta, client:clients(name)')
+      .eq('tenant_id', u.tenantId).in('status', ['confirmed', 'pending_confirmation'])
+      .gte('starts_at', `${from}T00:00:00Z`).lte('starts_at', `${to}T23:59:59Z`);
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' });
+    const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false });
+    const events = [...res.events];
+    for (const a of (appts ?? []) as any[]) {
+      const who = a.client?.name || a.meta?.name || '';
+      const extra = { call: true, conversation_id: a.conversation_id ?? null, pending: a.status !== 'confirmed', who };
+      const i = events.findIndex(e => a.google_event_id && e.id === a.google_event_id);
+      if (i >= 0) { events[i] = { ...events[i], ...extra }; continue; }
+      const start = new Date(a.starts_at);
+      const end = a.ends_at ? new Date(a.ends_at) : new Date(start.getTime() + 30 * 60000);
+      events.push({
+        id: `appt-${a.id}`, title: a.meta?.subject ? `Videollamada: ${a.meta.subject}` : 'Videollamada', all_day: false,
+        date: day.format(start), end_date: day.format(start), start_time: hm.format(start), end_time: hm.format(end), link: null, ...extra,
+      });
+    }
+    events.sort((x, y) => `${x.date}${x.start_time}`.localeCompare(`${y.date}${y.start_time}`));
+    return { ...res, events };
   }
 
   /* ── Disponibilidad ─────────────────────────────────────────── */
