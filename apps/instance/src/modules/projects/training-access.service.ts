@@ -59,10 +59,13 @@ export class TrainingAccessService {
         const course = p.training.systeme_course;
         const r = await this.systeme.grantCourseAccess({ name: client.name, email: client.email, phone: client.phone_whatsapp }, Number(course.id));
         if (r.ok) {
+          // Enlace para entrar: el guardado con la formación o, si es antigua, se busca en Systeme.io.
+          let courseUrl: string = course.url ?? '';
+          if (!courseUrl) courseUrl = ((await this.systeme.listCourses().catch(() => [])) as { id: number; url: string }[]).find(c => c.id === Number(course.id))?.url ?? '';
           st.access_at = new Date().toISOString(); delete st.access_error; delete st.access_error_at;
           const { data: tenant } = await this.sb.from('tenants').select('name, primary_color').eq('id', p.tenant_id).single();
           await this.notifications.sendCourseAccessEmail({
-            to: client.email, name: client.name ?? '', training: p.name, course: course.name ?? p.name,
+            to: client.email, name: client.name ?? '', training: p.name, course: course.name ?? p.name, courseUrl,
             companyName: (tenant as any)?.name ?? '', primaryColor: (tenant as any)?.primary_color ?? undefined,
           }).catch((e: any) => this.logger.error(`sendCourseAccessEmail: ${e.message}`));
           this.logger.log(`Acceso al curso ${course.id} para el cliente ${inv.client_id} (${p.name})`);

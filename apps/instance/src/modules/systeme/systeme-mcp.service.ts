@@ -153,16 +153,20 @@ export class SystemeMcpService {
   /* ── Cursos: lista y acceso automático ───────────────────────── */
 
   /** Cursos de la escuela de Systeme.io (para elegir el de una formación online). */
-  async listCourses(): Promise<{ id: number; name: string; active: boolean }[]> {
+  async listCourses(): Promise<{ id: number; name: string; active: boolean; url: string }[]> {
     const key = this.key();
     if (!key) throw new Error('No hay MCP key de Systeme.io configurada (Ajustes → Integraciones).');
     const session = await this.open(key);
-    const out: { id: number; name: string; active: boolean }[] = [];
+    const out: { id: number; name: string; active: boolean; url: string }[] = [];
     let startingAfter: number | undefined;
     for (let page = 0; page < 10; page++) {
       const res = await this.tool(key, session, 'get_courses', { data: { limit: 100, order: 'desc', ...(startingAfter ? { startingAfter } : {}) } });
       const items = this.items(res);
-      for (const c of items) out.push({ id: Number(c.id), name: String(c.name ?? `Curso ${c.id}`), active: c.active !== false });
+      for (const c of items) out.push({
+        id: Number(c.id), name: String(c.name ?? `Curso ${c.id}`), active: c.active !== false,
+        // Dirección pública del curso en la escuela: https://<dominio>/school/course/<ruta>
+        url: c.domainName && c.path ? `https://${c.domainName}/school/course/${c.path}` : '',
+      });
       if (!res?.hasMore || !items.length) break;
       startingAfter = Number(items[items.length - 1].id);
     }

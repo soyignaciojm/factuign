@@ -15,7 +15,7 @@ export interface TrainingData {
   agent_notes: string;
   agent_enabled: boolean;
   /** Curso de Systeme.io al que se da acceso cuando el alumno paga. */
-  systeme_course?: { id: number; name: string } | null;
+  systeme_course?: { id: number; name: string; url?: string } | null;
   /** El agente puede inscribir él solo y enviar la factura con el enlace de pago. */
   agent_can_enroll?: boolean;
   /** Comisión de Stripe por cobro: porcentaje + importe fijo. */
@@ -149,7 +149,7 @@ export function TrainingFields({ value, onChange, currency }: {
 }) {
   const set = <K extends keyof TrainingData>(k: K, v: TrainingData[K]) => onChange({ ...value, [k]: v });
   const online = value.modality !== 'presencial';
-  const courses = useQuery<{ id: number; name: string; active: boolean }[]>({
+  const courses = useQuery<{ id: number; name: string; active: boolean; url?: string }[]>({
     queryKey: ['systeme-courses'], enabled: online, staleTime: 5 * 60000, retry: false,
     queryFn: () => api.get('/projects/systeme-courses').then(r => r.data ?? []),
   });
@@ -179,7 +179,7 @@ export function TrainingFields({ value, onChange, currency }: {
             <div className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50/40 p-3">
               <label className="label" htmlFor="tr-course">Curso en Systeme.io</label>
               <select id="tr-course" className="input" value={value.systeme_course?.id ?? ''} disabled={courses.isLoading}
-                onChange={e => { const c = (courses.data ?? []).find(x => String(x.id) === e.target.value); set('systeme_course', c ? { id: c.id, name: c.name } : null); }}>
+                onChange={e => { const c = (courses.data ?? []).find(x => String(x.id) === e.target.value); set('systeme_course', c ? { id: c.id, name: c.name, url: c.url ?? '' } : null); }}>
                 <option value="">{courses.isLoading ? 'Cargando cursos…' : 'Sin curso — no se da acceso automático'}</option>
                 {/* El curso guardado siempre aparece, aunque la lista no haya cargado */}
                 {value.systeme_course && !(courses.data ?? []).some(c => c.id === value.systeme_course!.id) && <option value={value.systeme_course.id}>{value.systeme_course.name}</option>}

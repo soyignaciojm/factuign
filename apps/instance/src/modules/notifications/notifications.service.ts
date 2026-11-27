@@ -337,7 +337,7 @@ export class NotificationsService {
   }
 
   /** Al alumno: pago recibido y acceso al curso online activado. */
-  async sendCourseAccessEmail(opts: { to: string; name: string; training: string; course: string; companyName: string; primaryColor?: string }) {
+  async sendCourseAccessEmail(opts: { to: string; name: string; training: string; course: string; courseUrl?: string; companyName: string; primaryColor?: string }) {
     if (!this.getTransporter()) return;
     const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const color = opts.primaryColor ?? '#6366f1';
@@ -350,7 +350,9 @@ export class NotificationsService {
 </td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.6">
   <p style="margin:0 0 12px">Hola${first ? ` ${esc(first)}` : ''}:</p>
   <p style="margin:0 0 12px">Hemos recibido tu pago de <strong>${esc(opts.training)}</strong> y tu acceso al curso ya está activado.</p>
-  <p style="margin:0 0 12px">En unos minutos recibirás en esta misma dirección otro correo de la plataforma del curso con tu enlace de acceso. Si no lo ves, mira en la carpeta de correo no deseado.</p>
+  ${opts.courseUrl ? `<p style="margin:0 0 20px"><a href="${esc(opts.courseUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 24px;border-radius:8px">Entrar al curso</a></p>
+  <p style="margin:0 0 12px;color:#6b7280;font-size:13px">Si el botón no funciona, copia esta dirección en tu navegador:<br><a href="${esc(opts.courseUrl)}" style="color:${color}">${esc(opts.courseUrl)}</a></p>` : ''}
+  <p style="margin:0 0 12px">Entras con este mismo correo. Si es tu primera vez, recibirás aparte otro mensaje de la plataforma con tu contraseña; si no lo ves, mira en la carpeta de correo no deseado.</p>
   <p style="margin:0 0 4px">Si tienes cualquier problema para entrar, responde a este correo.</p>
   ${photoSignature(opts.companyName)}
 </td></tr></table></body></html>`;
@@ -586,6 +588,12 @@ export class NotificationsService {
       const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
       // Siempre con nombre visible: sin él, el remitente sale como «hi» y Gmail lo trata peor.
       const name = fromName || process.env.SMTP_FROM_NAME || 'Ignacio Jiménez';
+      // Todos los correos llevan la foto: si la plantilla no la trae ya, se añade como firma al final.
+      if (!html.includes('/wa/foto.jpg') && /<\/body>/i.test(html)) {
+        html = html.replace(/<\/body>/i, `<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:0 12px 24px"><tr><td align="center">
+<table cellpadding="0" cellspacing="0" style="max-width:600px;width:100%"><tr><td style="background:#ffffff;border-radius:12px;padding:16px 28px">${photoSignature('')}</td></tr></table>
+</td></tr></table></body>`);
+      }
       await transporter.sendMail({ from: { name, address }, to, subject, html, attachments });
     } catch (err: any) {
       this.logger.error(`Email to ${to}: ${err.message}`);

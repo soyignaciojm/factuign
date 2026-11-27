@@ -95,7 +95,7 @@ export class ProjectsService {
         stripe_pct: t.stripe_pct === undefined || t.stripe_pct === '' || t.stripe_pct === null ? 5.4 : Math.min(100, Math.max(0, num(t.stripe_pct))),
         stripe_fixed: t.stripe_fixed === undefined || t.stripe_fixed === '' || t.stripe_fixed === null ? 0.3 : Math.max(0, num(t.stripe_fixed)),
         // Curso de Systeme.io al que se da acceso cuando el alumno paga (formaciones online).
-        systeme_course: Number(t.systeme_course?.id) > 0 ? { id: Number(t.systeme_course.id), name: txt(t.systeme_course.name, 200) } : null,
+        systeme_course: Number(t.systeme_course?.id) > 0 ? { id: Number(t.systeme_course.id), name: txt(t.systeme_course.name, 200), url: /^https:\/\//.test(String(t.systeme_course.url ?? '')) ? txt(t.systeme_course.url, 300) : '' } : null,
         // Los alumnos se gestionan con sus propias rutas: el formulario nunca los pisa.
         students: Array.isArray(current?.training?.students) ? current.training.students : [],
         expenses: (Array.isArray(t.expenses) ? t.expenses : [])
