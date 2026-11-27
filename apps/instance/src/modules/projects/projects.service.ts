@@ -88,6 +88,8 @@ export class ProjectsService {
         price: num(t.price), capacity: Math.round(num(t.capacity)), attendees: Math.round(num(t.attendees)),
         signup_url: txt(t.signup_url, 400), agent_notes: txt(t.agent_notes, 3000),
         agent_enabled: t.agent_enabled !== false,
+        // El agente inscribe y envía la factura él solo: hay que activarlo a propósito en cada formación.
+        agent_can_enroll: t.agent_can_enroll === true,
         // Comisión de Stripe por cobro: % + fijo. Por defecto la real de la cuenta (tarjeta europea + cambio de divisa).
         stripe_pct: t.stripe_pct === undefined || t.stripe_pct === '' || t.stripe_pct === null ? 5.4 : Math.min(100, Math.max(0, num(t.stripe_pct))),
         stripe_fixed: t.stripe_fixed === undefined || t.stripe_fixed === '' || t.stripe_fixed === null ? 0.3 : Math.max(0, num(t.stripe_fixed)),

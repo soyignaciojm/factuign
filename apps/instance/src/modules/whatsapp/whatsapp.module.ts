@@ -14,9 +14,10 @@ import { AiKnowledgeModule } from '../ai-knowledge/ai-knowledge.module';
 import { ClientsModule } from '../clients/clients.module';
 import { GoogleCalendarModule } from '../google-calendar/google-calendar.module';
 import { AgentFollowupsModule } from '../agent-followups/agent-followups.module';
+import { InvoicesModule } from '../invoices/invoices.module';
 
 @Module({
-  imports: [PdfModule, AiKnowledgeModule, ClientsModule, SystemeModule, forwardRef(() => GoogleCalendarModule), forwardRef(() => AgentFollowupsModule)],
+  imports: [PdfModule, AiKnowledgeModule, ClientsModule, SystemeModule, InvoicesModule, forwardRef(() => GoogleCalendarModule), forwardRef(() => AgentFollowupsModule)],
   controllers: [WhatsappController, WhatsappInboxController, WhatsappLinksController, WhatsappLinksPublicController],
   providers: [WhatsappService, WhatsappInboxService, YCloudProviderService, WhatsappLinksService, SupabaseService, SupabaseAdminProvider],
   exports: [WhatsappService, WhatsappInboxService, YCloudProviderService],

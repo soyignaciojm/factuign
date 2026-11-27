@@ -481,7 +481,7 @@ export default function ProjectDetailPage() {
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-semibold text-gray-900 text-sm flex items-center gap-2"><Bot size={16} className="text-emerald-600"/> Lo que sabe el agente de WhatsApp</h2>
                 <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${training.agent_enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
-                  {training.agent_enabled ? 'La ofrece' : 'No la ofrece'}
+                  {!training.agent_enabled ? 'No la ofrece' : training.agent_can_enroll ? 'La ofrece e inscribe él solo' : 'La ofrece'}
                 </span>
               </div>
               {[['A quién va dirigida', training.audience], ['Características', training.features], ['Enlace de inscripción', training.signup_url], ['Instrucciones para el agente', training.agent_notes]]

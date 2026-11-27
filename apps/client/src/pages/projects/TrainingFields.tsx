@@ -12,6 +12,8 @@ export interface TrainingData {
   signup_url: string;
   agent_notes: string;
   agent_enabled: boolean;
+  /** El agente puede inscribir él solo y enviar la factura con el enlace de pago. */
+  agent_can_enroll?: boolean;
   /** Comisión de Stripe por cobro: porcentaje + importe fijo. */
   stripe_pct: number | string;
   stripe_fixed: number | string;
@@ -265,6 +267,16 @@ export function TrainingFields({ value, onChange, currency }: {
             El agente puede ofrecerla
           </label>
         </div>
+        <label className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer rounded-lg bg-white border border-emerald-100 p-3">
+          <input type="checkbox" className="mt-1" checked={value.agent_can_enroll === true} disabled={!value.agent_enabled}
+            onChange={e => set('agent_can_enroll', e.target.checked)}/>
+          <span>
+            <span className="font-semibold text-gray-900">El agente puede inscribir él solo</span>
+            <span className="block text-xs text-gray-500 mt-0.5">
+              Cuando alguien le confirma que quiere apuntarse, lo da de alta como alumno (y como cliente si no lo era), emite su factura y se la envía por correo con el enlace de pago. A ti te llega un aviso por correo de cada inscripción.
+            </span>
+          </span>
+        </label>
         <div>
           <label className="label" htmlFor="tr-signup">Enlace de inscripción o dossier</label>
           <input id="tr-signup" className="input" value={value.signup_url} onChange={e => set('signup_url', e.target.value)} maxLength={400} placeholder="https://…"/>
