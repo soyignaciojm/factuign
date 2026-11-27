@@ -407,6 +407,36 @@ export class NotificationsService {
     this.logger.log(`Course access email → ${opts.to}`);
   }
 
+  /** Al alumno: recordatorio de que la formación empieza (el día antes y 2 horas antes). */
+  async sendTrainingReminderEmail(opts: { to: string; name: string; training: string; when: string; kind: 'day' | '2h'; online: boolean; place: string; time: string; link: string; companyName: string; primaryColor?: string }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor ?? '#6366f1';
+    const first = String(opts.name ?? '').trim().split(/\s+/)[0] ?? '';
+    const row = (label: string, value: string) => value ? `<tr><td style="padding:6px 16px 6px 0;color:#6b7280;font-size:13px;vertical-align:top;white-space:nowrap">${label}</td><td style="padding:6px 0;color:#111827;font-size:14px;font-weight:600">${esc(value)}</td></tr>` : '';
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">${opts.kind === '2h' ? 'Empezamos en 2 horas' : 'Recordatorio'}</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(opts.training)}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.6">
+  <p style="margin:0 0 12px">Hola${first ? ` ${esc(first)}` : ''}:</p>
+  <p style="margin:0 0 16px">Te recuerdo que <strong>${esc(opts.training)}</strong> empieza <strong>${esc(opts.when)}</strong>.</p>
+  <table cellpadding="0" cellspacing="0" style="margin:0 0 18px">
+    ${row('Modalidad', opts.online ? 'Online' : 'Presencial')}
+    ${row('Hora', opts.time)}
+    ${row(opts.online ? 'Plataforma' : 'Lugar', opts.place)}
+  </table>
+  ${opts.link ? `<p style="margin:0 0 20px"><a href="${esc(opts.link)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 24px;border-radius:8px">${opts.online ? 'Entrar al curso' : 'Conectarme online'}</a></p>
+  <p style="margin:0 0 12px;color:#6b7280;font-size:13px">Si el botón no funciona, copia esta dirección en tu navegador:<br><a href="${esc(opts.link)}" style="color:${color}">${esc(opts.link)}</a></p>` : ''}
+  <p style="margin:0 0 4px">Si te surge cualquier imprevisto, responde a este correo o escríbeme por WhatsApp.</p>
+  <hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">
+  ${photoSignature(opts.companyName)}
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `${opts.kind === '2h' ? 'En 2 horas' : 'Recordatorio'}: ${opts.training} empieza ${opts.when}`, html, [], 'Ignacio Jiménez');
+    this.logger.log(`Training reminder (${opts.kind}) → ${opts.to}`);
+  }
+
   /** Aviso al negocio: el agente de WhatsApp ha inscrito a alguien en una formación. */
   async sendEnrollmentEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; training: string; invoice?: string; amount?: string; newClient: boolean; projectUrl: string }) {
     if (!this.getTransporter()) return;

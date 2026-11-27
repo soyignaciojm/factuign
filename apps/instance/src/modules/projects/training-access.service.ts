@@ -4,21 +4,55 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { SystemeMcpService } from '../systeme/systeme-mcp.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { WhatsappInboxService } from '../whatsapp/whatsapp-inbox.service';
+import { YCloudProviderService } from '../whatsapp/ycloud-provider.service';
+import { studentIds, trainingStart } from './training-history';
+
+/** Plantillas de WhatsApp de las formaciones (para escribir al alumno aunque lleve más de 24 h sin escribir). */
+export const TRAINING_TEMPLATES = {
+  invoice: {
+    name: 'formacion_factura', language: 'es_ES', category: 'UTILITY',
+    bodyText: 'Hola {{1}}, ya tienes reservada tu plaza en {{2}}. Aquí puedes ver tu factura y hacer el pago: {{3}} Cualquier duda, escríbeme por aquí.',
+    example: ['Laura', 'Claude para directivos', 'https://factuign.ignaciojm.cloud/portal/c/abc/invoice/def'],
+  },
+  access: {
+    name: 'formacion_acceso', language: 'es_ES', category: 'UTILITY',
+    bodyText: 'Hola {{1}}, hemos recibido tu pago de {{2}}. Ya tienes acceso al curso, entra desde aquí: {{3}} Entras con el mismo correo con el que te apuntaste.',
+    example: ['Laura', 'Claude para directivos', 'https://www.klevor.io/school/course/claude'],
+  },
+  paid: {
+    name: 'formacion_pago', language: 'es_ES', category: 'UTILITY',
+    bodyText: 'Hola {{1}}, hemos recibido tu pago de {{2}}. Tu plaza queda confirmada, nos vemos en la formación.',
+    example: ['Laura', 'Claude para directivos'],
+  },
+  reminder: {
+    name: 'formacion_recordatorio', language: 'es_ES', category: 'UTILITY',
+    bodyText: 'Hola {{1}}, te recuerdo que {{2}} empieza {{3}}. {{4}} Si tienes cualquier duda, escríbeme por aquí.',
+    example: ['Laura', 'Claude para directivos', 'mañana, jueves 10 de diciembre, a las 16:00', 'Lugar: Academia MACU, Málaga.'],
+  },
+};
+
+const firstName = (full: string) => String(full ?? '').trim().split(/\s+/)[0] ?? '';
 
 /**
- * Acceso al curso online: cuando la factura de un alumno queda pagada y la formación tiene
- * un curso de Systeme.io asignado, se le da acceso al curso y se le avisa por correo.
- * Se revisa cada 2 minutos, así cubre cualquier vía de cobro (webhook de Stripe, «Verificar», marcar pagada).
+ * Avisos automáticos al alumno de una formación, por correo y por WhatsApp:
+ *  - factura emitida → enlace de pago por WhatsApp (el correo lo manda la propia factura);
+ *  - factura pagada → acceso al curso de Systeme.io (si lo hay) o confirmación de plaza;
+ *  - recordatorio el día antes y 2 horas antes del inicio, solo si la formación tiene fecha.
+ * Se revisa cada 2 minutos; lo ya enviado se apunta en `training.students[]` para no repetirlo.
  */
 @Injectable()
 export class TrainingAccessService {
   private readonly logger = new Logger(TrainingAccessService.name);
   private running = false;
+  private templatesChecked = 0;
 
   constructor(
     @Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient,
     private readonly systeme: SystemeMcpService,
     private readonly notifications: NotificationsService,
+    private readonly whatsapp: WhatsappInboxService,
+    private readonly ycloud: YCloudProviderService,
   ) {}
 
   @Cron('*/2 * * * *')
@@ -30,61 +64,172 @@ export class TrainingAccessService {
     finally { this.running = false; }
   }
 
-  /** Da acceso a los alumnos con factura pagada que aún no lo tienen. Devuelve lo que ha hecho. */
-  async grantPending(onlyProjectId?: string): Promise<{ client: string; training: string; ok: boolean; error?: string }[]> {
-    let q = this.sb.from('projects').select('id, tenant_id, name, training').eq('kind', 'training').neq('status', 'cancelled');
+  /** Crea en YCloud las plantillas que falten (quedan pendientes de que WhatsApp las apruebe). */
+  async ensureTemplates(): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    const all = await this.ycloud.listTemplates() as any[];
+    for (const t of Object.values(TRAINING_TEMPLATES)) {
+      const existing = all.find(x => x.name === t.name);
+      if (existing) { out[t.name] = existing.status; continue; }
+      const created: any = await this.ycloud.createTemplate({
+        name: t.name, category: t.category, language: t.language,
+        components: [{ type: 'BODY', text: t.bodyText, example: { body_text: [t.example] } }],
+      });
+      out[t.name] = created?.status ?? 'PENDING';
+    }
+    return out;
+  }
+
+  private async wa(tenantId: string, clientId: string, text: string, tpl: { name: string }, params: string[]): Promise<string> {
+    // Las plantillas se dan de alta una vez (y se vuelve a mirar como mucho cada 6 h).
+    if (Date.now() - this.templatesChecked > 6 * 3600000) {
+      this.templatesChecked = Date.now();
+      await this.ensureTemplates().catch((e: any) => this.logger.warn(`plantillas de formación: ${JSON.stringify(e?.response?.data ?? e.message).slice(0, 200)}`));
+    }
+    return this.whatsapp.notifyClient(tenantId, clientId, text, { name: tpl.name, params })
+      .catch((e: any) => { this.logger.warn(`WhatsApp al cliente ${clientId}: ${e.message}`); return 'none'; });
+  }
+
+  /** Revisa todas las formaciones (o una) y envía lo que toque. Devuelve lo que ha hecho. */
+  async grantPending(onlyProjectId?: string): Promise<{ client: string; training: string; what: string; ok: boolean; error?: string }[]> {
+    let q = this.sb.from('projects').select('id, tenant_id, name, status, start_date, sections, training, currency').eq('kind', 'training').in('status', ['draft', 'active']);
     if (onlyProjectId) q = q.eq('id', onlyProjectId);
     const { data: projects, error } = await q;
-    if (error) return []; // migración 030 sin aplicar u otro fallo: no hay nada que hacer
-    const withCourse = ((projects ?? []) as any[]).filter(p => Number(p.training?.systeme_course?.id) > 0);
-    if (!withCourse.length) return [];
+    if (error || !projects?.length) return []; // migración 030 sin aplicar o nada que revisar
 
+    const list = projects as any[];
     const { data: invoices } = await this.sb.from('invoices')
-      .select('id, client_id, project_id, client:clients(id, name, email, phone_whatsapp)')
-      .in('project_id', withCourse.map(p => p.id)).eq('type', 'invoice').eq('status', 'paid');
-    const done: { client: string; training: string; ok: boolean; error?: string }[] = [];
+      .select('id, client_id, project_id, status, total, currency, payment_link, sent_at, paid_at')
+      .in('project_id', list.map(p => p.id)).eq('type', 'invoice');
+    const done: { client: string; training: string; what: string; ok: boolean; error?: string }[] = [];
 
-    for (const p of withCourse) {
-      const paid = ((invoices ?? []) as any[]).filter(i => i.project_id === p.id && i.client_id);
-      if (!paid.length) continue;
-      const students: any[] = Array.isArray(p.training.students) ? [...p.training.students] : [];
-      let changed = false;
-      for (const inv of paid) {
-        let st = students.find(s => s?.client_id === inv.client_id);
-        if (st?.access_at) continue;
-        // Tras un fallo no se reintenta en cada pasada: una vez cada 30 minutos.
-        if (st?.access_error_at && Date.now() - Date.parse(st.access_error_at) < 30 * 60000) continue;
-        if (!st) { st = { client_id: inv.client_id, added_at: new Date().toISOString() }; students.push(st); }
-        const client = inv.client ?? {};
-        const course = p.training.systeme_course;
-        const r = await this.systeme.grantCourseAccess({ name: client.name, email: client.email, phone: client.phone_whatsapp }, Number(course.id));
-        if (r.ok) {
-          // Enlace para entrar: el guardado con la formación o, si es antigua, se busca en Systeme.io.
-          let courseUrl: string = course.url ?? '';
-          if (!courseUrl) courseUrl = ((await this.systeme.listCourses().catch(() => [])) as { id: number; url: string }[]).find(c => c.id === Number(course.id))?.url ?? '';
-          st.access_at = new Date().toISOString(); delete st.access_error; delete st.access_error_at;
-          const { data: tenant } = await this.sb.from('tenants').select('name, primary_color').eq('id', p.tenant_id).single();
-          await this.notifications.sendCourseAccessEmail({
-            to: client.email, name: client.name ?? '', training: p.name, course: course.name ?? p.name, courseUrl,
-            companyName: (tenant as any)?.name ?? '', primaryColor: (tenant as any)?.primary_color ?? undefined,
-          }).catch((e: any) => this.logger.error(`sendCourseAccessEmail: ${e.message}`));
-          this.logger.log(`Acceso al curso ${course.id} para el cliente ${inv.client_id} (${p.name})`);
-        } else {
-          st.access_error = String(r.error ?? 'error').slice(0, 200); st.access_error_at = new Date().toISOString();
+    const tz = 'Europe/Madrid';
+    const now = new Date();
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(now);
+    const hm = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+    const nowLocal = Date.parse(`${today}T${hm}:00Z`); // «hora de Madrid» tratada como reloj de pared
+    const recent = (iso?: string | null) => !!iso && Date.now() - Date.parse(iso) < 24 * 3600000;
+    const appUrl = (process.env.APP_URL ?? '').replace(/\/$/, '');
+
+    for (const p of list) {
+      const t = p.training ?? {};
+      const inv = ((invoices ?? []) as any[]).filter(i => i.project_id === p.id && !['cancelled', 'draft'].includes(i.status));
+      const ids = [...new Set([...studentIds(t), ...inv.map(i => i.client_id)])].filter(Boolean) as string[];
+      if (!ids.length) continue;
+
+      // Inicio de la formación (si tiene fecha): reloj de pared de Madrid.
+      const start = trainingStart(p);
+      const hasTime = !!start.date && start.time !== '00:00';
+      const startLocal = start.date ? Date.parse(`${start.date}T${hasTime ? start.time : '00:00'}:00Z`) : null;
+      const dayBeforeFrom = startLocal === null ? null : hasTime ? startLocal - 24 * 3600000 : startLocal - 14 * 3600000; // sin hora: la víspera a las 10:00
+      const dayBeforeUntil = startLocal === null ? null : hasTime ? startLocal - 3 * 3600000 : startLocal;
+
+      const students: any[] = (Array.isArray(t.students) ? t.students : []).map((s: any) => ({ ...s }));
+      const patch = new Map<string, any>();
+      const mark = (cid: string, fields: Record<string, unknown>) => patch.set(cid, { ...(patch.get(cid) ?? {}), ...fields });
+      const get = (cid: string) => ({ ...(students.find(s => s?.client_id === cid) ?? {}), ...(patch.get(cid) ?? {}) });
+
+      const { data: clients } = await this.sb.from('clients').select('id, name, email, phone_whatsapp').in('id', ids);
+      const course = Number(t.systeme_course?.id) > 0 ? t.systeme_course : null;
+      let tenant: any = null;
+      const getTenant = async () => tenant ?? (tenant = (await this.sb.from('tenants').select('name, primary_color').eq('id', p.tenant_id).single()).data ?? {});
+
+      for (const cid of ids) {
+        const client: any = ((clients ?? []) as any[]).find(c => c.id === cid);
+        if (!client) continue;
+        const name = firstName(client.name);
+        const invoice = inv.find(i => i.client_id === cid);
+        const log = (what: string, ok: boolean, err?: string) => done.push({ client: client.name ?? cid, training: p.name, what, ok, error: err });
+
+        // 1) Factura emitida → enlace de pago por WhatsApp (una sola vez, y solo si es reciente y sigue sin pagar).
+        if (invoice && !get(cid).invoice_wa_at) {
+          let sent = 'omitido';
+          if (get(cid).by !== 'agent' && invoice.status !== 'paid' && recent(invoice.sent_at)) {
+            const link = invoice.payment_link || `${appUrl}/portal/c/${cid}/invoice/${invoice.id}`;
+            sent = await this.wa(p.tenant_id, cid,
+              `Hola${name ? ` ${name}` : ''}, ya tienes reservada tu plaza en «${p.name}». Aquí puedes ver tu factura y hacer el pago:\n${link}\nTambién te la he enviado por correo.`,
+              TRAINING_TEMPLATES.invoice, [name || 'hola', p.name, link]);
+            log(`factura por WhatsApp (${sent})`, sent !== 'none');
+          }
+          mark(cid, { invoice_wa_at: new Date().toISOString(), invoice_wa: sent });
         }
-        changed = true;
-        done.push({ client: client.name ?? inv.client_id, training: p.name, ok: r.ok, error: r.error });
+
+        // 2) Factura pagada → acceso al curso online, o confirmación de plaza si no hay curso.
+        if (invoice?.status === 'paid') {
+          const st = get(cid);
+          if (course && !st.access_at && !(st.access_error_at && Date.now() - Date.parse(st.access_error_at) < 30 * 60000)) {
+            const r = await this.systeme.grantCourseAccess({ name: client.name, email: client.email, phone: client.phone_whatsapp }, Number(course.id));
+            if (r.ok) {
+              let courseUrl: string = course.url ?? '';
+              if (!courseUrl) courseUrl = ((await this.systeme.listCourses().catch(() => [])) as { id: number; url: string }[]).find(c => c.id === Number(course.id))?.url ?? '';
+              const tn = await getTenant();
+              await this.notifications.sendCourseAccessEmail({
+                to: client.email, name: client.name ?? '', training: p.name, course: course.name ?? p.name, courseUrl,
+                companyName: tn.name ?? '', primaryColor: tn.primary_color ?? undefined,
+              }).catch((e: any) => this.logger.error(`sendCourseAccessEmail: ${e.message}`));
+              const via = await this.wa(p.tenant_id, cid,
+                `Hola${name ? ` ${name}` : ''}, hemos recibido tu pago de «${p.name}». Ya tienes acceso al curso${courseUrl ? `, entra desde aquí:\n${courseUrl}\n` : '. '}Entras con el mismo correo con el que te apuntaste; te he enviado los detalles también por correo.`,
+                TRAINING_TEMPLATES.access, [name || 'hola', p.name, courseUrl || 'el enlace que te he enviado por correo']);
+              mark(cid, { access_at: new Date().toISOString(), access_wa: via, access_error: null, access_error_at: null });
+              this.logger.log(`Acceso al curso ${course.id} para el cliente ${cid} (${p.name})`);
+            } else {
+              mark(cid, { access_error: String(r.error ?? 'error').slice(0, 200), access_error_at: new Date().toISOString() });
+            }
+            log('acceso al curso', r.ok, r.error);
+          } else if (!course && !st.paid_wa_at) {
+            let via = 'omitido';
+            if (recent(invoice.paid_at)) {
+              via = await this.wa(p.tenant_id, cid,
+                `Hola${name ? ` ${name}` : ''}, hemos recibido tu pago de «${p.name}». Tu plaza queda confirmada, nos vemos en la formación.`,
+                TRAINING_TEMPLATES.paid, [name || 'hola', p.name]);
+              log(`pago confirmado por WhatsApp (${via})`, via !== 'none');
+            }
+            mark(cid, { paid_wa_at: new Date().toISOString(), paid_wa: via });
+          }
+        }
+
+        // 3) Recordatorios: solo si la formación tiene fecha de inicio (un curso grabado no la tiene).
+        if (startLocal !== null && nowLocal < startLocal) {
+          const st = get(cid);
+          const kind: 'day' | '2h' | null =
+            hasTime && !st.remind_2h_at && nowLocal >= startLocal - 2 * 3600000 ? '2h'
+              : !st.remind_day_at && !st.remind_2h_at && dayBeforeFrom !== null && nowLocal >= dayBeforeFrom && nowLocal < dayBeforeUntil! ? 'day'
+                : null;
+          if (kind) {
+            const [y, m, d] = start.date!.split('-').map(Number);
+            const dayText = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+            const isToday = start.date === today;
+            const when = kind === '2h' ? `${isToday ? 'hoy' : 'esta madrugada'} a las ${start.time}` : `${isToday ? 'hoy' : 'mañana'}, ${dayText}${hasTime ? `, a las ${start.time}` : ''}`;
+            const online = t.modality === 'online';
+            const link: string = course?.url || (/^https?:\/\//.test(String(t.location ?? '')) ? String(t.location) : '');
+            const place: string = /^https?:\/\//.test(String(t.location ?? '')) ? '' : String(t.location ?? '');
+            const detail = online
+              ? (link ? `Enlace para entrar: ${link}` : place ? `Será en ${place}; te envío el enlace por aquí.` : 'Te envío el enlace para entrar por aquí.')
+              : `${place ? `Lugar: ${place}.` : ''}${hasTime ? ` Hora: ${start.time}.` : ''}${t.modality === 'mixta' && link ? ` Si te conectas online: ${link}` : ''}`.trim() || 'Te confirmo el lugar por aquí.';
+            const tn = await getTenant();
+            if (client.email) await this.notifications.sendTrainingReminderEmail({
+              to: client.email, name: client.name ?? '', training: p.name, when, kind, online,
+              place, time: hasTime ? start.time : '', link, companyName: tn.name ?? '', primaryColor: tn.primary_color ?? undefined,
+            }).catch((e: any) => this.logger.error(`sendTrainingReminderEmail: ${e.message}`));
+            const via = await this.wa(p.tenant_id, cid,
+              `Hola${name ? ` ${name}` : ''}, te recuerdo que «${p.name}» empieza ${when}.\n${detail}`,
+              TRAINING_TEMPLATES.reminder, [name || 'hola', p.name, when, detail.replace(/\s*\n\s*/g, ' ')]);
+            mark(cid, kind === '2h' ? { remind_2h_at: new Date().toISOString(), remind_2h_wa: via } : { remind_day_at: new Date().toISOString(), remind_day_wa: via });
+            log(`recordatorio ${kind === '2h' ? '2 h antes' : 'del día antes'} (correo: ${client.email ? 'sí' : 'no'}, WhatsApp: ${via})`, true);
+          }
+        }
       }
-      if (changed) {
+
+      if (patch.size) {
         // Se relee justo antes de guardar para no pisar un alumno añadido mientras tanto.
         const { data: fresh } = await this.sb.from('projects').select('training').eq('id', p.id).single();
-        const current: any[] = Array.isArray((fresh as any)?.training?.students) ? (fresh as any).training.students : [];
-        const merged = [...current];
-        for (const s of students) {
-          const i = merged.findIndex(m => m?.client_id === s.client_id);
-          if (i >= 0) merged[i] = { ...merged[i], ...s }; else merged.push(s);
+        const merged: any[] = Array.isArray((fresh as any)?.training?.students) ? [...(fresh as any).training.students] : [];
+        for (const [cid, fields] of patch) {
+          const i = merged.findIndex(m => m?.client_id === cid);
+          if (i >= 0) merged[i] = { ...merged[i], ...fields };
+          else merged.push({ client_id: cid, added_at: new Date().toISOString(), ...fields });
         }
-        await this.sb.from('projects').update({ training: { ...((fresh as any)?.training ?? p.training), students: merged } }).eq('id', p.id);
+        await this.sb.from('projects').update({ training: { ...((fresh as any)?.training ?? t), students: merged } }).eq('id', p.id);
       }
     }
     return done;

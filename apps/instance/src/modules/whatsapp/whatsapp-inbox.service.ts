@@ -214,6 +214,32 @@ export class WhatsappInboxService {
     return { ok: true, ycloud_id: ycloudId };
   }
 
+  /**
+   * Mensaje del sistema a un cliente por WhatsApp. Si el cliente ha escrito en las últimas 24 h se le
+   * envía el texto tal cual; si no, WhatsApp solo admite una plantilla aprobada. Devuelve por dónde salió.
+   */
+  async notifyClient(tenantId: string, clientId: string, text: string, tpl?: { name: string; params: string[] }): Promise<'text' | 'template' | 'none'> {
+    let { data: conv } = await this.sb.from('whatsapp_conversations').select('id, phone')
+      .eq('tenant_id', tenantId).eq('client_id', clientId).order('last_message_at', { ascending: false }).limit(1).maybeSingle();
+    if (!conv) {
+      const { data: client } = await this.sb.from('clients').select('phone_whatsapp').eq('id', clientId).maybeSingle();
+      const phone = String((client as any)?.phone_whatsapp ?? '').replace(/[^\d+]/g, '');
+      if (phone.replace(/\D/g, '').length < 9) return 'none'; // sin WhatsApp: solo le llega el correo
+      conv = await this.getOrCreateConversation(tenantId, phone, clientId) as any;
+    }
+    if (!conv) return 'none';
+    const { data: last } = await this.sb.from('whatsapp_messages').select('created_at')
+      .eq('conversation_id', (conv as any).id).eq('direction', 'inbound').order('created_at', { ascending: false }).limit(1).maybeSingle();
+    const open = !!last && Date.now() - Date.parse((last as any).created_at) < 23.5 * 3600000;
+    if (open) { await this.sendText(tenantId, (conv as any).id, text); return 'text'; }
+    if (!tpl) return 'none';
+    try { await this.sendTemplate(tenantId, (conv as any).id, tpl.name, tpl.params.map(p => String(p).replace(/\s+/g, ' ').trim().slice(0, 900) || '-')); return 'template'; }
+    catch (err: any) {
+      this.logger.warn(`notifyClient: plantilla ${tpl.name} no enviada (${JSON.stringify(err?.response?.data ?? err.message).slice(0, 200)})`);
+      return 'none';
+    }
+  }
+
   /* ── Enviar plantilla ──────────────────────────────────────── */
   /** Envía una plantilla con botones de respuesta rápida (cada botón devuelve su `payload` al pulsarlo). */
   async sendTemplateButtons(tenantId: string, conversationId: string, templateName: string, params: string[], payloads: string[]) {
@@ -669,7 +695,7 @@ export class WhatsappInboxService {
       return `Ya estás apuntado a «${(p as any).name}»${first ? `, ${first}` : ''}. Tienes tu plaza reservada.`;
     }
 
-    students.push({ client_id: clientId, added_at: new Date().toISOString(), by: 'agent' });
+    students.push({ client_id: clientId, added_at: new Date().toISOString(), by: 'agent', invoice_wa_at: new Date().toISOString(), invoice_wa: 'chat' });
     const { error: upErr } = await this.sb.from('projects').update({ training: { ...t, students } }).eq('id', (p as any).id).eq('tenant_id', tenantId);
     if (upErr) throw new Error(upErr.message);
 
