@@ -1,6 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { existsSync } from 'fs';
-import { join } from 'path';
 import { createClient } from '@supabase/supabase-js';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
@@ -8,8 +6,6 @@ type Attachment = { filename: string; content: Buffer; contentType: string };
 import axios from 'axios';
 
 /** Firma con la foto de perfil (la misma de las páginas /wa/, servida en público) para los correos a clientes. */
-const PHOTO_FILE = join(process.cwd(), 'whatsapp-links-photo.jpg');
-
 function photoSignature(companyName: string): string {
   const base = (process.env.APP_URL ?? '').replace(/\/$/, '');
   const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -86,13 +82,9 @@ export class NotificationsService {
         html = html.replace(/<\/body>/i, `<div style="max-width:600px;margin:0 auto;padding:0 28px 24px">${rule}${photoSignature('')}</div></body>`);
       }
     }
-    // 3) La foto viaja dentro del correo (no como imagen externa, que muchos buzones no cargan).
-    const attachments = [...(mail.attachments ?? [])];
-    if (html.includes('/wa/foto.jpg') && existsSync(PHOTO_FILE)) {
-      html = html.replace(/src="[^"]*\/wa\/foto\.jpg"/g, 'src="cid:foto-ignacio"');
-      attachments.push({ filename: 'ignacio-jimenez.jpg', path: PHOTO_FILE, cid: 'foto-ignacio', contentDisposition: 'inline' });
-    }
-    return { ...mail, html, attachments };
+    // La foto va como imagen enlazada (/wa/foto.jpg), igual que en el correo de acceso al curso.
+    // No se incrusta como adjunto: el usuario lo probó y entonces aparece como archivo adjunto en el buzón.
+    return { ...mail, html };
   }
 
   private getTransporter(): nodemailer.Transporter | null {
