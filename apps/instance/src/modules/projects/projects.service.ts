@@ -4,6 +4,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SupabaseService } from '../../common/supabase.service';
 import { CreateProjectDto, UpdateProjectDto } from './dto/project.dto';
 import { randomUUID as uuid } from 'crypto';
+import { clientTrainingHistory, studentIds } from './training-history';
 
 @Injectable()
 export class ProjectsService {
@@ -11,13 +12,18 @@ export class ProjectsService {
 
   constructor(private sb: SupabaseService, private notifications: NotificationsService) {}
 
-  list(tenantId: string, q: any) {
+  async list(tenantId: string, q: any) {
+    const byKind = ['client', 'training'].includes(q.kind) && (await this.hasKindColumns()) ? q.kind : null;
     return this.sb.paginate(
       'projects', tenantId,
       { ...q, searchFields: ['name'] },
       '*, client:clients(id,name,email,phone_whatsapp)',
       // Proyectos de un cliente concreto (ficha del cliente).
-      (query: any) => (typeof q.client_id === 'string' && q.client_id ? query.eq('client_id', q.client_id) : query),
+      (query: any) => {
+        let r = typeof q.client_id === 'string' && q.client_id ? query.eq('client_id', q.client_id) : query;
+        if (byKind) r = r.eq('kind', byKind);
+        return r;
+      },
     );
   }
   get(tenantId: string, id: string) {
@@ -59,7 +65,7 @@ export class ProjectsService {
   }
 
   /** Tipo de proyecto y datos de la formación: limpia el payload y valida lo mínimo. */
-  private async applyKind(payload: Record<string, unknown>, isCreate: boolean) {
+  private async applyKind(payload: Record<string, unknown>, isCreate: boolean, current?: any) {
     const has = (k: string) => Object.prototype.hasOwnProperty.call(payload, k);
     if (has('client_id') && !payload.client_id) payload.client_id = null;
     if (!(await this.hasKindColumns())) {
@@ -69,6 +75,8 @@ export class ProjectsService {
       if (payload.client_id === null) delete payload.client_id;
       return;
     }
+    // Una formación no pertenece a ningún cliente: los clientes son sus alumnos.
+    if ((payload.kind ?? current?.kind) === 'training') payload.client_id = null;
     if (isCreate && (payload.kind ?? 'client') === 'client' && !payload.client_id) throw new BadRequestException('Elige el cliente del proyecto.');
     if (has('training')) {
       const t = (payload.training ?? {}) as any;
@@ -83,6 +91,8 @@ export class ProjectsService {
         // Comisión de Stripe por cobro: % + fijo. Por defecto la real de la cuenta (tarjeta europea + cambio de divisa).
         stripe_pct: t.stripe_pct === undefined || t.stripe_pct === '' || t.stripe_pct === null ? 5.4 : Math.min(100, Math.max(0, num(t.stripe_pct))),
         stripe_fixed: t.stripe_fixed === undefined || t.stripe_fixed === '' || t.stripe_fixed === null ? 0.3 : Math.max(0, num(t.stripe_fixed)),
+        // Los alumnos se gestionan con sus propias rutas: el formulario nunca los pisa.
+        students: Array.isArray(current?.training?.students) ? current.training.students : [],
         expenses: (Array.isArray(t.expenses) ? t.expenses : [])
           .map((e: any) => ({ concept: txt(e?.concept, 120), amount: num(e?.amount) })).filter((e: any) => e.concept || e.amount).slice(0, 50),
       };
@@ -100,7 +110,10 @@ export class ProjectsService {
   async update(tenantId: string, id: string, dto: UpdateProjectDto) {
     const payload: Record<string, unknown> = { ...dto };
     await this.applyDates(payload);
-    await this.applyKind(payload, false);
+    const current = (await this.hasKindColumns())
+      ? (await this.sb.client.from('projects').select('kind, training').eq('id', id).eq('tenant_id', tenantId).maybeSingle()).data
+      : null;
+    await this.applyKind(payload, false, current);
     if (dto.sections) {
       payload.sections = dto.sections.map(s => ({ ...s, id: s.id ?? uuid() }));
       payload.total_amount = dto.sections.reduce((a, s) => a + (s.amount ?? 0), 0);
@@ -108,6 +121,60 @@ export class ProjectsService {
     return this.sb.update('projects', id, tenantId, payload);
   }
   remove(tenantId: string, id: string) { return this.sb.remove('projects', id, tenantId); }
+
+  /* ── Alumnos de una formación ────────────────────────────────── */
+
+  private async trainingProject(tenantId: string, id: string) {
+    if (!(await this.hasKindColumns())) throw new BadRequestException('Las formaciones todavía no están disponibles: falta ejecutar en Supabase la migración 030_project_kind_training.sql.');
+    const { data } = await this.sb.client.from('projects').select('id, name, kind, training, currency').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
+    if (!data) throw new BadRequestException('Proyecto no encontrado.');
+    if ((data as any).kind !== 'training') throw new BadRequestException('Este proyecto no es una formación.');
+    return data as any;
+  }
+
+  /** Alumnos = clientes apuntados a la formación + clientes con una factura de la formación. */
+  async students(tenantId: string, id: string) {
+    const project = await this.trainingProject(tenantId, id);
+    const listed: any[] = Array.isArray(project.training?.students) ? project.training.students : [];
+    const { data: invoices } = await this.sb.client.from('invoices')
+      .select('id, invoice_number, status, total, currency, client_id, payment_link')
+      .eq('tenant_id', tenantId).eq('project_id', id).eq('type', 'invoice').order('created_at', { ascending: true });
+    const live = ((invoices ?? []) as any[]).filter(i => i.status !== 'cancelled');
+    const ids = [...new Set([...studentIds(project.training), ...live.map(i => i.client_id)])].filter(Boolean);
+    if (!ids.length) return [];
+    const { data: clients } = await this.sb.client.from('clients').select('id, name, company, email, phone_whatsapp').eq('tenant_id', tenantId).in('id', ids);
+    const byId = new Map(((clients ?? []) as any[]).map(c => [c.id, c]));
+    return ids.filter(cid => byId.has(cid)).map(cid => ({
+      client: byId.get(cid),
+      added_at: listed.find(s => s?.client_id === cid)?.added_at ?? null,
+      invoices: live.filter(i => i.client_id === cid),
+    }));
+  }
+
+  async addStudent(tenantId: string, id: string, clientId: string) {
+    const project = await this.trainingProject(tenantId, id);
+    const { data: client } = await this.sb.client.from('clients').select('id').eq('id', clientId).eq('tenant_id', tenantId).maybeSingle();
+    if (!client) throw new BadRequestException('Cliente no encontrado.');
+    const students: any[] = Array.isArray(project.training?.students) ? project.training.students : [];
+    if (!students.some(s => s?.client_id === clientId)) {
+      students.push({ client_id: clientId, added_at: new Date().toISOString() });
+      await this.sb.update('projects', id, tenantId, { training: { ...(project.training ?? {}), students } });
+    }
+    return this.students(tenantId, id);
+  }
+
+  async removeStudent(tenantId: string, id: string, clientId: string) {
+    const project = await this.trainingProject(tenantId, id);
+    const students = (Array.isArray(project.training?.students) ? project.training.students : []).filter((s: any) => s?.client_id !== clientId);
+    await this.sb.update('projects', id, tenantId, { training: { ...(project.training ?? {}), students } });
+    return this.students(tenantId, id);
+  }
+
+  /** Formaciones que ha hecho (o tiene reservadas) un cliente, de la más reciente a la más antigua. */
+  async clientTrainings(tenantId: string, clientId: string) {
+    if (!(await this.hasKindColumns())) return [];
+    return clientTrainingHistory(this.sb.client as any, tenantId, clientId);
+  }
 
   /* ── Avisos de fecha de entrega ──────────────────────────────── */
 

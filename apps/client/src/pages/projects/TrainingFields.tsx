@@ -15,6 +15,8 @@ export interface TrainingData {
   /** Comisión de Stripe por cobro: porcentaje + importe fijo. */
   stripe_pct: number | string;
   stripe_fixed: number | string;
+  /** Alumnos (clientes) apuntados; los gestiona la ficha de la formación, no el formulario. */
+  students?: { client_id: string; added_at?: string }[];
   expenses: { concept: string; amount: number | string }[];
 }
 
@@ -40,7 +42,8 @@ const num = (v: unknown) => { const n = Number(String(v ?? '').replace(',', '.')
 
 /** Cuentas de la formación: lo que entra, lo que cuesta, lo que se queda Stripe y lo que queda limpio. */
 export function trainingEconomics(t: TrainingData) {
-  const price = num(t.price), attendees = num(t.attendees), capacity = num(t.capacity);
+  // Inscritos: los alumnos dados de alta, o el número puesto a mano si es mayor.
+  const price = num(t.price), attendees = Math.max(num(t.attendees), t.students?.length ?? 0), capacity = num(t.capacity);
   const expenses = (t.expenses ?? []).reduce((a, e) => a + num(e.amount), 0);
   // Stripe cobra por cada pago: un porcentaje del importe más un fijo. Si la formación es gratuita no hay cobro.
   const feeEach = price > 0 ? price * num(t.stripe_pct) / 100 + num(t.stripe_fixed) : 0;
@@ -178,10 +181,14 @@ export function TrainingFields({ value, onChange, currency }: {
             <input id="tr-capacity" type="number" min="0" step="1" className="input" value={value.capacity} onChange={e => set('capacity', e.target.value)}/>
           </div>
           <div>
-            <label className="label" htmlFor="tr-attendees">Inscritos</label>
+            <label className="label" htmlFor="tr-attendees">Inscritos sin dar de alta</label>
             <input id="tr-attendees" type="number" min="0" step="1" className="input" value={value.attendees} onChange={e => set('attendees', e.target.value)}/>
           </div>
         </div>
+
+        <p className="text-xs text-gray-400 -mt-2">
+          Los alumnos que añadas dentro de la formación se cuentan solos. Usa «Inscritos sin dar de alta» solo si hay más gente apuntada que todavía no tienes como cliente.
+        </p>
 
         <div>
           <div className="flex items-center justify-between mb-2">

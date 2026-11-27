@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatDate, formatDateTime, formatCurrency, STATUS_LABELS } from '@/lib/utils';
-import { Sparkles, StickyNote, Trash2, Loader2, Plus, CalendarDays, ClipboardList, FolderOpen } from 'lucide-react';
+import { Sparkles, StickyNote, Trash2, Loader2, Plus, CalendarDays, ClipboardList, FolderOpen, GraduationCap } from 'lucide-react';
 
 const ISO = /^\d{4}-\d{2}-\d{2}/;
 const shortDate = (iso: string) => {
@@ -96,6 +96,50 @@ const PROJECT_COLORS: Record<string, string> = {
   draft: 'bg-gray-100 text-gray-600', active: 'bg-blue-50 text-blue-700',
   completed: 'bg-emerald-50 text-emerald-700', cancelled: 'bg-red-50 text-red-600',
 };
+
+/* ── Formaciones que ha hecho el cliente ──────────────────── */
+export function ClientTrainings({ clientId }: { clientId: string }) {
+  const { data: list = [], isLoading } = useQuery<any[]>({
+    queryKey: ['client-trainings', clientId],
+    queryFn: () => api.get(`/projects/client-trainings/${clientId}`).then(r => r.data ?? []),
+  });
+  if (isLoading || list.length === 0) return null;
+  const last = list.find(t => t.state === 'done');
+  const MOD: Record<string, string> = { presencial: 'Presencial', online: 'Online', mixta: 'Presencial y online' };
+
+  return (
+    <div className="card p-5">
+      <div className="flex items-center gap-2 mb-1">
+        <GraduationCap size={14} className="text-gray-400"/>
+        <h3 className="font-semibold text-gray-900 text-sm">Formaciones</h3>
+        <span className="text-xs text-gray-400">{list.length}</span>
+      </div>
+      <p className="text-xs text-gray-500 mb-3">
+        {last ? <>Última realizada: <strong className="text-gray-700">{last.name}</strong>{last.date ? ` (${formatDate(last.date)})` : ''}.</> : 'Todavía no ha hecho ninguna; está apuntado a la siguiente.'}
+        {' '}El agente de WhatsApp tiene en cuenta este historial.
+      </p>
+      <ul className="divide-y divide-gray-50">
+        {list.map(t => (
+          <li key={t.id}>
+            <Link to={`/projects/${t.id}`} className="block py-2.5 hover:bg-gray-50 -mx-2 px-2 rounded-lg">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-gray-900 truncate">{t.name}</p>
+                <span className={`text-xs font-medium px-2 py-0.5 rounded-full shrink-0 ${t.state === 'done' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}`}>
+                  {t.state === 'done' ? 'Realizada' : 'Inscrito'}
+                </span>
+              </div>
+              <p className="text-xs text-gray-400 mt-0.5">
+                {[t.date ? formatDate(t.date) : 'Sin fecha', MOD[t.modality] ?? 'Presencial', t.location || null,
+                  t.invoice ? `${t.invoice.number} · ${formatCurrency(t.invoice.total, t.invoice.currency)} · ${STATUS_LABELS[t.invoice.status] ?? t.invoice.status}` : null,
+                ].filter(Boolean).join(' · ')}
+              </p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export function ClientProjects({ clientId }: { clientId: string }) {
   const { data, isLoading } = useQuery({

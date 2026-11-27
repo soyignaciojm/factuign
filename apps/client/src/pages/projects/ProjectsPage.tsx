@@ -71,7 +71,7 @@ function ProjectModal({ onClose }: { onClose: () => void }) {
 
   const save = useMutation({
     mutationFn: (data: FormData) => api.post('/projects', {
-      ...data, client_id: data.client_id || null, kind,
+      ...data, client_id: isTraining ? null : (data.client_id || null), kind,
       ...(isTraining ? { training } : {}),
     }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['projects'] }); onClose(); },
@@ -92,14 +92,16 @@ function ProjectModal({ onClose }: { onClose: () => void }) {
               <input {...register('name')} className="input" placeholder={isTraining ? 'Ej: Claude para directivos' : 'Ej: Renovación oficina central'} />
               {errors.name && <p className="text-red-500 text-xs mt-1">Campo obligatorio</p>}
             </div>
+            {!isTraining && (
             <div>
-              <label className="label">{isTraining ? 'Cliente (opcional)' : 'Cliente *'}</label>
+              <label className="label">Cliente *</label>
               <select {...register('client_id')} className="input">
-                <option value="">{isTraining ? 'Sin cliente — formación propia' : 'Selecciona…'}</option>
+                <option value="">Selecciona…</option>
                 {(clients ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
               {clientError && !isTraining && <p className="text-red-500 text-xs mt-1">Selecciona un cliente</p>}
             </div>
+            )}
             <div>
               <label className="label">Estado</label>
               <select {...register('status')} className="input">
@@ -217,13 +219,14 @@ export default function ProjectsPage() {
   const [view, setView] = useState<'list' | 'calendar'>(() => (localStorage.getItem('projects_view') === 'calendar' ? 'calendar' : 'list'));
   const changeView = (v: 'list' | 'calendar') => { setView(v); localStorage.setItem('projects_view', v); };
   const [search, setSearch] = useState('');
+  const [kindFilter, setKindFilter] = useState<'' | 'client' | 'training'>('');
   const [page, setPage]     = useState(1);
   const [newModal, setNewModal] = useState(false);
   const qc = useQueryClient();
 
   const { data, isLoading } = useQuery({
-    queryKey: ['projects', page, search],
-    queryFn: () => api.get('/projects', { params: { page, limit: 20, search } }).then(r => r.data),
+    queryKey: ['projects', page, search, kindFilter],
+    queryFn: () => api.get('/projects', { params: { page, limit: 20, search, ...(kindFilter ? { kind: kindFilter } : {}) } }).then(r => r.data),
   });
 
   const del = useMutation({
@@ -258,6 +261,15 @@ export default function ProjectsPage() {
       </div>
 
       {view === 'calendar' ? <ProjectsCalendar/> : (<>
+      <div className="flex gap-2 mb-3" role="group" aria-label="Tipo de proyecto">
+        {([['', 'Todos'], ['client', 'De clientes'], ['training', 'Formaciones']] as const).map(([k, label]) => (
+          <button key={k || 'all'} type="button" aria-pressed={kindFilter === k} onClick={() => { setKindFilter(k); setPage(1); }}
+            className={`text-sm px-3 py-1.5 rounded-full border ${kindFilter === k ? 'font-semibold text-white border-transparent' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+            style={kindFilter === k ? { background: 'var(--primary)' } : undefined}>
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="relative mb-4 max-w-sm">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/>
         <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
@@ -268,7 +280,7 @@ export default function ProjectsPage() {
         {isLoading ? [...Array(3)].map((_,i) => (
           <div key={i} className="card p-4 animate-pulse"><div className="h-4 bg-gray-100 rounded w-1/3 mb-2"/><div className="h-3 bg-gray-100 rounded w-1/4"/></div>
         )) : projects.length === 0 ? (
-          <div className="card p-12 text-center text-gray-400 text-sm">Sin proyectos. ¡Crea el primero!</div>
+          <div className="card p-12 text-center text-gray-400 text-sm">{kindFilter === 'training' ? 'Sin formaciones. Pulsa «Nuevo proyecto» y elige «Formación propia».' : 'Sin proyectos. ¡Crea el primero!'}</div>
         ) : projects.map(p => (
           <div key={p.id}
             className="card p-4 hover:shadow-md transition-shadow cursor-pointer"
@@ -290,7 +302,7 @@ export default function ProjectsPage() {
                   {(p as any).kind === 'training' ? (<>
                     <span>{MODALITY_LABELS[(p as any).training?.modality] ?? 'Presencial'}{(p as any).training?.location ? ` · ${(p as any).training.location}` : ''}</span>
                     <span>{p.sections?.length ?? 0} {p.sections?.length === 1 ? 'sesión' : 'sesiones'}</span>
-                    <span>{Number((p as any).training?.attendees) || 0}{Number((p as any).training?.capacity) ? ` de ${(p as any).training.capacity}` : ''} inscritos</span>
+                    <span>{trainingEconomics(trainingFrom((p as any).training)).attendees}{Number((p as any).training?.capacity) ? ` de ${(p as any).training.capacity}` : ''} inscritos</span>
                   </>) : (<>
                     <span>{(p as any).client?.name}</span>
                     <span>{p.sections?.length ?? 0} apartados</span>

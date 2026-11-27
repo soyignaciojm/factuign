@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger, forwardRef } from '@nestjs/common';
+import { clientTrainingHistory, studentIds } from '../projects/training-history';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import axios from 'axios';
@@ -610,6 +611,23 @@ export class WhatsappInboxService {
     return { pipeline: { key: pipeline.key, label: pipeline.label, tag: pipeline.tag }, systeme, origin: origin?.label ?? null };
   }
 
+  /** Historial de formaciones del cliente que escribe: qué ha hecho, cuál fue la última y a cuál está ya apuntado. */
+  private async clientTrainingsBlock(tenantId: string, clientId: string, tz: string): Promise<string> {
+    const list = await clientTrainingHistory(this.sb as any, tenantId, clientId, tz);
+    if (!list.length) return '';
+    const nice = (iso: string | null) => { if (!iso) return 'sin fecha'; const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('es-ES', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }); };
+    const mod = (t: any) => (t.modality === 'online' ? 'online' : t.modality === 'mixta' ? 'presencial u online' : 'presencial');
+    const done = list.filter(t => t.state === 'done');
+    const upcoming = list.filter(t => t.state === 'upcoming');
+    const lines: string[] = [];
+    if (done.length) {
+      lines.push(`Formaciones que ya ha hecho con nosotros (de la más reciente a la más antigua): ${done.slice(0, 8).map(t => `«${t.name}» (${nice(t.date)}, ${mod(t)})`).join('; ')}.`);
+      lines.push(`La última fue «${done[0].name}».`);
+    }
+    if (upcoming.length) lines.push(`YA ESTÁ INSCRITO en: ${upcoming.map(t => `«${t.name}» (empieza el ${nice(t.date)})`).join('; ')}. No se la ofrezcas como si no lo estuviera; si pregunta, confírmale que tiene su plaza.`);
+    return `\n\nHISTORIAL DE FORMACIÓN DE ESTE CLIENTE:\n${lines.join('\n')}\nÚsalo con naturalidad: trátale como a un antiguo alumno, no le ofrezcas una formación que ya ha hecho, y cuando haya en FORMACIONES PROGRAMADAS alguna que sea el paso siguiente o encaje con lo que ya hizo, propónsela diciéndole por qué le encaja. No le recites el historial.`;
+  }
+
   /**
    * Formaciones propias (proyectos de tipo «formación») para el agente: fechas, modalidad, lugar, precio,
    * a quién van dirigidas y el contexto que haya escrito el negocio. Solo las que aún no han empezado se
@@ -650,7 +668,7 @@ export class WhatsappInboxService {
       if (t.audience) lines.push(`A quién va dirigida: ${t.audience}`);
       if (p.description) lines.push(`Descripción: ${String(p.description).slice(0, 600)}`);
       if (t.features) lines.push(`Características: ${t.features}`);
-      if (Number(t.capacity) > 0) lines.push(Number(t.attendees) >= Number(t.capacity) ? 'Plazas: completa (ofrece lista de espera, no la inscripción).' : 'Plazas: limitadas (nunca digas cuántas quedan).');
+      if (Number(t.capacity) > 0) lines.push(Math.max(Number(t.attendees) || 0, studentIds(t).length) >= Number(t.capacity) ? 'Plazas: completa (ofrece lista de espera, no la inscripción).' : 'Plazas: limitadas (nunca digas cuántas quedan).');
       if (t.signup_url) lines.push(`Enlace de inscripción: ${t.signup_url}`);
       if (t.agent_notes) lines.push(`Indicaciones para ti: ${t.agent_notes}`);
       open.push(lines.join('\n'));
@@ -750,6 +768,7 @@ export class WhatsappInboxService {
       if (conv.client_id && settings.ai_agent_use_billing_status !== false) {
         clientContext += await this.getClientBillingSummary(tenantId, conv.client_id);
       }
+      if (conv.client_id) clientContext += await this.clientTrainingsBlock(tenantId, conv.client_id, settings.agent_availability?.timezone ?? 'Europe/Madrid').catch(() => '');
 
       // Últimos 10 mensajes del hilo para contexto
       const { data: history } = await this.sb

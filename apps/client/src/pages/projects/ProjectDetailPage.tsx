@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { api } from '@/lib/api';
 import { formatCurrency, formatDate, statusBadgeClass, STATUS_LABELS } from '@/lib/utils';
 import type { Project, Invoice } from '@/types';
-import { KindSelector, TrainingFields, TrainingEconomics, trainingFrom, MODALITY_LABELS, type ProjectKind, type TrainingData } from './TrainingFields';
+import TrainingStudents from './TrainingStudents';
+import { trainingEconomics, KindSelector, TrainingFields, TrainingEconomics, trainingFrom, MODALITY_LABELS, type ProjectKind, type TrainingData } from './TrainingFields';
 import {
   ArrowLeft, Edit2, Trash2, Save, X, Plus, Minus,
   FileText, ClipboardList, CheckCircle, Circle, Clock, Ban, GraduationCap, Bot,
@@ -87,7 +88,7 @@ function EditModal({ project, onClose }: { project: Project; onClose: () => void
 
   const save = useMutation({
     mutationFn: (data: EditForm) => api.put(`/projects/${project.id}`, {
-      ...data, client_id: data.client_id || null, kind,
+      ...data, client_id: isTraining ? null : (data.client_id || null), kind,
       ...(isTraining ? { training } : {}),
     }),
     onSuccess: () => {
@@ -112,10 +113,11 @@ function EditModal({ project, onClose }: { project: Project; onClose: () => void
               <input {...register('name')} className="input"/>
               {errors.name && <p className="text-red-500 text-xs mt-1">Campo obligatorio</p>}
             </div>
+            {!isTraining && (
             <div className="col-span-2">
-              <label className="label">{isTraining ? 'Cliente (opcional)' : 'Cliente'}</label>
+              <label className="label">Cliente</label>
               <select {...register('client_id')} className="input">
-                <option value="">{isTraining ? 'Sin cliente — formación propia' : 'Selecciona…'}</option>
+                <option value="">Selecciona…</option>
                 {/* El cliente actual siempre está, aunque la lista aún no haya cargado */}
                 {project.client_id && !(clientOptions ?? []).some(c => c.id === project.client_id) && (
                   <option value={project.client_id}>{(project as any).client?.name ?? 'Cliente actual'}</option>
@@ -124,6 +126,7 @@ function EditModal({ project, onClose }: { project: Project; onClose: () => void
               </select>
               {clientError && !isTraining && <p className="text-red-500 text-xs mt-1">Selecciona un cliente</p>}
             </div>
+            )}
             <div>
               <label className="label">Estado</label>
               <select {...register('status')} className="input">
@@ -469,6 +472,11 @@ export default function ProjectDetailPage() {
           )}
 
           {isTraining && (
+            <TrainingStudents projectId={project.id} projectName={project.name} price={Number(training.price) || 0}
+              currency={project.currency} capacity={Number(training.capacity) || 0}/>
+          )}
+
+          {isTraining && (
             <div className="card p-5 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-semibold text-gray-900 text-sm flex items-center gap-2"><Bot size={16} className="text-emerald-600"/> Lo que sabe el agente de WhatsApp</h2>
@@ -627,8 +635,8 @@ export default function ProjectDetailPage() {
           <div className="card p-5 space-y-3 text-sm">
             <h2 className="font-semibold text-gray-900 text-sm">Información</h2>
             <div className="flex justify-between text-gray-600">
-              <span className="text-gray-400">Cliente</span>
-              <span className="font-medium truncate ml-2">{(project as any).client?.name ?? (isTraining ? 'Formación propia' : '—')}</span>
+              <span className="text-gray-400">{isTraining ? 'Inscritos' : 'Cliente'}</span>
+              <span className="font-medium truncate ml-2">{isTraining ? `${trainingEconomics(training).attendees} ${trainingEconomics(training).attendees === 1 ? 'inscrito' : 'inscritos'}` : ((project as any).client?.name ?? '—')}</span>
             </div>
             <div className="flex justify-between text-gray-600">
               <span className="text-gray-400">Moneda</span>
