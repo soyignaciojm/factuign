@@ -163,7 +163,7 @@ export class DashboardService {
         .select('*, client:clients(id, name)')
         .eq('tenant_id', tenantId).order('last_message_at', { ascending: false }).limit(200),
       this.sb.from('whatsapp_messages')
-        .select('conversation_id, direction, status, content, created_at')
+        .select('conversation_id, direction, status, content, created_at, is_ai')
         .eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(800),
       this.sb.from('clients').select('id, name, custom_data, created_at, notes')
         .eq('tenant_id', tenantId).gte('created_at', weekAgo).ilike('notes', '%agente IA de WhatsApp%').order('created_at', { ascending: false }),
@@ -185,11 +185,22 @@ export class DashboardService {
     const push = (a: Alert) => { const k = `${a.kind}:${a.conversation_id}`; if (!seen.has(k)) { seen.add(k); alerts.push(a); } };
     const byId = new Map(((convs ?? []) as any[]).map(c => [c.id, c]));
 
+    // Última respuesta escrita por una persona en cada conversación.
+    const lastManual = new Map<string, string>();
+    for (const m of (msgs ?? []) as any[]) {
+      if (m.direction === 'outbound' && !m.is_ai && !lastManual.has(m.conversation_id)) lastManual.set(m.conversation_id, m.created_at);
+    }
+
     for (const c of (convs ?? []) as any[]) {
       const lm = last.get(c.id);
+      const handoffAt: string | undefined = c.contact_data?._handoff_at;
+      const pendingHandoff = !!handoffAt && handoffAt >= weekAgo && (lastManual.get(c.id) ?? '') < handoffAt;
       const waiting = lm?.direction === 'inbound' && Date.now() - Date.parse(lm.created_at) > 5 * 60000;
       const recent = (c.last_message_at ?? '') >= weekAgo;
-      if (c.ai_autoreply_disabled && (waiting || recent)) {
+      if (pendingHandoff) {
+        // El agente dijo que una persona respondería y nadie ha escrito todavía.
+        push({ kind: 'handoff', conversation_id: c.id, who: who(c), text: c.contact_data?._handoff_msg ?? c.last_message ?? '', at: handoffAt!, link: link(c) });
+      } else if (c.ai_autoreply_disabled && (waiting || recent)) {
         // El agente derivó a una persona y ya no responde solo en esta conversación.
         push({ kind: 'handoff', conversation_id: c.id, who: who(c), text: c.last_message ?? '', at: c.last_message_at, link: link(c) });
       } else if (waiting && recent) {

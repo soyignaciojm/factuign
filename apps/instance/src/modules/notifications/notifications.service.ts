@@ -267,6 +267,27 @@ export class NotificationsService {
     this.logger.log(`Quote accepted email → ${opts.to} (${opts.quoteNumber})`);
   }
 
+  /** Aviso al negocio: alguien necesita que le responda una persona por WhatsApp. */
+  async sendHandoffEmail(opts: { to: string; primaryColor?: string; companyName: string; who: string; phone: string; message: string; inboxUrl: string }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor ?? '#6366f1';
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">WhatsApp</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(opts.who)} necesita que le respondas tú</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 12px">El agente no ha podido resolverlo y le ha dicho que una persona le escribirá. Su último mensaje:</p>
+  <blockquote style="margin:0 0 18px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${color};border-radius:6px;white-space:pre-wrap">${esc(opts.message)}</blockquote>
+  <p style="margin:0 0 18px;color:#6b7280">Teléfono: ${esc(opts.phone)}</p>
+  <a href="${esc(opts.inboxUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a>
+  <p style="margin:20px 0 0;color:#9ca3af;font-size:12px">El agente sigue activo en esa conversación. ${esc(opts.companyName)}</p>
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `WhatsApp: ${opts.who} espera tu respuesta`, html, [], 'Ignacio Jiménez');
+    this.logger.log(`Handoff email → ${opts.to}`);
+  }
+
   /** Aviso al negocio: el agente de WhatsApp ha captado un lead. */
   async sendNewLeadEmail(opts: {
     to: string; companyName: string; primaryColor?: string;
