@@ -143,19 +143,27 @@ export class GoogleCalendarService {
   }
 
   async createEvent(tenantId: string, ev: { start: Date; end: Date; summary: string; description?: string }): Promise<string | null> {
+    return (await this.createMeetEvent(tenantId, ev, false))?.id ?? null;
+  }
+
+  /** Crea el evento y, si se pide, le añade una videollamada de Google Meet. Devuelve su id y el enlace. */
+  async createMeetEvent(tenantId: string, ev: { start: Date; end: Date; summary: string; description?: string }, withMeet = true): Promise<{ id: string | null; meetLink: string | null } | null> {
     const cal = await this.calendar(tenantId);
     const t = await this.loadTenant(tenantId);
     if (!cal || !t) return null;
     const res = await cal.events.insert({
       calendarId: t.calendarId,
+      conferenceDataVersion: withMeet ? 1 : 0,
       requestBody: {
-        summary: ev.summary,
-        description: ev.description,
+        summary: ev.summary, description: ev.description,
         start: { dateTime: ev.start.toISOString(), timeZone: t.availability.timezone },
         end: { dateTime: ev.end.toISOString(), timeZone: t.availability.timezone },
+        ...(withMeet ? { conferenceData: { createRequest: { requestId: `factuign-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, conferenceSolutionKey: { type: 'hangoutsMeet' } } } } : {}),
       },
     });
-    return res.data.id ?? null;
+    const meetLink = res.data.hangoutLink
+      ?? res.data.conferenceData?.entryPoints?.find(e => e.entryPointType === 'video')?.uri ?? null;
+    return { id: res.data.id ?? null, meetLink };
   }
 
   async updateEvent(tenantId: string, eventId: string, ev: { start: Date; end: Date }): Promise<void> {

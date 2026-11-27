@@ -725,7 +725,7 @@ export class WhatsappInboxService {
       const tz = settings.agent_availability?.timezone ?? 'Europe/Madrid';
       const nowStr = new Intl.DateTimeFormat('es-ES', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date());
       const bookBlock = bookEnabled
-        ? `\n\nPuedes agendar citas. Fecha y hora actuales: ${nowStr} (zona ${tz}). Cuando el cliente quiera una cita y tengas una fecha y hora concretas, llama a book_appointment con la fecha (YYYY-MM-DD) y la hora (HH:MM en 24h). Si no da hora concreta, pregúntasela. No confirmes tú la cita: el sistema pedirá la confirmación con botones.`
+        ? `\n\nPuedes agendar citas. Fecha y hora actuales: ${nowStr} (zona ${tz}). Cuando el cliente quiera una cita y tengas una fecha y hora concretas, llama a book_appointment con la fecha (YYYY-MM-DD) y la hora (HH:MM en 24h). Si no da hora concreta, pregúntasela. Antes de llamar a book_appointment asegúrate de tener su nombre y su email (si no figura ya en lo que sabes de la persona, pídeselo: «¿A qué correo te envío el enlace de la videollamada?»), porque el enlace de Google Meet y los recordatorios se le mandan por correo. No confirmes tú la cita: el sistema pedirá la confirmación con botones.`
         : '';
 
       const tools: any[] = [];
@@ -757,7 +757,7 @@ export class WhatsappInboxService {
               date: { type: 'string', description: 'Fecha de la cita en formato YYYY-MM-DD' },
               time: { type: 'string', description: 'Hora de la cita en formato HH:MM (24h), zona horaria del negocio' },
               name: { type: 'string', description: 'Nombre del cliente, si lo conoces' },
-              email: { type: 'string', description: 'Email del cliente, si lo conoces' },
+              email: { type: 'string', description: 'Email del cliente: ahí se le envía el enlace de la videollamada. Pídelo antes de reservar si no lo tienes.' },
               subject: { type: 'string', description: 'Motivo/servicio de la cita (breve)' },
             },
             required: ['date', 'time'],
@@ -808,6 +808,7 @@ export class WhatsappInboxService {
         const r = await this.appointments.bookFromAgent({
           tenantId, conversationId: conv.id, clientId,
           date: args.date, time: args.time, subject: args.subject, clientName: args.name,
+          clientEmail: args.email || conv.contact_data?.email,
         });
         // bookFromAgent envía su propia interacción (botones/lista); solo respondemos si devolvió texto.
         if (!r.reply) return;

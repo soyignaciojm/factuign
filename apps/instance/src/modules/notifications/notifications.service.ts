@@ -267,6 +267,43 @@ export class NotificationsService {
     this.logger.log(`Quote accepted email → ${opts.to} (${opts.quoteNumber})`);
   }
 
+  /** Correo al cliente con el enlace de la videollamada (confirmación, víspera o una hora antes). */
+  async sendCallEmail(opts: { to: string; kind: 'confirm' | 'day_before' | 'hour_before'; name: string; when: string; meetLink: string; subject: string; companyName: string; primaryColor?: string }): Promise<boolean> {
+    const transporter = this.getTransporter();
+    if (!transporter) { this.logger.warn(`SMTP no disponible — correo de videollamada no enviado a ${opts.to}`); return false; }
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor ?? '#6366f1';
+    const head = { confirm: 'Videollamada confirmada', day_before: 'Mañana tenemos la videollamada', hour_before: 'La videollamada empieza en una hora' }[opts.kind];
+    const intro = {
+      confirm: `Queda confirmada nuestra videollamada para el <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+      day_before: `Te recuerdo que tenemos la videollamada el <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+      hour_before: `En una hora empezamos: <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+    }[opts.kind];
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <h1 style="margin:0;color:#fff;font-size:20px">${head}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:15px;line-height:1.55">
+  <p style="margin:0 0 12px">Hola${opts.name ? ` ${esc(opts.name)}` : ''},</p>
+  <p style="margin:0 0 18px">${intro}${opts.subject ? ` Hablaremos de: ${esc(opts.subject)}.` : ''}</p>
+  ${opts.meetLink ? `<p style="margin:0 0 8px"><a href="${esc(opts.meetLink)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:8px">Entrar a la videollamada</a></p>
+  <p style="margin:0 0 18px;color:#6b7280;font-size:13px">O copia este enlace: ${esc(opts.meetLink)}</p>` : '<p style="margin:0 0 18px">Te enviaremos el enlace para conectarte antes de la reunión.</p>'}
+  <p style="margin:0;color:#6b7280;font-size:13px">Si necesitas cambiar la hora, responde a este correo o escríbeme por WhatsApp.</p>
+  <hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">
+  <p style="margin:0;color:#9ca3af;font-size:13px">Ignacio Jiménez · ${esc(opts.companyName)}</p>
+</td></tr></table></body></html>`;
+    const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+    const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+    try {
+      await transporter.sendMail({ from: { name: 'Ignacio Jiménez', address }, to: opts.to, subject: `${head} · ${opts.when}`, html });
+      this.logger.log(`Call email (${opts.kind}) → ${opts.to}`);
+      return true;
+    } catch (err: any) {
+      this.logger.error(`Call email to ${opts.to}: ${err.message}`);
+      return false;
+    }
+  }
+
   /** Aviso al negocio: alguien necesita que le responda una persona por WhatsApp. */
   async sendHandoffEmail(opts: { to: string; primaryColor?: string; companyName: string; who: string; phone: string; message: string; inboxUrl: string }) {
     if (!this.getTransporter()) return;

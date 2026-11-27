@@ -4,6 +4,17 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { GoogleCalendarService } from './google-calendar.service';
 import { WhatsappInboxService } from '../whatsapp/whatsapp-inbox.service';
+import { YCloudProviderService } from '../whatsapp/ycloud-provider.service';
+import { NotificationsService } from '../notifications/notifications.service';
+
+/** Plantilla de WhatsApp para el recordatorio de 1 hora antes (hay que tenerla aprobada en YCloud/Meta). */
+export const CALL_REMINDER_TEMPLATE = {
+  name: 'recordatorio_videollamada',
+  language: 'es_ES',
+  category: 'UTILITY',
+  bodyText: 'Hola {{1}}, te recuerdo que hoy a las {{2}} tenemos la videollamada. Este es el enlace para conectarte: {{3}} Nos vemos en un rato.',
+  example: ['Laura', '10:00', 'https://meet.google.com/abc-defg-hij'],
+};
 
 /**
  * Orquesta la reserva de citas por el agente IA: crea el evento en Google Calendar,
@@ -19,7 +30,43 @@ export class AppointmentsService {
     @Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient,
     private readonly calendar: GoogleCalendarService,
     @Inject(forwardRef(() => WhatsappInboxService)) private readonly whatsapp: WhatsappInboxService,
+    private readonly ycloud: YCloudProviderService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  /** La columna `meta` llega con la migración 029; sin ella las citas siguen funcionando, sin enlace ni correos. */
+  private metaColumn: boolean | null = null;
+  private async hasMeta(): Promise<boolean> {
+    if (this.metaColumn) return true;
+    const { error } = await this.sb.from('appointments').select('meta').limit(1);
+    this.metaColumn = !error;
+    return this.metaColumn;
+  }
+
+  private async patchMeta(id: string, current: Record<string, any>, patch: Record<string, any>) {
+    if (!(await this.hasMeta())) return;
+    await this.sb.from('appointments').update({ meta: { ...current, ...patch } }).eq('id', id);
+  }
+
+  private firstName(full?: string | null): string {
+    return String(full ?? '').trim().split(/\s+/)[0] ?? '';
+  }
+
+  /** Crea en YCloud la plantilla del recordatorio de 1 hora (queda pendiente de que WhatsApp la apruebe). */
+  async ensureReminderTemplate(): Promise<{ ok: boolean; status?: string; error?: string }> {
+    try {
+      const existing = (await this.ycloud.listTemplates() as any[]).find(t => t.name === CALL_REMINDER_TEMPLATE.name);
+      if (existing) return { ok: true, status: existing.status };
+      const t = CALL_REMINDER_TEMPLATE;
+      const created: any = await this.ycloud.createTemplate({
+        name: t.name, category: t.category, language: t.language,
+        components: [{ type: 'BODY', text: t.bodyText, example: { body_text: [t.example] } }],
+      });
+      return { ok: true, status: created?.status ?? 'PENDING' };
+    } catch (e: any) {
+      return { ok: false, error: JSON.stringify(e?.response?.data ?? e?.message).slice(0, 300) };
+    }
+  }
 
   private async slotMinutes(tenantId: string): Promise<number> {
     const { data } = await this.sb.from('tenants').select('agent_availability').eq('id', tenantId).single();
@@ -33,7 +80,7 @@ export class AppointmentsService {
    */
   async bookFromAgent(params: {
     tenantId: string; conversationId: string; clientId?: string | null;
-    date?: string; time?: string; subject?: string; clientName?: string;
+    date?: string; time?: string; subject?: string; clientName?: string; clientEmail?: string;
   }): Promise<{ handled: boolean; reply?: string }> {
     const { tenantId, conversationId } = params;
     const minutes = await this.slotMinutes(tenantId);
@@ -71,19 +118,29 @@ export class AppointmentsService {
   /** Crea la cita + evento Google y pide confirmación por botones. */
   private async createAndAskConfirmation(params: {
     tenantId: string; conversationId: string; clientId?: string | null;
-    start: Date; end: Date; subject?: string; clientName?: string;
+    start: Date; end: Date; subject?: string; clientName?: string; clientEmail?: string;
   }): Promise<void> {
     const { tenantId, conversationId } = params;
-    const title = params.subject ? `Cita: ${params.subject}` : `Cita con ${params.clientName ?? 'cliente'}`;
-    const eventId = await this.calendar.createEvent(tenantId, {
+    const title = params.subject ? `Videollamada: ${params.subject}` : `Videollamada con ${params.clientName ?? 'cliente'}`;
+    // Si no se pasaron, nombre y email salen de la ficha del cliente o de lo captado en la conversación.
+    let name = params.clientName ?? '';
+    let email = params.clientEmail ?? '';
+    if (!name || !email) {
+      const { data: conv } = await this.sb.from('whatsapp_conversations').select('contact_data, client:clients(name, email)').eq('id', conversationId).maybeSingle();
+      name = name || (conv as any)?.client?.name || (conv as any)?.contact_data?.name || '';
+      email = email || (conv as any)?.client?.email || (conv as any)?.contact_data?.email || '';
+    }
+    const event = await this.calendar.createMeetEvent(tenantId, {
       start: params.start, end: params.end, summary: title,
-      description: `Reservado por el agente IA de WhatsApp.${params.clientName ? ` Cliente: ${params.clientName}.` : ''}`,
+      description: `Reservado por el agente IA de WhatsApp.${name ? ` Cliente: ${name}.` : ''}${email ? ` Email: ${email}.` : ''}`,
     });
+    const eventId = event?.id ?? null;
 
     const { data: appt } = await this.sb.from('appointments').insert({
       tenant_id: tenantId, client_id: params.clientId ?? null, conversation_id: conversationId,
       google_event_id: eventId, starts_at: params.start.toISOString(), ends_at: params.end.toISOString(),
       title, status: 'pending_confirmation', created_by: 'agent',
+      ...((await this.hasMeta()) ? { meta: { meet_link: event?.meetLink ?? null, email, name, subject: params.subject ?? '' } } : {}),
     }).select('id').single();
 
     const when = await this.calendar.formatForClient(tenantId, params.start);
@@ -114,9 +171,22 @@ export class AppointmentsService {
     const { data: appt } = await this.sb.from('appointments')
       .select('*').eq('id', appointmentId).eq('tenant_id', tenantId).single();
     if (!appt) return;
+    const wasConfirmed = appt.status === 'confirmed';
     await this.sb.from('appointments').update({ status: 'confirmed' }).eq('id', appointmentId);
     const when = await this.calendar.formatForClient(tenantId, new Date(appt.starts_at));
-    await this.whatsapp.sendText(tenantId, conversationId, `¡Perfecto! Tu cita para el ${when} queda confirmada. Te enviaremos un recordatorio.`);
+    const meta = (appt.meta ?? {}) as Record<string, any>;
+    const link = meta.meet_link ? `\nEste es el enlace para conectarte:\n${meta.meet_link}` : '';
+    if (wasConfirmed) {
+      // Respuesta al recordatorio («Ahí estaré»): no se repite la confirmación ni el correo.
+      await this.whatsapp.sendText(tenantId, conversationId, `¡Genial, nos vemos el ${when}!${link}`);
+      return;
+    }
+    const mail = meta.email ? ' Te acabo de enviar el enlace también por correo.' : '';
+    await this.whatsapp.sendText(tenantId, conversationId, `¡Perfecto! La videollamada del ${when} queda confirmada.${link}\n${mail} Te la recordaré el día antes y una hora antes.`.replace(/\n +/g, '\n'));
+    if (meta.email && !meta.confirm_email_at) {
+      const r = await this.sendCallEmail(tenantId, 'confirm', appt, when);
+      if (r) await this.patchMeta(appointmentId, meta, { confirm_email_at: new Date().toISOString() });
+    }
   }
 
   /** Botón Cambiar: cancela la cita actual y ofrece nuevos huecos. */
@@ -144,34 +214,79 @@ export class AppointmentsService {
     });
   }
 
-  /** Recordatorio automático 24h antes de una cita confirmada. */
-  @Cron('*/15 * * * *')
+  /** Correo al cliente con el enlace de Meet: confirmación, víspera o una hora antes. */
+  private async sendCallEmail(tenantId: string, kind: 'confirm' | 'day_before' | 'hour_before', appt: any, when: string): Promise<boolean> {
+    const meta = (appt.meta ?? {}) as Record<string, any>;
+    if (!meta.email) return false;
+    const { data: tenant } = await this.sb.from('tenants').select('name, primary_color').eq('id', tenantId).single();
+    return this.notifications.sendCallEmail({
+      to: meta.email, kind, name: this.firstName(meta.name), when, meetLink: meta.meet_link ?? '',
+      subject: meta.subject ?? '', companyName: (tenant as any)?.name ?? '', primaryColor: (tenant as any)?.primary_color ?? undefined,
+    });
+  }
+
+  /**
+   * Recordatorios de las videollamadas confirmadas, siempre con el enlace:
+   *  - el día antes (24 h): WhatsApp con botones + correo;
+   *  - una hora antes: correo + plantilla de WhatsApp (o mensaje normal si la plantilla aún no está aprobada).
+   */
+  @Cron('*/5 * * * *')
   async sendReminders(): Promise<void> {
-    const windowEnd = new Date(Date.now() + this.REMINDER_HOURS_BEFORE * 3_600_000);
+    const now = Date.now();
     const { data: due } = await this.sb.from('appointments')
-      .select('id, tenant_id, conversation_id, starts_at')
-      .eq('status', 'confirmed').is('reminder_sent_at', null)
-      .lte('starts_at', windowEnd.toISOString()).gte('starts_at', new Date().toISOString())
+      .select('*').eq('status', 'confirmed')
+      .lte('starts_at', new Date(now + this.REMINDER_HOURS_BEFORE * 3_600_000).toISOString())
+      .gte('starts_at', new Date(now).toISOString())
       .limit(50);
     if (!due?.length) return;
 
-    for (const appt of due) {
-      // claim-then-process: sólo procesa quien gane el update condicional
-      const { data: claimed } = await this.sb.from('appointments')
-        .update({ reminder_sent_at: new Date().toISOString() })
-        .eq('id', appt.id).is('reminder_sent_at', null).select('id').maybeSingle();
-      if (!claimed || !appt.conversation_id) continue;
-      try {
-        const when = await this.calendar.formatForClient(appt.tenant_id, new Date(appt.starts_at));
-        await this.whatsapp.sendButtons(appt.tenant_id, appt.conversation_id, {
-          bodyText: `Recordatorio: tienes una cita el ${when}. ¿Sigue en pie?`,
-          buttons: [
-            { id: `appt_confirm:${appt.id}`, title: 'Ahí estaré' },
-            { id: `appt_reschedule:${appt.id}`, title: 'Cambiar' },
-          ],
-        });
-      } catch (err: any) {
-        this.logger.error(`reminder ${appt.id}: ${err.message}`);
+    for (const appt of due as any[]) {
+      const meta = (appt.meta ?? {}) as Record<string, any>;
+      const minutesLeft = (Date.parse(appt.starts_at) - now) / 60000;
+      const when = await this.calendar.formatForClient(appt.tenant_id, new Date(appt.starts_at));
+      const link = meta.meet_link ? `\nEnlace para conectarte:\n${meta.meet_link}` : '';
+
+      // ── Día antes (solo si aún falta más de 2 h: si se reservó para hoy mismo, basta el aviso de 1 h) ──
+      if (!appt.reminder_sent_at && minutesLeft > 120) {
+        const { data: claimed } = await this.sb.from('appointments')
+          .update({ reminder_sent_at: new Date().toISOString() })
+          .eq('id', appt.id).is('reminder_sent_at', null).select('id').maybeSingle();
+        if (claimed) {
+          try {
+            if (appt.conversation_id) {
+              await this.whatsapp.sendButtons(appt.tenant_id, appt.conversation_id, {
+                bodyText: `Te recuerdo que tenemos la videollamada el ${when}. ¿Sigue en pie?${link}`,
+                buttons: [
+                  { id: `appt_confirm:${appt.id}`, title: 'Ahí estaré' },
+                  { id: `appt_reschedule:${appt.id}`, title: 'Cambiar' },
+                ],
+              });
+            }
+          } catch (err: any) { this.logger.warn(`recordatorio víspera por WhatsApp ${appt.id}: ${err.message}`); }
+          await this.sendCallEmail(appt.tenant_id, 'day_before', appt, when).catch((err: any) => this.logger.error(`correo víspera ${appt.id}: ${err.message}`));
+        }
+      }
+
+      // ── Una hora antes ──
+      if (minutesLeft <= 60 && !meta.hour_reminder_at && (await this.hasMeta())) {
+        // Se marca antes de enviar: si dos ejecuciones coinciden, solo una gana.
+        const { data: fresh } = await this.sb.from('appointments').select('meta').eq('id', appt.id).single();
+        if ((fresh as any)?.meta?.hour_reminder_at) continue;
+        await this.patchMeta(appt.id, (fresh as any)?.meta ?? meta, { hour_reminder_at: new Date().toISOString() });
+
+        await this.sendCallEmail(appt.tenant_id, 'hour_before', appt, when).catch((err: any) => this.logger.error(`correo 1 h ${appt.id}: ${err.message}`));
+        if (appt.conversation_id) {
+          const hour = new Intl.DateTimeFormat('es-ES', { timeZone: await this.calendar.timezone(appt.tenant_id), hour: '2-digit', minute: '2-digit' }).format(new Date(appt.starts_at));
+          try {
+            // Fuera de la ventana de 24 h de WhatsApp solo se puede escribir con una plantilla aprobada.
+            await this.whatsapp.sendTemplate(appt.tenant_id, appt.conversation_id, CALL_REMINDER_TEMPLATE.name,
+              [this.firstName(meta.name) || 'hola', hour, meta.meet_link || 'el enlace que te envié por correo']);
+          } catch (err: any) {
+            this.logger.warn(`plantilla ${CALL_REMINDER_TEMPLATE.name} no enviada (${JSON.stringify(err?.response?.data ?? err.message).slice(0, 160)}); se intenta mensaje normal`);
+            await this.whatsapp.sendText(appt.tenant_id, appt.conversation_id, `Te recuerdo que en una hora (${hour}) tenemos la videollamada.${link}`)
+              .catch((e2: any) => this.logger.warn(`recordatorio 1 h por WhatsApp ${appt.id}: ${e2.message}`));
+          }
+        }
       }
     }
   }
