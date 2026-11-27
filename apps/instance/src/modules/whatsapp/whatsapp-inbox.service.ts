@@ -483,7 +483,8 @@ export class WhatsappInboxService {
 
       // Respuesta con agente IA si está activado (solo texto, y solo si no quedó desactivado tras un handoff previo)
       if (conv.ai_agent_enabled && !conv.ai_autoreply_disabled && messageType === 'text' && text) {
-        await this.aiReply(tenantId, conv, text);
+        // No se espera: la respuesta lleva una pausa «humana» y el webhook de YCloud debe contestar enseguida.
+        this.aiReply(tenantId, conv, text).catch((err: any) => this.logger.error(`aiReply error: ${err.message}`));
       }
     } catch (err: any) {
       this.logger.error(`handleIncoming error: ${err.message}`);
@@ -621,6 +622,7 @@ export class WhatsappInboxService {
   }
 
   private async aiReply(tenantId: string, conv: any, userMessage: string) {
+    const startedAt = Date.now();
     const openaiKey = process.env.OPENAI_API_KEY || this.config.get<string>('OPENAI_API_KEY');
     if (!openaiKey) return;
 
@@ -818,6 +820,12 @@ export class WhatsappInboxService {
           this.notifyHandoff(tenantId, conv, userMessage).catch((err: any) => this.logger.error(`notifyHandoff error: ${err.message}`));
         }
       }
+
+      // Pausa «humana»: el cliente ve «escribiendo…» un tiempo proporcional a lo que se le va a decir
+      // (≈ 2,5 s para una frase corta, hasta 10 s para un mensaje largo), contando lo que ya ha tardado el modelo.
+      const target = Math.min(10000, Math.max(2500, 1500 + reply.length * 40));
+      const wait = target - (Date.now() - startedAt);
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
 
       // Enviar respuesta
       const ycloudId = await this.ycloud.sendText(conv.phone, reply);
