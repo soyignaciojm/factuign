@@ -19,6 +19,8 @@ const STATUS_BAR: Record<string, string> = {
   cancelled: 'bg-red-300 text-red-900 line-through',
 };
 const STATUS_NAME: Record<string, string> = { draft: 'Borrador', active: 'Activo', completed: 'Completado', cancelled: 'Cancelado' };
+interface GEvent { id: string; title: string; all_day: boolean; date: string; end_date: string; start_time: string; end_time: string; link: string | null; }
+
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
 // Todo en UTC para que un día sea siempre el mismo día, sin saltos por el cambio de hora.
@@ -91,6 +93,35 @@ export default function ProjectsCalendar() {
     return map;
   }, [all]);
 
+  // Google Calendar: eventos del rango visible, repartidos por día.
+  const [showGoogle, setShowGoogle] = useState(() => localStorage.getItem('projects_cal_google') !== '0');
+  const rangeFrom = weeks.length ? isoOf(weeks[0][0]) : '';
+  const rangeTo = weeks.length ? isoOf(weeks[weeks.length - 1][6]) : '';
+  const { data: gcal } = useQuery<{ connected: boolean; events: GEvent[]; error?: string }>({
+    queryKey: ['gcal-events', rangeFrom, rangeTo],
+    queryFn: () => api.get('/google-calendar/events', { params: { from: rangeFrom, to: rangeTo } }).then(r => r.data),
+    enabled: !!rangeFrom, staleTime: 120_000,
+  });
+  const googleByDay = useMemo(() => {
+    const map = new Map<string, GEvent[]>();
+    if (!showGoogle) return map;
+    for (const e of gcal?.events ?? []) {
+      // Un evento de varios días aparece en cada uno de ellos.
+      for (let t = toDay(e.date); t <= toDay(e.end_date || e.date); t += DAY) {
+        const k = isoOf(t);
+        map.set(k, [...(map.get(k) ?? []), e]);
+      }
+    }
+    for (const list of map.values()) list.sort((a, b) => (a.start_time || '00:00').localeCompare(b.start_time || '00:00'));
+    return map;
+  }, [gcal, showGoogle]);
+  /** ¿Esta sesión coincide en horario con algo de Google Calendar ese día? */
+  const hitsGoogle = (iso: string, start: string, end: string) => {
+    if (!start) return false;
+    const fin = end || `${String(Math.min(23, Number(start.slice(0, 2)) + 1)).padStart(2, '0')}:${start.slice(3)}`;
+    return (googleByDay.get(iso) ?? []).some(e => !e.all_day && e.start_time < fin && start < e.end_time);
+  };
+
   if (isLoading) return <div className="card p-8 flex justify-center"><Loader2 className="animate-spin text-gray-300" size={22}/></div>;
 
   return (
@@ -103,6 +134,13 @@ export default function ProjectsCalendar() {
             <h2 className="font-semibold text-gray-900 capitalize ml-2">{monthName}</h2>
           </div>
           <div className="flex items-center gap-3">
+            {gcal?.connected && (
+              <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+                <input type="checkbox" checked={showGoogle} className="w-3.5 h-3.5 accent-[var(--primary)]"
+                  onChange={e => { setShowGoogle(e.target.checked); localStorage.setItem('projects_cal_google', e.target.checked ? '1' : '0'); }}/>
+                Google Calendar
+              </label>
+            )}
             <div className="hidden md:flex items-center gap-3 text-xs text-gray-500">
               {(['active', 'draft', 'completed'] as const).map(s => (
                 <span key={s} className="inline-flex items-center gap-1.5">
@@ -138,6 +176,9 @@ export default function ProjectsCalendar() {
                       const inMonth = new Date(t).getUTCMonth() === cursor.m;
                       const phases = phasesByDay.get(isoOf(t)) ?? [];
                       const shown = phases.slice(0, 4);
+                      const gEvents = googleByDay.get(isoOf(t)) ?? [];
+                      const gShown = gEvents.slice(0, 3);
+                      const googleClash = phases.some(f => !f.done && hitsGoogle(isoOf(t), f.start, f.end));
                       return (
                         <div key={t} className={`border-r border-gray-50 last:border-r-0 px-1.5 pt-1.5 pb-1.5 min-w-0 ${inMonth ? '' : 'bg-gray-50/60'}`}
                           style={{ minHeight: 64 }}>
@@ -163,6 +204,22 @@ export default function ProjectsCalendar() {
                               <p className="text-[11px] text-gray-400 px-1" title={phases.slice(shown.length).map(f => `${f.project.name} · ${f.name}`).join('\n')}>
                                 +{phases.length - shown.length} más
                               </p>
+                            )}
+                            {gShown.map(e => {
+                              const cls = "block w-full text-left text-[11px] leading-tight rounded px-1.5 py-1 border border-gray-200 bg-white text-gray-700 truncate hover:bg-gray-50";
+                              const body = <>{e.all_day ? null : <span className="font-mono font-semibold text-gray-800">{e.start_time}–{e.end_time} </span>}{e.title}</>;
+                              const tip = `Google Calendar\n${e.title}\n${e.all_day ? 'Todo el día' : `${e.start_time}–${e.end_time}`}`;
+                              return e.link
+                                ? <a key={`g-${e.id}`} href={e.link} target="_blank" rel="noopener noreferrer" title={tip} className={cls}>{body}</a>
+                                : <div key={`g-${e.id}`} title={tip} className={cls}>{body}</div>;
+                            })}
+                            {gEvents.length > gShown.length && (
+                              <p className="text-[11px] text-gray-400 px-1" title={gEvents.slice(gShown.length).map(e => `${e.all_day ? 'Todo el día' : e.start_time} ${e.title}`).join('\n')}>
+                                +{gEvents.length - gShown.length} de Google
+                              </p>
+                            )}
+                            {googleClash && !phases.some(f => f.clash) && (
+                              <p className="text-[10px] font-bold text-red-600 px-1">Coincide con Google Calendar</p>
                             )}
                             {phases.some(f => f.clash) ? (
                               <p className="text-[10px] font-bold text-red-600 px-1">Se pisan los horarios</p>
@@ -196,8 +253,13 @@ export default function ProjectsCalendar() {
       </div>
 
       <p className="text-xs text-gray-400">
-        La barra va del inicio (▸) al fin (■) del proyecto. Las fichas de color son días sueltos: las fases o sesiones con fecha y hora, un color por proyecto. Si dos de proyectos distintos se solapan en horario, se marcan en rojo. Pulsa cualquiera para abrir el proyecto.
+        La barra va del inicio (▸) al fin (■) del proyecto. Las fichas de color son días sueltos: las fases o sesiones con fecha y hora, un color por proyecto. Si dos de proyectos distintos se solapan en horario, se marcan en rojo. Las fichas blancas son eventos de tu Google Calendar. Pulsa cualquiera para abrir el proyecto.
       </p>
+
+      {gcal && !gcal.connected && (
+        <p className="text-xs text-gray-400">Conecta Google Calendar en Ajustes → Agenda para ver aquí también tus eventos.</p>
+      )}
+      {gcal?.error && <p className="text-xs text-amber-700">No se han podido leer los eventos de Google Calendar: {gcal.error}</p>}
 
       {dated.length === 0 && phasesByDay.size === 0 && (
         <div className="card p-6 text-sm text-gray-500 text-center">

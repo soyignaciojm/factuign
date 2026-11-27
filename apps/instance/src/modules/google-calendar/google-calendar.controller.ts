@@ -2,6 +2,7 @@ import { Controller, Get, Put, Delete, Query, Body, Res, Req } from '@nestjs/com
 import type { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { GoogleOAuthService } from './google-oauth.service';
+import { GoogleCalendarService } from './google-calendar.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import type { AuthUser } from '../auth/types';
@@ -13,6 +14,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 export class GoogleCalendarController {
   constructor(
     private readonly oauth: GoogleOAuthService,
+    private readonly gcal: GoogleCalendarService,
     private readonly config: ConfigService,
     @Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient,
   ) {}
@@ -45,6 +47,15 @@ export class GoogleCalendarController {
   async disconnect(@CurrentUser() u: AuthUser) {
     await this.oauth.disconnect(u.tenantId);
     return { ok: true };
+  }
+
+  /** Eventos de Google Calendar para el calendario de proyectos (?from=YYYY-MM-DD&to=YYYY-MM-DD). */
+  @Get('events')
+  async events(@CurrentUser() u: AuthUser, @Query('from') from: string, @Query('to') to: string) {
+    const ok = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
+    if (!ok(from) || !ok(to)) return { connected: false, events: [] };
+    try { return await this.gcal.listEvents(u.tenantId, from, to); }
+    catch (e: any) { return { connected: true, events: [], error: e?.message ?? 'No se han podido leer los eventos de Google' }; }
   }
 
   /* ── Disponibilidad ─────────────────────────────────────────── */

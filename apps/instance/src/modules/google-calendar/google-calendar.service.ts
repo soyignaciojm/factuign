@@ -59,6 +59,37 @@ export class GoogleCalendarService {
     return google.calendar({ version: 'v3', auth: client });
   }
 
+  /**
+   * Eventos del Google Calendar del negocio entre dos fechas, ya convertidos a día y hora de su zona horaria,
+   * para pintarlos en el calendario de proyectos. `connected: false` si no hay cuenta conectada.
+   */
+  async listEvents(tenantId: string, fromIso: string, toIso: string) {
+    const cal = await this.calendar(tenantId);
+    const t = await this.loadTenant(tenantId);
+    if (!cal || !t) return { connected: false, events: [] as any[] };
+    const tz = await this.timezone(tenantId);
+    const res = await cal.events.list({
+      calendarId: t.calendarId, singleEvents: true, orderBy: 'startTime', maxResults: 500,
+      timeMin: new Date(`${fromIso}T00:00:00Z`).toISOString(), timeMax: new Date(`${toIso}T23:59:59Z`).toISOString(),
+    });
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz });
+    const hm = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false });
+    const events = (res.data.items ?? []).filter(e => e.status !== 'cancelled').map(e => {
+      const allDay = !!e.start?.date;
+      const start = allDay ? null : new Date(e.start!.dateTime!);
+      const end = allDay ? null : new Date(e.end!.dateTime!);
+      // En eventos de día completo Google da la fecha de fin como el día siguiente (exclusiva).
+      const lastDay = allDay ? new Date(Date.parse(`${e.end!.date}T00:00:00Z`) - 86400000).toISOString().slice(0, 10) : day.format(end!);
+      return {
+        id: e.id, title: e.summary || '(sin título)', all_day: allDay,
+        date: allDay ? e.start!.date! : day.format(start!), end_date: lastDay,
+        start_time: allDay ? '' : hm.format(start!), end_time: allDay ? '' : hm.format(end!),
+        link: e.htmlLink ?? null,
+      };
+    });
+    return { connected: true, timezone: tz, events };
+  }
+
   /** Intervalos ocupados del calendario del negocio entre dos instantes. */
   async getFreeBusy(tenantId: string, from: Date, to: Date): Promise<Slot[]> {
     const cal = await this.calendar(tenantId);
