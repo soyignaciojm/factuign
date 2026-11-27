@@ -71,11 +71,20 @@ export class NotificationsService {
     // 1) Un solo color: el de la empresa sustituye al color por defecto de las plantillas.
     const color = await this.getBrandColor();
     if (color) html = html.replace(/#6366f1/gi, color);
-    // 2) Firma con foto si la plantilla no la trae.
-    if (!html.includes('/wa/foto.jpg') && /<\/body>/i.test(html)) {
-      html = html.replace(/<\/body>/i, `<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:0 12px 24px"><tr><td align="center">
-<table cellpadding="0" cellspacing="0" style="max-width:600px;width:100%"><tr><td style="background:#ffffff;border-radius:12px;padding:16px 28px">${photoSignature('')}</td></tr></table>
-</td></tr></table></body>`);
+    // 2) Firma con foto si la plantilla no la trae, colocada donde va la firma (no como bloque suelto al final).
+    if (!html.includes('/wa/foto.jpg')) {
+      const textSignature = /<p[^>]*>\s*Un saludo,\s*<br\s*\/?>\s*<strong[^>]*>([^<]*)<\/strong>\s*<\/p>/i;
+      const lastCell = /<\/td>\s*<\/tr>\s*<\/table>\s*<\/body>/i;
+      const rule = '<hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">';
+      if (textSignature.test(html)) {
+        // Plantillas con «Un saludo, Empresa»: la firma de texto se cambia por la firma con foto.
+        html = html.replace(textSignature, (_m: string, company: string) => photoSignature(company.trim()));
+      } else if (lastCell.test(html)) {
+        // Plantillas de una sola tarjeta: la firma va dentro de la tarjeta, al final del texto.
+        html = html.replace(lastCell, (m: string) => `${rule}${photoSignature('')}${m}`);
+      } else if (/<\/body>/i.test(html)) {
+        html = html.replace(/<\/body>/i, `<div style="max-width:600px;margin:0 auto;padding:0 28px 24px">${rule}${photoSignature('')}</div></body>`);
+      }
     }
     // 3) La foto viaja dentro del correo (no como imagen externa, que muchos buzones no cargan).
     const attachments = [...(mail.attachments ?? [])];
