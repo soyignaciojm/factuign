@@ -59,6 +59,20 @@ export class YCloudProviderService {
     return this.postMessage({ from, to, type: 'text', text: { body: text } });
   }
 
+  /**
+   * Plantilla con botones de respuesta rápida. `payloads[i]` es lo que devuelve WhatsApp cuando el cliente
+   * pulsa el botón i (llega en el entrante como `button.payload`).
+   */
+  async sendTemplateWithButtons(to: string, templateName: string, params: string[], payloads: string[], language = 'es_ES', from = this.fromNumber) {
+    const components: any[] = [];
+    if (params.length) components.push({ type: 'body', parameters: params.map(p => ({ type: 'text', text: p })) });
+    payloads.forEach((payload, i) => components.push({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload }] }));
+    return this.postMessage({
+      from, to, type: 'template',
+      template: { name: templateName, language: { code: language, policy: 'deterministic' }, components },
+    });
+  }
+
   async sendTemplate(to: string, templateName: string, params: string[], language = 'es_ES', from = this.fromNumber) {
     const components = params.length > 0 ? [{
       type: 'body',

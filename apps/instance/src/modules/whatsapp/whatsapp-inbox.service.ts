@@ -212,6 +212,20 @@ export class WhatsappInboxService {
   }
 
   /* ── Enviar plantilla ──────────────────────────────────────── */
+  /** Envía una plantilla con botones de respuesta rápida (cada botón devuelve su `payload` al pulsarlo). */
+  async sendTemplateButtons(tenantId: string, conversationId: string, templateName: string, params: string[], payloads: string[]) {
+    const { data: conv } = await this.sb
+      .from('whatsapp_conversations').select('phone, client_id').eq('id', conversationId).single();
+    if (!conv) throw new Error('Conversación no encontrada');
+    const ycloudId = await this.ycloud.sendTemplateWithButtons(conv.phone, templateName, params, payloads);
+    await this.saveMessage({
+      tenantId, conversationId, clientId: conv.client_id, direction: 'outbound',
+      content: `[Plantilla: ${templateName}]${params.length ? ' ' + params.join(' | ') : ''}`,
+      templateName, messageType: 'template', ycloudMessageId: ycloudId,
+    });
+    return { ok: true, ycloud_id: ycloudId };
+  }
+
   async sendTemplate(tenantId: string, conversationId: string, templateName: string, params: string[]) {
     const { data: conv } = await this.sb
       .from('whatsapp_conversations').select('phone, client_id').eq('id', conversationId).single();
@@ -396,7 +410,10 @@ export class WhatsappInboxService {
       const mediaObj = msg.image ?? msg.audio ?? msg.document ?? null;
       const messageType = msg.type ?? (mediaObj ? Object.keys(msg).find(k => ['image', 'audio', 'document'].includes(k)) : 'text') ?? 'text';
       // rawText conserva la marca invisible del enlace de origen; text es lo que se guarda y se muestra.
-      const rawText: string = msg.text?.body ?? msg.body ?? msg.content ?? (mediaObj ? (mediaObj.caption ?? `[${messageType}]`) : '');
+      // Al pulsar un botón (de un mensaje interactivo o de una plantilla) no llega texto: se usa el título del botón.
+      // Antes esos mensajes se descartaban aquí y los botones «Confirmar / Cambiar» de las citas no hacían nada.
+      const pressed: string | undefined = msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? msg.button?.text;
+      const rawText: string = msg.text?.body ?? msg.body ?? msg.content ?? pressed ?? (mediaObj ? (mediaObj.caption ?? `[${messageType}]`) : '');
       const text = WhatsappLinksService.clean(rawText) || (mediaObj ? `[${messageType}]` : '');
 
       if (!phone || (!text && !mediaObj)) return { ok: true };
@@ -472,7 +489,7 @@ export class WhatsappInboxService {
       }
 
       // ── Botones/listas de citas (tienen prioridad sobre IA/automatizaciones) ──
-      const apptReplyId: string | undefined = msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id;
+      const apptReplyId: string | undefined = msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload;
       if (apptReplyId && /^appt_(confirm|reschedule|slot):/.test(apptReplyId)) {
         try {
           if (apptReplyId.startsWith('appt_confirm:')) {

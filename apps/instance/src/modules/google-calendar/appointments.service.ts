@@ -16,6 +16,16 @@ export const CALL_REMINDER_TEMPLATE = {
   example: ['Laura', '10:00', 'https://meet.google.com/abc-defg-hij'],
 };
 
+/** Plantilla del recordatorio del día antes, con dos botones de respuesta rápida. */
+export const CALL_DAYBEFORE_TEMPLATE = {
+  name: 'recordatorio_videollamada_vispera',
+  language: 'es_ES',
+  category: 'UTILITY',
+  bodyText: 'Hola {{1}}, te recuerdo que tenemos la videollamada el {{2}}. Este es el enlace para conectarte: {{3}} ¿Sigue en pie?',
+  example: ['Laura', 'lunes, 30 de noviembre, 10:00', 'https://meet.google.com/abc-defg-hij'],
+  buttons: ['Ahí estaré', 'Cambiar'],
+};
+
 /**
  * Orquesta la reserva de citas por el agente IA: crea el evento en Google Calendar,
  * registra la cita en `appointments`, y gestiona confirmación/cambio vía botones de WhatsApp.
@@ -55,14 +65,17 @@ export class AppointmentsService {
   /** Crea en YCloud la plantilla del recordatorio de 1 hora (queda pendiente de que WhatsApp la apruebe). */
   async ensureReminderTemplate(): Promise<{ ok: boolean; status?: string; error?: string }> {
     try {
-      const existing = (await this.ycloud.listTemplates() as any[]).find(t => t.name === CALL_REMINDER_TEMPLATE.name);
-      if (existing) return { ok: true, status: existing.status };
-      const t = CALL_REMINDER_TEMPLATE;
-      const created: any = await this.ycloud.createTemplate({
-        name: t.name, category: t.category, language: t.language,
-        components: [{ type: 'BODY', text: t.bodyText, example: { body_text: [t.example] } }],
-      });
-      return { ok: true, status: created?.status ?? 'PENDING' };
+      const all = await this.ycloud.listTemplates() as any[];
+      const out: Record<string, string> = {};
+      for (const t of [CALL_REMINDER_TEMPLATE, CALL_DAYBEFORE_TEMPLATE] as any[]) {
+        const existing = all.find(x => x.name === t.name);
+        if (existing) { out[t.name] = existing.status; continue; }
+        const components: any[] = [{ type: 'BODY', text: t.bodyText, example: { body_text: [t.example] } }];
+        if (t.buttons) components.push({ type: 'BUTTONS', buttons: t.buttons.map((text: string) => ({ type: 'QUICK_REPLY', text })) });
+        const created: any = await this.ycloud.createTemplate({ name: t.name, category: t.category, language: t.language, components });
+        out[t.name] = created?.status ?? 'PENDING';
+      }
+      return { ok: true, status: JSON.stringify(out) };
     } catch (e: any) {
       return { ok: false, error: JSON.stringify(e?.response?.data ?? e?.message).slice(0, 300) };
     }
@@ -254,13 +267,21 @@ export class AppointmentsService {
         if (claimed) {
           try {
             if (appt.conversation_id) {
-              await this.whatsapp.sendButtons(appt.tenant_id, appt.conversation_id, {
-                bodyText: `Te recuerdo que tenemos la videollamada el ${when}. ¿Sigue en pie?${link}`,
-                buttons: [
-                  { id: `appt_confirm:${appt.id}`, title: 'Ahí estaré' },
-                  { id: `appt_reschedule:${appt.id}`, title: 'Cambiar' },
-                ],
-              });
+              try {
+                // Plantilla aprobada: llega aunque el cliente lleve más de 24 h sin escribir.
+                await this.whatsapp.sendTemplateButtons(appt.tenant_id, appt.conversation_id, CALL_DAYBEFORE_TEMPLATE.name,
+                  [this.firstName(meta.name) || 'hola', when, meta.meet_link || 'el enlace que te envié por correo'],
+                  [`appt_confirm:${appt.id}`, `appt_reschedule:${appt.id}`]);
+              } catch (tplErr: any) {
+                this.logger.warn(`plantilla ${CALL_DAYBEFORE_TEMPLATE.name} no enviada (${JSON.stringify(tplErr?.response?.data ?? tplErr.message).slice(0, 160)}); se intenta mensaje con botones`);
+                await this.whatsapp.sendButtons(appt.tenant_id, appt.conversation_id, {
+                  bodyText: `Te recuerdo que tenemos la videollamada el ${when}. ¿Sigue en pie?${link}`,
+                  buttons: [
+                    { id: `appt_confirm:${appt.id}`, title: 'Ahí estaré' },
+                    { id: `appt_reschedule:${appt.id}`, title: 'Cambiar' },
+                  ],
+                });
+              }
             }
           } catch (err: any) { this.logger.warn(`recordatorio víspera por WhatsApp ${appt.id}: ${err.message}`); }
           await this.sendCallEmail(appt.tenant_id, 'day_before', appt, when).catch((err: any) => this.logger.error(`correo víspera ${appt.id}: ${err.message}`));
