@@ -4,13 +4,14 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SupabaseService } from '../../common/supabase.service';
 import { CreateProjectDto, UpdateProjectDto } from './dto/project.dto';
 import { randomUUID as uuid } from 'crypto';
-import { clientTrainingHistory, studentIds } from './training-history';
+import { clientTrainingHistory, studentIds, trainingStart } from './training-history';
+import { SystemeMcpService } from '../systeme/systeme-mcp.service';
 
 @Injectable()
 export class ProjectsService {
   private readonly logger = new Logger(ProjectsService.name);
 
-  constructor(private sb: SupabaseService, private notifications: NotificationsService) {}
+  constructor(private sb: SupabaseService, private notifications: NotificationsService, private systeme: SystemeMcpService) {}
 
   async list(tenantId: string, q: any) {
     const byKind = ['client', 'training'].includes(q.kind) && (await this.hasKindColumns()) ? q.kind : null;
@@ -93,6 +94,8 @@ export class ProjectsService {
         // Comisión de Stripe por cobro: % + fijo. Por defecto la real de la cuenta (tarjeta europea + cambio de divisa).
         stripe_pct: t.stripe_pct === undefined || t.stripe_pct === '' || t.stripe_pct === null ? 5.4 : Math.min(100, Math.max(0, num(t.stripe_pct))),
         stripe_fixed: t.stripe_fixed === undefined || t.stripe_fixed === '' || t.stripe_fixed === null ? 0.3 : Math.max(0, num(t.stripe_fixed)),
+        // Curso de Systeme.io al que se da acceso cuando el alumno paga (formaciones online).
+        systeme_course: Number(t.systeme_course?.id) > 0 ? { id: Number(t.systeme_course.id), name: txt(t.systeme_course.name, 200) } : null,
         // Los alumnos se gestionan con sus propias rutas: el formulario nunca los pisa.
         students: Array.isArray(current?.training?.students) ? current.training.students : [],
         expenses: (Array.isArray(t.expenses) ? t.expenses : [])
@@ -107,7 +110,9 @@ export class ProjectsService {
     const payload: Record<string, unknown> = { ...dto, tenant_id: tenantId, sections, total_amount: total };
     await this.applyDates(payload);
     await this.applyKind(payload, true);
-    return this.sb.create('projects', payload);
+    const created = await this.sb.create('projects', payload);
+    await this.prepareCourse(payload);
+    return created;
   }
   async update(tenantId: string, id: string, dto: UpdateProjectDto) {
     const payload: Record<string, unknown> = { ...dto };
@@ -120,9 +125,53 @@ export class ProjectsService {
       payload.sections = dto.sections.map(s => ({ ...s, id: s.id ?? uuid() }));
       payload.total_amount = dto.sections.reduce((a, s) => a + (s.amount ?? 0), 0);
     }
-    return this.sb.update('projects', id, tenantId, payload);
+    const saved = await this.sb.update('projects', id, tenantId, payload);
+    if (Number((payload.training as any)?.systeme_course?.id) !== Number(current?.training?.systeme_course?.id)) await this.prepareCourse(payload);
+    return saved;
   }
   remove(tenantId: string, id: string) { return this.sb.remove('projects', id, tenantId); }
+
+  /** Al asignar un curso se deja lista en Systeme.io la etiqueta + regla que da el acceso. Si falla, se reintenta al cobrar. */
+  private async prepareCourse(payload: Record<string, unknown>) {
+    const id = Number((payload.training as any)?.systeme_course?.id);
+    if (id > 0) await this.systeme.prepareCourseAccess(id).catch(() => undefined);
+  }
+
+  systemeCourses() {
+    return this.systeme.listCourses().catch((e: any) => { throw new BadRequestException(`No se han podido leer los cursos de Systeme.io: ${e.message}`); });
+  }
+
+  /** Panel de formaciones: cómo va cada formación abierta (plazas, cobros, beneficio). */
+  async trainingsOverview(tenantId: string) {
+    if (!(await this.hasKindColumns())) return [];
+    const { data: projects } = await this.sb.client.from('projects')
+      .select('id, name, status, start_date, end_date, sections, training, currency')
+      .eq('tenant_id', tenantId).eq('kind', 'training').in('status', ['draft', 'active']);
+    const list = (projects ?? []) as any[];
+    if (!list.length) return [];
+    const { data: invoices } = await this.sb.client.from('invoices')
+      .select('project_id, client_id, status, total').eq('tenant_id', tenantId).eq('type', 'invoice').in('project_id', list.map(p => p.id));
+    const num = (v: unknown) => Number(v) || 0;
+    return list.map(p => {
+      const t = p.training ?? {};
+      const inv = ((invoices ?? []) as any[]).filter(i => i.project_id === p.id && i.status !== 'cancelled');
+      const enrolled = Math.max(num(t.attendees), new Set([...studentIds(t), ...inv.map(i => i.client_id)]).size);
+      const capacity = num(t.capacity);
+      const price = num(t.price);
+      const feeEach = price > 0 ? price * num(t.stripe_pct ?? 5.4) / 100 + num(t.stripe_fixed ?? 0.3) : 0;
+      const expenses = (Array.isArray(t.expenses) ? t.expenses : []).reduce((a: number, e: any) => a + num(e?.amount), 0);
+      const paid = inv.filter(i => i.status === 'paid');
+      return {
+        id: p.id, name: p.name, status: p.status, currency: p.currency ?? 'EUR',
+        start: trainingStart(p).date, modality: t.modality ?? 'presencial', location: t.location ?? '',
+        price, capacity, enrolled, remaining: capacity > 0 ? Math.max(0, capacity - enrolled) : null,
+        paid: paid.length, pending: inv.length - paid.length,
+        invoiced: inv.reduce((a, i) => a + num(i.total), 0), collected: paid.reduce((a, i) => a + num(i.total), 0),
+        profit: (price - feeEach) * enrolled - expenses,
+        course: t.systeme_course?.name ?? null,
+      };
+    }).sort((a, b) => (a.start ?? '9999').localeCompare(b.start ?? '9999'));
+  }
 
   /* ── Alumnos de una formación ────────────────────────────────── */
 
@@ -149,6 +198,8 @@ export class ProjectsService {
     return ids.filter(cid => byId.has(cid)).map(cid => ({
       client: byId.get(cid),
       added_at: listed.find(s => s?.client_id === cid)?.added_at ?? null,
+      access_at: listed.find(s => s?.client_id === cid)?.access_at ?? null,
+      access_error: listed.find(s => s?.client_id === cid)?.access_error ?? null,
       invoices: live.filter(i => i.client_id === cid),
     }));
   }

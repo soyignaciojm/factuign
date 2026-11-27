@@ -368,7 +368,7 @@ export default function ProjectDetailPage() {
 
   const { data: docsData } = useQuery<{ data: Invoice[] }>({
     queryKey: ['project-docs', id],
-    queryFn: () => api.get('/invoices', { params: { project_id: id, limit: 50 } }).then(r => r.data),
+    queryFn: () => api.get('/invoices', { params: { project_id: id, limit: 100 } }).then(r => r.data),
     enabled: !!id,
   });
 
@@ -579,19 +579,34 @@ export default function ProjectDetailPage() {
           <div className="card p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-semibold text-gray-900 text-sm flex items-center gap-1.5">
-                <FileText size={14}/> Facturas
+                <FileText size={14}/> {isTraining ? 'Facturas de la formación' : 'Facturas'}
               </h2>
               <span className="text-xs text-gray-400">{invoices.length}</span>
             </div>
+            {invoices.length > 0 && (() => {
+              const live = invoices.filter(i => i.status !== 'cancelled');
+              const sum = (l: Invoice[]) => l.reduce((a, i) => a + (Number(i.total) || 0), 0);
+              const paid = live.filter(i => i.status === 'paid');
+              return (
+                <div className="grid grid-cols-3 gap-2 mb-3 text-center">
+                  {([['Facturado', sum(live), 'text-gray-900'], ['Cobrado', sum(paid), 'text-emerald-700'], ['Pendiente', sum(live) - sum(paid), 'text-amber-700']] as const).map(([label, v, tone]) => (
+                    <div key={label} className="rounded-lg bg-gray-50 border border-gray-100 px-1 py-2">
+                      <p className="text-[10px] uppercase tracking-wide text-gray-400">{label}</p>
+                      <p className={`font-mono font-semibold text-xs mt-0.5 ${tone}`}>{formatCurrency(v, project.currency)}</p>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
             {invoices.length === 0 ? (
-              <p className="text-xs text-gray-400 text-center py-3">Sin facturas vinculadas</p>
+              <p className="text-xs text-gray-400 text-center py-3">{isTraining ? 'Aún no hay facturas: se crean al añadir cada alumno.' : 'Sin facturas vinculadas'}</p>
             ) : (
               <div className="space-y-2">
                 {invoices.map(inv => (
                   <div key={inv.id} className="flex items-center justify-between gap-2 py-1.5 border-b border-gray-50 last:border-0">
                     <div className="min-w-0">
                       <p className="font-mono text-xs font-semibold text-gray-700 truncate">{inv.invoice_number}</p>
-                      <p className="text-xs text-gray-400">{formatDate(inv.created_at)}</p>
+                      <p className="text-xs text-gray-400 truncate">{isTraining && (inv as any).client?.name ? (inv as any).client.name : formatDate(inv.created_at)}</p>
                     </div>
                     <div className="text-right shrink-0">
                       <p className="font-mono text-xs font-bold">{formatCurrency(inv.total, inv.currency)}</p>
@@ -603,7 +618,8 @@ export default function ProjectDetailPage() {
             )}
           </div>
 
-          {/* Presupuestos */}
+          {/* Presupuestos (en una formación no hay) */}
+          {!isTraining && (
           <div className="card p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-semibold text-gray-900 text-sm flex items-center gap-1.5">
@@ -630,6 +646,7 @@ export default function ProjectDetailPage() {
               </div>
             )}
           </div>
+          )}
 
           {/* Info rápida */}
           <div className="card p-5 space-y-3 text-sm">

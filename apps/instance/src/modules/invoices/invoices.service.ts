@@ -75,6 +75,8 @@ export class InvoicesService {
         if (q.status)    query = query.eq('status', q.status);
         if (q.type)      query = query.eq('type', q.type);
         if (q.client_id) query = query.eq('client_id', q.client_id);
+        // Documentos de un proyecto o formación concretos (sin esto su ficha enseñaba todas las facturas).
+        if (q.project_id) query = query.eq('project_id', q.project_id);
         return query;
       },
     );

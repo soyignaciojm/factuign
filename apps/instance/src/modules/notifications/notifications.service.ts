@@ -336,6 +336,28 @@ export class NotificationsService {
     this.logger.log(`Handoff email → ${opts.to}`);
   }
 
+  /** Al alumno: pago recibido y acceso al curso online activado. */
+  async sendCourseAccessEmail(opts: { to: string; name: string; training: string; course: string; companyName: string; primaryColor?: string }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor ?? '#6366f1';
+    const first = String(opts.name ?? '').trim().split(/\s+/)[0] ?? '';
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Pago recibido</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">Ya tienes acceso a «${esc(opts.course)}»</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.6">
+  <p style="margin:0 0 12px">Hola${first ? ` ${esc(first)}` : ''}:</p>
+  <p style="margin:0 0 12px">Hemos recibido tu pago de <strong>${esc(opts.training)}</strong> y tu acceso al curso ya está activado.</p>
+  <p style="margin:0 0 12px">En unos minutos recibirás en esta misma dirección otro correo de la plataforma del curso con tu enlace de acceso. Si no lo ves, mira en la carpeta de correo no deseado.</p>
+  <p style="margin:0 0 4px">Si tienes cualquier problema para entrar, responde a este correo.</p>
+  ${photoSignature(opts.companyName)}
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `Ya tienes acceso a ${opts.course}`, html, [], 'Ignacio Jiménez');
+    this.logger.log(`Course access email → ${opts.to}`);
+  }
+
   /** Aviso al negocio: el agente de WhatsApp ha inscrito a alguien en una formación. */
   async sendEnrollmentEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; training: string; invoice?: string; amount?: string; newClient: boolean; projectUrl: string }) {
     if (!this.getTransporter()) return;

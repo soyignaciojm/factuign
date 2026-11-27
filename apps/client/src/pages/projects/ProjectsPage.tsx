@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { api } from '@/lib/api';
 import ProjectsCalendar from './ProjectsCalendar';
+import TrainingsPanel from './TrainingsPanel';
 import { KindSelector, TrainingFields, emptyTraining, trainingFrom, trainingEconomics, MODALITY_LABELS, type ProjectKind, type TrainingData } from './TrainingFields';
 import { formatCurrency, formatDate, STATUS_LABELS } from '@/lib/utils';
 import type { Project, Client } from '@/types';
@@ -261,6 +262,7 @@ export default function ProjectsPage() {
       </div>
 
       {view === 'calendar' ? <ProjectsCalendar/> : (<>
+      {kindFilter !== 'client' && <TrainingsPanel/>}
       <div className="flex gap-2 mb-3" role="group" aria-label="Tipo de proyecto">
         {([['', 'Todos'], ['client', 'De clientes'], ['training', 'Formaciones']] as const).map(([k, label]) => (
           <button key={k || 'all'} type="button" aria-pressed={kindFilter === k} onClick={() => { setKindFilter(k); setPage(1); }}

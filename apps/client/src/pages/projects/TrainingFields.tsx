@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
 import { Plus, Trash2, Bot, GraduationCap, Briefcase } from 'lucide-react';
 
 /** Datos propios de un proyecto de formación (columna `training` del proyecto). */
@@ -12,6 +14,8 @@ export interface TrainingData {
   signup_url: string;
   agent_notes: string;
   agent_enabled: boolean;
+  /** Curso de Systeme.io al que se da acceso cuando el alumno paga. */
+  systeme_course?: { id: number; name: string } | null;
   /** El agente puede inscribir él solo y enviar la factura con el enlace de pago. */
   agent_can_enroll?: boolean;
   /** Comisión de Stripe por cobro: porcentaje + importe fijo. */
@@ -144,6 +148,11 @@ export function TrainingFields({ value, onChange, currency }: {
   value: TrainingData; onChange: (t: TrainingData) => void; currency: string;
 }) {
   const set = <K extends keyof TrainingData>(k: K, v: TrainingData[K]) => onChange({ ...value, [k]: v });
+  const online = value.modality !== 'presencial';
+  const courses = useQuery<{ id: number; name: string; active: boolean }[]>({
+    queryKey: ['systeme-courses'], enabled: online, staleTime: 5 * 60000, retry: false,
+    queryFn: () => api.get('/projects/systeme-courses').then(r => r.data ?? []),
+  });
   const setExpense = (i: number, patch: Partial<TrainingData['expenses'][number]>) =>
     set('expenses', value.expenses.map((e, j) => (j === i ? { ...e, ...patch } : e)));
 
@@ -166,6 +175,21 @@ export function TrainingFields({ value, onChange, currency }: {
             <input id="tr-location" className="input" value={value.location} onChange={e => set('location', e.target.value)} maxLength={200}
               placeholder={value.modality === 'online' ? 'Zoom, Google Meet…' : 'Academia MACU, Málaga'}/>
           </div>
+          {online && (
+            <div className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50/40 p-3">
+              <label className="label" htmlFor="tr-course">Curso en Systeme.io</label>
+              <select id="tr-course" className="input" value={value.systeme_course?.id ?? ''} disabled={courses.isLoading}
+                onChange={e => { const c = (courses.data ?? []).find(x => String(x.id) === e.target.value); set('systeme_course', c ? { id: c.id, name: c.name } : null); }}>
+                <option value="">{courses.isLoading ? 'Cargando cursos…' : 'Sin curso — no se da acceso automático'}</option>
+                {/* El curso guardado siempre aparece, aunque la lista no haya cargado */}
+                {value.systeme_course && !(courses.data ?? []).some(c => c.id === value.systeme_course!.id) && <option value={value.systeme_course.id}>{value.systeme_course.name}</option>}
+                {(courses.data ?? []).map(c => <option key={c.id} value={c.id}>{c.name}{c.active ? '' : ' (sin publicar)'}</option>)}
+              </select>
+              {courses.isError
+                ? <p className="text-xs text-red-500 mt-1">{(courses.error as any)?.response?.data?.message ?? 'No se han podido leer los cursos de Systeme.io.'}</p>
+                : <p className="text-xs text-gray-500 mt-1">Cuando un alumno paga su factura se le da acceso a este curso y se le avisa por correo, sin que tengas que hacer nada.</p>}
+            </div>
+          )}
           <div className="sm:col-span-2">
             <label className="label" htmlFor="tr-audience">A quién va dirigida</label>
             <textarea id="tr-audience" rows={2} className="input resize-none" value={value.audience} onChange={e => set('audience', e.target.value)} maxLength={600}

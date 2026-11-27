@@ -149,4 +149,91 @@ export class SystemeMcpService {
       return { ok: false, error: e.message };
     }
   }
+
+  /* ── Cursos: lista y acceso automático ───────────────────────── */
+
+  /** Cursos de la escuela de Systeme.io (para elegir el de una formación online). */
+  async listCourses(): Promise<{ id: number; name: string; active: boolean }[]> {
+    const key = this.key();
+    if (!key) throw new Error('No hay MCP key de Systeme.io configurada (Ajustes → Integraciones).');
+    const session = await this.open(key);
+    const out: { id: number; name: string; active: boolean }[] = [];
+    let startingAfter: number | undefined;
+    for (let page = 0; page < 10; page++) {
+      const res = await this.tool(key, session, 'get_courses', { data: { limit: 100, order: 'desc', ...(startingAfter ? { startingAfter } : {}) } });
+      const items = this.items(res);
+      for (const c of items) out.push({ id: Number(c.id), name: String(c.name ?? `Curso ${c.id}`), active: c.active !== false });
+      if (!res?.hasMore || !items.length) break;
+      startingAfter = Number(items[items.length - 1].id);
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  }
+
+  /** Etiqueta que da acceso a un curso: al ponérsela a un contacto, una regla de Systeme.io lo matricula. */
+  courseTagName(courseId: number): string { return `factuign-acceso-curso-${courseId}`; }
+
+  private async ensureCourseTagAndRule(key: string, session: string | undefined, courseId: number): Promise<number> {
+    const tagName = this.courseTagName(courseId);
+    const tags = this.items(await this.tool(key, session, 'get_tags', { data: { query: tagName, limit: 100 } }));
+    let tagId: number | undefined = tags.find((t: any) => String(t.name).toLowerCase() === tagName)?.id;
+    if (!tagId) {
+      const t = await this.tool(key, session, 'create_tag', { data: { name: tagName } });
+      tagId = t?.id ?? t?.tag?.id;
+    }
+    if (!tagId) throw new Error('Systeme.io no devolvió el id de la etiqueta de acceso');
+    const rules = this.items(await this.tool(key, session, 'get_automation_rules', { data: { triggerType: 'tag_added', triggerTagId: tagId, limit: 10 } }));
+    if (!rules.length) {
+      await this.tool(key, session, 'create_automation_rule', { data: {
+        triggers: [{ type: 'tag_added', details: { tagId } }],
+        actions: [{ type: 'enroll_in_course', details: { courseId, courseAccessType: 'full_access' } }],
+      } });
+      this.logger.log(`Systeme.io: creada la regla «etiqueta ${tagName} → acceso al curso ${courseId}»`);
+    }
+    return tagId;
+  }
+
+  /** Deja preparada en Systeme.io la etiqueta y la regla que dan acceso al curso. */
+  async prepareCourseAccess(courseId: number): Promise<{ ok: boolean; tag?: string; error?: string }> {
+    const key = this.key();
+    if (!key) return { ok: false, error: 'sin MCP key' };
+    try {
+      const session = await this.open(key);
+      await this.ensureCourseTagAndRule(key, session, courseId);
+      return { ok: true, tag: this.courseTagName(courseId) };
+    } catch (e: any) {
+      this.logger.error(`Systeme.io prepareCourseAccess: ${e.message}`);
+      return { ok: false, error: e.message };
+    }
+  }
+
+  /** Da acceso a un curso: crea el contacto si no existe y le pone la etiqueta que lo matricula. */
+  async grantCourseAccess(c: { name?: string; email: string; phone?: string }, courseId: number): Promise<{ ok: boolean; error?: string }> {
+    const key = this.key();
+    if (!key) return { ok: false, error: 'sin MCP key' };
+    if (!c.email) return { ok: false, error: 'el cliente no tiene email' };
+    try {
+      const session = await this.open(key);
+      const tagId = await this.ensureCourseTagAndRule(key, session, courseId);
+      const found = this.items(await this.tool(key, session, 'get_contacts', { data: { email: c.email, limit: 10 } }));
+      let contactId: number | undefined = found[0]?.id;
+      if (!contactId) {
+        const [first, ...rest] = (c.name ?? '').trim().split(/\s+/);
+        const fields = [
+          first ? { slug: 'first_name', value: first } : null,
+          rest.length ? { slug: 'surname', value: rest.join(' ') } : null,
+          c.phone ? { slug: 'phone_number', value: c.phone } : null,
+        ].filter(Boolean);
+        const res = await this.tool(key, session, 'create_contact', { data: { email: c.email, locale: 'es', fields } });
+        contactId = res?.id ?? res?.contact?.id;
+      }
+      if (!contactId) return { ok: false, error: 'Systeme.io no devolvió el id del contacto' };
+      try { await this.tool(key, session, 'assign_contact_tag', { contactId, tagId }); }
+      catch (e: any) { if (!/already|ya /i.test(e.message)) throw e; }
+      this.logger.log(`Systeme.io: acceso al curso ${courseId} para el contacto #${contactId}`);
+      return { ok: true };
+    } catch (e: any) {
+      this.logger.error(`Systeme.io grantCourseAccess: ${e.message}`);
+      return { ok: false, error: e.message };
+    }
+  }
 }

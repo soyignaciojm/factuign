@@ -8,6 +8,8 @@ import { Users, Plus, Trash2, Loader2, FileText } from 'lucide-react';
 interface Student {
   client: { id: string; name: string; company?: string | null; email?: string | null };
   added_at: string | null;
+  access_at?: string | null;
+  access_error?: string | null;
   invoices: { id: string; invoice_number: string; status: string; total: number; currency: string }[];
 }
 
@@ -74,6 +76,8 @@ export default function TrainingStudents({ projectId, projectName, price, curren
               <div className="min-w-0 flex-1">
                 <Link to={`/clients/${s.client.id}`} className="text-sm font-semibold text-gray-900 hover:underline truncate block">{s.client.name}</Link>
                 {(s.client.company || s.client.email) && <p className="text-xs text-gray-400 truncate">{[s.client.company, s.client.email].filter(Boolean).join(' · ')}</p>}
+                {s.access_at && <p className="text-xs text-emerald-700">Acceso al curso enviado</p>}
+                {!s.access_at && s.access_error && <p className="text-xs text-red-500" title={s.access_error}>No se pudo dar acceso al curso; se reintenta solo</p>}
               </div>
               <div className="text-right shrink-0">
                 {s.invoices.length ? s.invoices.map(i => (
