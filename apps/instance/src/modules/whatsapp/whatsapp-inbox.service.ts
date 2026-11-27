@@ -703,7 +703,12 @@ export class WhatsappInboxService {
         ? `\n\nInformación de referencia (úsala si es relevante, no la menciones como "documento"):\n${knowledge.map(k => `- ${k}`).join('\n')}`
         : '';
 
-      const customPromptBlock = settings.ai_agent_custom_prompt ? `\n\nInstrucciones adicionales del negocio: ${settings.ai_agent_custom_prompt}` : '';
+      // Fecha y hora reales: el texto del negocio las necesita («hasta el 1 de diciembre ofrece…») y antes solo
+      // se daban si había agenda conectada. Además, las expresiones de n8n pegadas en el texto ({{ $now… }})
+      // no se evalúan aquí: se sustituyen por la fecha para que el modelo no vea código.
+      const nowText = new Intl.DateTimeFormat('es-ES', { timeZone: settings.agent_availability?.timezone ?? 'Europe/Madrid', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date());
+      const businessPrompt = String(settings.ai_agent_custom_prompt ?? '').replace(/\{\{\s*\$now[^\n]*\}\}/g, nowText);
+      const customPromptBlock = businessPrompt ? `\n\nFecha y hora actuales: ${nowText} (hora de Madrid).\n\nInstrucciones adicionales del negocio: ${businessPrompt}` : `\n\nFecha y hora actuales: ${nowText} (hora de Madrid).`;
 
       // Bloque de objetivos del agente (vender/calificar/reservar/seguimiento), pueden ser varios.
       const objectiveBlock = objectivePromptBlock(objectives);
