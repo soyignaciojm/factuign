@@ -46,6 +46,14 @@ export class YCloudProviderService {
     await axios.post(`${this.BASE}/whatsapp/inboundMessages/${inboundMessageId}/markAsRead`, {}, { headers: this.headers() });
   }
 
+  /**
+   * Marca el mensaje como leído y muestra «escribiendo…» en el móvil del cliente.
+   * WhatsApp lo quita solo al entregarse la respuesta o a los 25 segundos.
+   */
+  async showTyping(inboundMessageId: string) {
+    await axios.post(`${this.BASE}/whatsapp/inboundMessages/${inboundMessageId}/typingIndicator`, {}, { headers: this.headers() });
+  }
+
   /* ── Mensajes ────────────────────────────────────────────── */
   async sendText(to: string, text: string, from = this.fromNumber) {
     return this.postMessage({ from, to, type: 'text', text: { body: text } });

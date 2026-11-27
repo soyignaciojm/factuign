@@ -445,9 +445,13 @@ export class WhatsappInboxService {
       if (viaLink) this.logger.log(`Origen del contacto ${phone}: ${viaLink.label} (/wa/${viaLink.slug})`);
 
       // Doble check azul para el cliente: el mensaje ya está recogido en la bandeja.
+      // Si el agente va a contestar, además se muestra «escribiendo…» en el móvil del cliente mientras prepara la respuesta.
       if (ycloudId) {
-        this.ycloud.markAsRead(ycloudId).catch((err: any) =>
-          this.logger.warn(`markAsRead error: ${JSON.stringify(err.response?.data ?? err.message)}`));
+        const agentWillReply = conv.ai_agent_enabled && !conv.ai_autoreply_disabled && messageType === 'text' && !!text;
+        (agentWillReply
+          ? this.ycloud.showTyping(ycloudId).catch(() => this.ycloud.markAsRead(ycloudId))
+          : this.ycloud.markAsRead(ycloudId)
+        ).catch((err: any) => this.logger.warn(`markAsRead error: ${JSON.stringify(err.response?.data ?? err.message)}`));
       }
 
       if (conv.client_id) {
