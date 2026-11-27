@@ -584,7 +584,9 @@ export class NotificationsService {
     try {
       // Con nombre visible, el buzón muestra ese nombre en lugar de la parte local de la dirección («hi»).
       const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
-      await transporter.sendMail({ from: fromName ? { name: fromName, address } : from, to, subject, html, attachments });
+      // Siempre con nombre visible: sin él, el remitente sale como «hi» y Gmail lo trata peor.
+      const name = fromName || process.env.SMTP_FROM_NAME || 'Ignacio Jiménez';
+      await transporter.sendMail({ from: { name, address }, to, subject, html, attachments });
     } catch (err: any) {
       this.logger.error(`Email to ${to}: ${err.message}`);
     }
