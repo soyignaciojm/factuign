@@ -961,7 +961,7 @@ export class WhatsappInboxService {
               date: { type: 'string', description: 'Fecha de la cita en formato YYYY-MM-DD' },
               time: { type: 'string', description: 'Hora de la cita en formato HH:MM (24h), zona horaria del negocio' },
               name: { type: 'string', description: 'Nombre del cliente, si lo conoces' },
-              email: { type: 'string', description: 'Email del cliente: ahí se le envía el enlace de la videollamada. Pídelo antes de reservar si no lo tienes.' },
+              email: { type: 'string', description: 'Email del cliente: ahí se le envía el enlace de la videollamada. Debe ser una dirección real (algo@dominio). Si ya es cliente y consta que tenemos su email, deja este campo vacío: nunca escribas frases como «ya lo tenemos». Si no lo tenemos, pídelo antes de reservar.' },
               subject: { type: 'string', description: 'Motivo/servicio de la cita (breve)' },
             },
             required: ['date', 'time'],

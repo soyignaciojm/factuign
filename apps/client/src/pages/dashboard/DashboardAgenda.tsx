@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { FolderOpen, CalendarClock, AlertTriangle, Flag, Presentation, ClipboardCheck, Users, Plus, Loader2, Trash2 } from 'lucide-react';
+import { FolderOpen, CalendarClock, AlertTriangle, Flag, Presentation, ClipboardCheck, Users, Plus, Loader2, Trash2, Video } from 'lucide-react';
 
 interface Item {
-  kind: 'delivery' | 'session' | 'meeting_date' | 'task';
+  kind: 'delivery' | 'session' | 'meeting_date' | 'task' | 'call';
   date: string; days: number; time: string; title: string; context: string; client: string; link: string;
   ref?: TaskRef;
 }
@@ -28,6 +28,7 @@ const KIND: Record<Item['kind'], { label: string; icon: any; cls: string }> = {
   session:      { label: 'Sesión',   icon: Presentation,   cls: 'bg-blue-50 text-blue-700' },
   meeting_date: { label: 'Reunión',  icon: Users,          cls: 'bg-violet-50 text-violet-700' },
   task:         { label: 'Tarea',    icon: ClipboardCheck, cls: 'bg-amber-50 text-amber-700' },
+  call:         { label: 'Videollamada', icon: Video,      cls: 'bg-emerald-50 text-emerald-700' },
 };
 
 const day = (iso: string) => {

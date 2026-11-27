@@ -137,7 +137,8 @@ export class AppointmentsService {
     const title = params.subject ? `Videollamada: ${params.subject}` : `Videollamada con ${params.clientName ?? 'cliente'}`;
     // Si no se pasaron, nombre y email salen de la ficha del cliente o de lo captado en la conversación.
     let name = params.clientName ?? '';
-    let email = params.clientEmail ?? '';
+    // El modelo a veces rellena el email con texto («ya lo tenemos»): solo vale si es una dirección de verdad.
+    let email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(params.clientEmail ?? '').trim()) ? String(params.clientEmail).trim() : '';
     if (!name || !email) {
       const { data: conv } = await this.sb.from('whatsapp_conversations').select('contact_data, client:clients(name, email)').eq('id', conversationId).maybeSingle();
       name = name || (conv as any)?.client?.name || (conv as any)?.contact_data?.name || '';
@@ -229,8 +230,14 @@ export class AppointmentsService {
 
   /** Correo al cliente con el enlace de Meet: confirmación, víspera o una hora antes. */
   private async sendCallEmail(tenantId: string, kind: 'confirm' | 'day_before' | 'hour_before', appt: any, when: string): Promise<boolean> {
-    const meta = (appt.meta ?? {}) as Record<string, any>;
-    if (!meta.email) return false;
+    const meta = { ...((appt.meta ?? {}) as Record<string, any>) };
+    // Si la cita se guardó sin una dirección válida, se usa la de la ficha del cliente.
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(meta.email ?? '')) && appt.client_id) {
+      const { data: client } = await this.sb.from('clients').select('email, name').eq('id', appt.client_id).maybeSingle();
+      meta.email = (client as any)?.email ?? '';
+      meta.name = meta.name || (client as any)?.name || '';
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(meta.email ?? ''))) return false;
     const { data: tenant } = await this.sb.from('tenants').select('name, primary_color').eq('id', tenantId).single();
     return this.notifications.sendCallEmail({
       to: meta.email, kind, name: this.firstName(meta.name), when, meetLink: meta.meet_link ?? '',

@@ -70,7 +70,7 @@ export class DashboardService {
     ]);
 
     type Ref = { type: 'report'; report_id: string; p: number; t: number } | { type: 'task'; id: string };
-    type Item = { kind: 'delivery' | 'session' | 'meeting_date' | 'task'; date: string; days: number; time: string; title: string; context: string; client: string; link: string; ref?: Ref };
+    type Item = { kind: 'delivery' | 'session' | 'meeting_date' | 'task' | 'call'; date: string; days: number; time: string; title: string; context: string; client: string; link: string; ref?: Ref };
     const items: Item[] = [];
     // Tareas sin fecha: no caben en la línea de tiempo, van en su propia lista.
     const undated: { title: string; context: string; client: string; link: string; ref: Ref }[] = [];
@@ -140,6 +140,26 @@ export class DashboardService {
       const n = daysTo(t.due_date);
       if (n > HORIZON) continue;
       items.push({ kind: 'task', date: t.due_date.slice(0, 10), days: n, time: t.due_time ? String(t.due_time).slice(0, 5) : '', title: t.title, context, client, link: '', ref });
+    }
+
+    // Videollamadas reservadas (por el agente de WhatsApp o a mano): de hoy en adelante.
+    const { data: calls, error: callsErr } = await this.sb.from('appointments')
+      .select('id, starts_at, status, conversation_id, client_id, meta, client:clients(name)')
+      .eq('tenant_id', tenantId).in('status', ['confirmed', 'pending_confirmation'])
+      .gte('starts_at', new Date(Date.now() - 12 * 3600000).toISOString()).order('starts_at', { ascending: true }).limit(50);
+    for (const c of (callsErr ? [] : calls ?? []) as any[]) {
+      const when = new Date(c.starts_at);
+      const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(when);
+      const n = daysTo(date);
+      if (n < 0 || n > HORIZON) continue;
+      const who = c.client?.name || c.meta?.name || '';
+      items.push({
+        kind: 'call', date, days: n,
+        time: new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false }).format(when),
+        title: c.meta?.subject ? `Videollamada: ${c.meta.subject}` : 'Videollamada',
+        context: c.status === 'confirmed' ? 'Confirmada' : 'Pendiente de que la confirme',
+        client: who, link: c.conversation_id ? `/whatsapp?conv=${c.conversation_id}` : '',
+      });
     }
 
     items.sort((x, y) => x.date.localeCompare(y.date) || (x.time || '99').localeCompare(y.time || '99'));
