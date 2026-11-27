@@ -1,10 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { existsSync } from 'fs';
+import { join } from 'path';
+import { createClient } from '@supabase/supabase-js';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 type Attachment = { filename: string; content: Buffer; contentType: string };
 import axios from 'axios';
 
 /** Firma con la foto de perfil (la misma de las páginas /wa/, servida en público) para los correos a clientes. */
+const PHOTO_FILE = join(process.cwd(), 'whatsapp-links-photo.jpg');
+
 function photoSignature(companyName: string): string {
   const base = (process.env.APP_URL ?? '').replace(/\/$/, '');
   const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -37,7 +42,48 @@ export class NotificationsService {
       auth: { user, pass },
       tls: { rejectUnauthorized: false },
     });
+    // Punto único por el que sale TODO el correo: aquí se le pone la foto y el color de la marca,
+    // así ninguna plantilla (ni las que llaman a sendMail directamente) puede salir sin ellos.
+    const raw = this.transporter.sendMail.bind(this.transporter);
+    (this.transporter as any).sendMail = async (mail: any) => raw(await this.brand(mail));
     this.logger.log(`SMTP transporter inicializado: ${host}:${port} (secure=${port === 465})`);
+  }
+
+  private brandColor: { value: string; at: number } | null = null;
+  /** Color principal de la empresa (Ajustes). Se consulta como mucho cada 10 minutos. */
+  private async getBrandColor(): Promise<string | null> {
+    if (this.brandColor && Date.now() - this.brandColor.at < 10 * 60000) return this.brandColor.value || null;
+    try {
+      const url = process.env.SUPABASE_URL || this.config.get<string>('SUPABASE_URL');
+      const key = process.env.SUPABASE_SERVICE_KEY || this.config.get<string>('SUPABASE_SERVICE_KEY');
+      if (!url || !key) return null;
+      const { data } = await createClient(url, key).from('tenants').select('primary_color').limit(1).single();
+      const value = /^#[0-9a-f]{6}$/i.test(String((data as any)?.primary_color ?? '')) ? String((data as any).primary_color) : '';
+      this.brandColor = { value, at: Date.now() };
+      return value || null;
+    } catch { return null; }
+  }
+
+  /** Marca de la casa en cada correo: mismo color en todos y la foto en la firma, incrustada en el propio mensaje. */
+  private async brand(mail: any): Promise<any> {
+    let html: string = typeof mail?.html === 'string' ? mail.html : '';
+    if (!html) return mail;
+    // 1) Un solo color: el de la empresa sustituye al color por defecto de las plantillas.
+    const color = await this.getBrandColor();
+    if (color) html = html.replace(/#6366f1/gi, color);
+    // 2) Firma con foto si la plantilla no la trae.
+    if (!html.includes('/wa/foto.jpg') && /<\/body>/i.test(html)) {
+      html = html.replace(/<\/body>/i, `<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:0 12px 24px"><tr><td align="center">
+<table cellpadding="0" cellspacing="0" style="max-width:600px;width:100%"><tr><td style="background:#ffffff;border-radius:12px;padding:16px 28px">${photoSignature('')}</td></tr></table>
+</td></tr></table></body>`);
+    }
+    // 3) La foto viaja dentro del correo (no como imagen externa, que muchos buzones no cargan).
+    const attachments = [...(mail.attachments ?? [])];
+    if (html.includes('/wa/foto.jpg') && existsSync(PHOTO_FILE)) {
+      html = html.replace(/src="[^"]*\/wa\/foto\.jpg"/g, 'src="cid:foto-ignacio"');
+      attachments.push({ filename: 'ignacio-jimenez.jpg', path: PHOTO_FILE, cid: 'foto-ignacio', contentDisposition: 'inline' });
+    }
+    return { ...mail, html, attachments };
   }
 
   private getTransporter(): nodemailer.Transporter | null {
@@ -588,12 +634,6 @@ export class NotificationsService {
       const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
       // Siempre con nombre visible: sin él, el remitente sale como «hi» y Gmail lo trata peor.
       const name = fromName || process.env.SMTP_FROM_NAME || 'Ignacio Jiménez';
-      // Todos los correos llevan la foto: si la plantilla no la trae ya, se añade como firma al final.
-      if (!html.includes('/wa/foto.jpg') && /<\/body>/i.test(html)) {
-        html = html.replace(/<\/body>/i, `<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:0 12px 24px"><tr><td align="center">
-<table cellpadding="0" cellspacing="0" style="max-width:600px;width:100%"><tr><td style="background:#ffffff;border-radius:12px;padding:16px 28px">${photoSignature('')}</td></tr></table>
-</td></tr></table></body>`);
-      }
       await transporter.sendMail({ from: { name, address }, to, subject, html, attachments });
     } catch (err: any) {
       this.logger.error(`Email to ${to}: ${err.message}`);
