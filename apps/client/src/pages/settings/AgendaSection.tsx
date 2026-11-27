@@ -64,9 +64,17 @@ export default function AgendaSection() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['gcal-status'] }),
   });
 
+  const [connectError, setConnectError] = useState('');
   const connect = async () => {
-    const { data } = await api.get('/google-calendar/auth-url');
-    window.open(data.url, '_blank');
+    setConnectError('');
+    try {
+      const { data } = await api.get('/google-calendar/auth-url');
+      // En la misma pestaña: Google devuelve aquí al terminar y no depende de que el navegador permita ventanas emergentes.
+      window.location.href = data.url;
+    } catch (e: any) {
+      const m = e?.response?.data?.message;
+      setConnectError(Array.isArray(m) ? m.join(' ') : (m ?? 'No se ha podido iniciar la conexión con Google.'));
+    }
   };
 
   if (isLoading || !status) return <div className="card p-6"><Loader2 className="animate-spin text-gray-300" size={20}/></div>;
@@ -110,13 +118,21 @@ export default function AgendaSection() {
         )}
       </div>
 
+      {connectError && <p className="text-sm text-red-600">{connectError}</p>}
+      {!status.connected && !status.credentials_configured && (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2.5">
+          El botón «Conectar» está desactivado porque falta un paso previo: crear las credenciales en Google y guardarlas aquí abajo.
+          Solo se hace una vez.
+        </p>
+      )}
+
       {/* Credenciales */}
       <div>
         <button onClick={() => setShowInstructions(s => !s)} className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-2">
           <ChevronDown size={14} className={`transition-transform ${showInstructions ? 'rotate-180' : ''}`}/>
           Credenciales de Google {status.credentials_configured && <span className="text-xs text-emerald-600">(configuradas)</span>}
         </button>
-        {showInstructions && (
+        {(showInstructions || (!status.connected && !status.credentials_configured)) && (
           <div className="space-y-3">
             <CredentialsInstructions redirectUri={status.redirect_uri}/>
             <input className="input w-full text-sm" placeholder="Client ID (…apps.googleusercontent.com)" value={clientId} onChange={e => setClientId(e.target.value)}/>
