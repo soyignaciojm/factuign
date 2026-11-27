@@ -436,6 +436,20 @@ const CONTACT_ROWS: { key: keyof ContactData; label: string; multiline?: boolean
   { key: 'notes', label: 'Notas', multiline: true },
 ];
 
+function OriginBlock({ origin }: { origin: ContactData['origin'] }) {
+  if (!origin?.label) return null;
+  const utm = [origin.utm_campaign && `campaña: ${origin.utm_campaign}`, origin.utm_source && `fuente: ${origin.utm_source}`,
+    origin.utm_medium && `medio: ${origin.utm_medium}`, origin.utm_content && `contenido: ${origin.utm_content}`].filter(Boolean).join(' · ');
+  return (
+    <div>
+      <p className="text-[11px] font-semibold text-gray-400 uppercase">Origen</p>
+      <p className="text-sm text-gray-800">{origin.label}</p>
+      {utm && <p className="text-xs text-gray-400 break-words">{utm}</p>}
+      {origin.at && <p className="text-[11px] text-gray-400">Entró el {formatDateTime(origin.at)}</p>}
+    </div>
+  );
+}
+
 function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () => void }) {
   const qc = useQueryClient();
   const data = conv.contact_data ?? {};
@@ -465,6 +479,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
               <div><dt className="text-[11px] font-semibold text-gray-400 uppercase">Nombre</dt><dd className="text-sm text-gray-800">{conv.client.name}</dd></div>
               <div><dt className="text-[11px] font-semibold text-gray-400 uppercase">Email</dt><dd className="text-sm text-gray-800 break-all">{conv.client.email}</dd></div>
             </dl>
+            <OriginBlock origin={data.origin}/>
             <a href={`/clients/${conv.client.id}`} className="btn-ghost text-xs w-full justify-center">Abrir la ficha del cliente</a>
           </>
         ) : (
@@ -503,17 +518,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
                 );
               })}
             </dl>
-            {data.origin?.label && (
-              <div>
-                <p className="text-[11px] font-semibold text-gray-400 uppercase">Origen</p>
-                <p className="text-sm text-gray-800">{data.origin.label}</p>
-                {(data.origin.utm_campaign || data.origin.utm_source || data.origin.utm_medium) && (
-                  <p className="text-xs text-gray-400 break-words">
-                    {[data.origin.utm_campaign && `campaña: ${data.origin.utm_campaign}`, data.origin.utm_source && `fuente: ${data.origin.utm_source}`, data.origin.utm_medium && `medio: ${data.origin.utm_medium}`, data.origin.utm_content && `contenido: ${data.origin.utm_content}`].filter(Boolean).join(' · ')}
-                  </p>
-                )}
-              </div>
-            )}
+            <OriginBlock origin={data.origin}/>
             {data.pipeline && (
               <div>
                 <p className="text-[11px] font-semibold text-gray-400 uppercase">Pipeline que propone el agente</p>
