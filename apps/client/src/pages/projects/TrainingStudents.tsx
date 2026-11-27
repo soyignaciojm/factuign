@@ -39,10 +39,15 @@ export default function TrainingStudents({ projectId, projectName, price, curren
     qc.invalidateQueries({ queryKey: ['projects'] });
   };
 
-  const createInvoice = (cid: string) => api.post('/invoices', {
-    client_id: cid, project_id: projectId, type: 'invoice', currency, tax_rate: 0,
-    items: [{ description: `Formación: ${projectName}`, quantity: 1, unit_price: price }],
-  });
+  // La factura se emite y se envía en el momento (no se queda en borrador): pasarla a «enviada»
+  // es lo que manda al alumno el correo con el enlace de pago.
+  const createInvoice = async (cid: string) => {
+    const { data: inv } = await api.post('/invoices', {
+      client_id: cid, project_id: projectId, type: 'invoice', currency, tax_rate: 0,
+      items: [{ description: `Formación: ${projectName}`, quantity: 1, unit_price: price }],
+    });
+    await api.put(`/invoices/${inv.id}/status`, { status: 'sent' });
+  };
 
   const add = useMutation({
     mutationFn: async () => {
@@ -89,7 +94,7 @@ export default function TrainingStudents({ projectId, projectName, price, curren
                   </Link>
                 )) : price > 0 ? (
                   <button type="button" disabled={invoice.isPending} onClick={() => invoice.mutate(s.client.id)} className="btn-ghost text-xs py-1 px-2">
-                    <Plus size={12}/> Crear factura
+                    <Plus size={12}/> Emitir y enviar factura
                   </button>
                 ) : <span className="text-xs text-gray-400">Gratuita, sin factura</span>}
               </div>
@@ -119,7 +124,7 @@ export default function TrainingStudents({ projectId, projectName, price, curren
           {price > 0 ? (
             <label className="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
               <input type="checkbox" checked={withInvoice} onChange={e => setWithInvoice(e.target.checked)}/>
-              Crear su factura de {formatCurrency(price, currency)} (queda en borrador)
+              Emitir su factura de {formatCurrency(price, currency)} y enviársela por correo con el enlace de pago
             </label>
           ) : <span className="text-xs text-gray-400">Formación gratuita: no se crea factura.</span>}
           <Link to="/clients" className="text-xs text-gray-500 hover:underline">¿No está en la lista? Créalo en Clientes</Link>
