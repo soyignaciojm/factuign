@@ -53,7 +53,7 @@ export function widgetScript(base: string): string {
       + '.head{background:' + color + ';color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px}'
       + '.head img{width:42px;height:42px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.3);display:block}'
       + '.av{position:relative;flex:none}.on{position:absolute;right:-1px;bottom:-1px;width:13px;height:13px;border-radius:50%;background:#22c55e;border:2px solid ' + color + '}'
-      + '.st{display:flex;align-items:center;gap:5px;font-size:12px;opacity:.95}.st i{width:7px;height:7px;border-radius:50%;background:#4ade80;display:inline-block}'
+      + '.st{font-size:12px;font-weight:700;color:#86efac}'
       + '.bon{position:absolute;right:3px;bottom:3px;width:14px;height:14px;border-radius:50%;background:#22c55e;border:2px solid #fff}'
       + '.head b{display:block;font-size:15px;line-height:1.2}.sub{display:block;font-size:12px;opacity:.9}'
       + '.x{margin-left:auto;background:transparent;border:0;color:#fff;font-size:22px;line-height:1;cursor:pointer;padding:6px;border-radius:8px}'
@@ -95,13 +95,13 @@ export function widgetScript(base: string): string {
       + '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>'
       + '<span class="bon" style="display:none"></span><span class="dot"></span></button>'
       + '<div class="panel" role="dialog" aria-label="Chat">'
-      + '<div class="head"><div class="av"><img alt="" src="' + BASE + '/webchat/foto.jpg"><span class="on" style="display:none"></span></div><div><b></b><div class="st" style="display:none"><i></i>Activo ahora</div><span class="sub"></span></div><button class="x" type="button" aria-label="Cerrar el chat">&times;</button></div>'
+      + '<div class="head"><div class="av"><img alt="" src="' + BASE + '/webchat/foto.jpg"><span class="on" style="display:none"></span></div><div><b></b><div class="st" style="display:none">Activo ahora</div><span class="sub"></span></div><button class="x" type="button" aria-label="Cerrar el chat">&times;</button></div>'
       + '<div class="msgs" aria-live="polite"></div><div class="typing">Escribiendo…</div><div class="err" role="alert"></div>'
       + '<div class="foot"><textarea rows="1" aria-label="Tu mensaje"></textarea><button class="send" type="button">Enviar</button></div></div>';
     var $ = function(s){ return root.querySelector(s); };
     var bubble = $('.bubble'), panel = $('.panel'), msgs = $('.msgs'), input = $('textarea'), sendBtn = $('.send'), typing = $('.typing'), err = $('.err'), dot = $('.dot');
     $('.head b').textContent = cfg.title || 'Chat'; $('.sub').textContent = cfg.subtitle || ''; if (!cfg.subtitle) $('.sub').style.display = 'none';
-    if (cfg.show_active !== false) { $('.on').style.display = 'block'; $('.st').style.display = 'flex'; $('.bon').style.display = 'block'; }
+    if (cfg.show_active !== false) { $('.on').style.display = 'block'; $('.st').style.display = 'block'; $('.bon').style.display = 'block'; }
     input.placeholder = cfg.placeholder || 'Escribe tu mensaje…';
     $('.head img').onerror = function(){ this.parentNode.style.display = 'none'; };
 
