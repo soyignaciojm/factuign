@@ -85,6 +85,12 @@ export class WhatsappInboxController {
     return this.svc.sendMedia(u.tenantId, id, body.type, body.media_url, body.caption);
   }
 
+  /** Llamada telefónica pendiente ya hecha: deja de salir en el Dashboard. */
+  @Put('conversations/:id/call-done')
+  callDone(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.markCallDone(u.tenantId, id);
+  }
+
   @Put('conversations/:id/ai-agent')
   toggleAiAgent(
     @CurrentUser() u: AuthUser,

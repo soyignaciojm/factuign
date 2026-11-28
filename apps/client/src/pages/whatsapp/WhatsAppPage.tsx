@@ -450,6 +450,29 @@ function BlockedNotice({ data }: { data: any }) {
   );
 }
 
+/** Llamada telefónica que el agente ha dejado pendiente (precio o bonificación de una formación). */
+function CallRequestNotice({ convId, data }: { convId: string; data: any }) {
+  const qc = useQueryClient();
+  const done = useMutation({
+    mutationFn: () => api.put(`/whatsapp-inbox/conversations/${convId}/call-done`),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+  const c = data?._call_request;
+  if (!c || c.done_at) return null;
+  return (
+    <div className="rounded-lg border border-violet-200 bg-violet-50 p-3">
+      <p className="text-xs font-bold text-violet-700 uppercase">Llamar por teléfono</p>
+      <p className="text-sm text-gray-800 mt-1">{c.about || 'Quiere que le llames'}</p>
+      <p className="text-xs text-gray-600 mt-1">
+        {[c.phone, c.when ? `Mejor: ${c.when}` : null, c.company].filter(Boolean).join(' · ')}
+      </p>
+      <button type="button" onClick={() => done.mutate()} disabled={done.isPending} className="btn-ghost text-xs py-1 px-2 mt-2">
+        {done.isPending ? 'Guardando…' : 'Ya le he llamado'}
+      </button>
+    </div>
+  );
+}
+
 function OriginBlock({ origin }: { origin: ContactData['origin'] }) {
   if (!origin?.label) return null;
   const utm = [origin.utm_campaign && `campaña: ${origin.utm_campaign}`, origin.utm_source && `fuente: ${origin.utm_source}`,
@@ -494,6 +517,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
               <div><dt className="text-[11px] font-semibold text-gray-400 uppercase">Email</dt><dd className="text-sm text-gray-800 break-all">{conv.client.email}</dd></div>
             </dl>
             <BlockedNotice data={data}/>
+            <CallRequestNotice convId={conv.id} data={data}/>
             <OriginBlock origin={data.origin}/>
             <a href={`/clients/${conv.client.id}`} className="btn-ghost text-xs w-full justify-center">Abrir la ficha del cliente</a>
           </>
@@ -534,6 +558,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
               })}
             </dl>
             <BlockedNotice data={data}/>
+            <CallRequestNotice convId={conv.id} data={data}/>
             <OriginBlock origin={data.origin}/>
             {data.pipeline && (
               <div>

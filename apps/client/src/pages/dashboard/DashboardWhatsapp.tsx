@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { MessageSquare, UserCheck, MessageCircleWarning, Send, Mail, UserPlus, HelpCircle } from 'lucide-react';
+import { MessageSquare, UserCheck, MessageCircleWarning, Send, Mail, UserPlus, HelpCircle, Phone } from 'lucide-react';
 
 interface Alert {
-  kind: 'handoff' | 'unanswered' | 'unread' | 'no_data' | 'failed' | 'lead';
+  kind: 'call' | 'handoff' | 'unanswered' | 'unread' | 'no_data' | 'failed' | 'lead';
   conversation_id: string | null; who: string; text: string; at: string; link: string;
 }
 interface Data {
@@ -13,6 +13,7 @@ interface Data {
 }
 
 const KIND: Record<Alert['kind'], { label: string; icon: any; cls: string }> = {
+  call:       { label: 'Llamar por teléfono',                               icon: Phone,                cls: 'bg-violet-50 text-violet-700' },
   handoff:    { label: 'Te toca a ti: el agente lo ha pasado a una persona', icon: UserCheck,            cls: 'bg-red-50 text-red-700' },
   failed:     { label: 'Mensaje no entregado',                              icon: Send,                 cls: 'bg-red-50 text-red-700' },
   unanswered: { label: 'Esperando respuesta',                               icon: MessageCircleWarning, cls: 'bg-amber-50 text-amber-700' },
@@ -43,6 +44,7 @@ export default function DashboardWhatsapp() {
   const s = data.summary;
 
   const chips: { n: number; label: string; cls: string }[] = [
+    ...((s as any).calls ? [{ n: (s as any).calls, label: (s as any).calls === 1 ? 'llamada por hacer' : 'llamadas por hacer', cls: 'bg-violet-50 text-violet-700' }] : []),
     { n: s.needs_you, label: s.needs_you === 1 ? 'necesita tu respuesta' : 'necesitan tu respuesta', cls: s.needs_you ? 'bg-red-50 text-red-700' : 'bg-gray-100 text-gray-500' },
     { n: s.unread, label: 'sin leer', cls: s.unread ? 'bg-blue-50 text-blue-700' : 'bg-gray-100 text-gray-500' },
     { n: s.leads_week, label: s.leads_week === 1 ? 'lead esta semana' : 'leads esta semana', cls: s.leads_week ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500' },

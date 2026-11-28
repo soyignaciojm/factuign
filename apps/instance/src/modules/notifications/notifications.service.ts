@@ -468,6 +468,30 @@ export class NotificationsService {
     this.logger.log(`Followup no-reply email → ${opts.to}`);
   }
 
+  /** Aviso al negocio: hay que llamar por teléfono a alguien (precio / bonificación de una formación). */
+  async sendPhoneCallRequestEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; company: string; about: string; when: string; isClient: boolean; pending: { who: string; phone: string; about: string; at: string }[]; inboxUrl: string }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor ?? '#6366f1';
+    const tel = (p: string) => `<a href="tel:${esc(p.replace(/[^\d+]/g, ''))}" style="color:${color};font-weight:700;text-decoration:none">${esc(p)}</a>`;
+    const day = (iso: string) => iso ? new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric', month: 'short' }) : '';
+    const row = (l: string, v: string) => v ? `<tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">${l}</td><td style="padding:5px 0">${v}</td></tr>` : '';
+    const others = opts.pending.length ? `<p style="margin:20px 0 6px;font-weight:700;color:#111827">Otras llamadas que siguen pendientes (${opts.pending.length})</p>
+  <table cellpadding="0" cellspacing="0" style="font-size:13px;width:100%">${opts.pending.map(p => `<tr style="border-top:1px solid #e5e7eb"><td style="padding:7px 8px 7px 0;font-weight:600">${esc(p.who)}</td><td style="padding:7px 8px;white-space:nowrap">${tel(p.phone)}</td><td style="padding:7px 8px;color:#374151">${esc(p.about)}</td><td style="padding:7px 0 7px 8px;color:#6b7280;white-space:nowrap">${esc(day(p.at))}</td></tr>`).join('')}</table>` : '';
+    const body = `<p style="margin:0 0 12px">Quiere que le concretes por teléfono lo de una formación. Le he dicho que le llamas tú.</p>
+  <table cellpadding="0" cellspacing="0" style="font-size:14px">
+    ${row('Quién', `<strong style="color:#111827">${esc(opts.who)}</strong>${opts.isClient ? ' · ya es cliente' : ''}`)}
+    ${row('Teléfono', tel(opts.phone))}
+    ${row('Empresa', esc(opts.company))}
+    ${row('Qué necesita', esc(opts.about))}
+    ${row('Cuándo llamarle', esc(opts.when) || 'No lo ha dicho')}
+  </table>${others}
+  <p style="margin:16px 0 0;color:#6b7280;font-size:12px">Cuando le hayas llamado, márcalo en la conversación («Ya le he llamado») y dejará de salir como pendiente.</p>`;
+    await this.send(opts.to, `Llamar por teléfono: ${opts.who}${opts.when ? ` (${opts.when})` : ''}`,
+      this.agentNotice(color, 'WhatsApp · llamada pendiente', `Llamar a ${esc(opts.who)}`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+    this.logger.log(`Phone call request email → ${opts.to}`);
+  }
+
   /** Aviso de seguridad: el agente ha bloqueado a un contacto, o un cliente no ha conseguido verificar su identidad. */
   async sendSecurityAlertEmail(opts: { to: string; primaryColor?: string; kind: 'blocked' | 'verify_failed'; who: string; phone: string; isClient: boolean; reason: string; detail: string; inboxUrl: string }) {
     if (!this.getTransporter()) return;

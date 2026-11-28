@@ -197,7 +197,7 @@ export class DashboardService {
       if (m.direction === 'outbound' && m.status === 'failed' && m.created_at >= weekAgo) failed.push(m);
     }
 
-    type Alert = { kind: 'handoff' | 'unanswered' | 'unread' | 'no_data' | 'failed' | 'lead'; conversation_id: string | null; who: string; text: string; at: string; link: string };
+    type Alert = { kind: 'call' | 'handoff' | 'unanswered' | 'unread' | 'no_data' | 'failed' | 'lead'; conversation_id: string | null; who: string; text: string; at: string; link: string };
     const alerts: Alert[] = [];
     const seen = new Set<string>();
     const who = (c: any) => c.client?.name || c.contact_data?.name || c.phone;
@@ -212,6 +212,12 @@ export class DashboardService {
     }
 
     for (const c of (convs ?? []) as any[]) {
+      // Llamadas por teléfono pendientes (precio o bonificación de una formación): no caducan hasta marcarlas.
+      const cr = c.contact_data?._call_request;
+      if (cr && !cr.done_at) {
+        push({ kind: 'call', conversation_id: c.id, who: `${c.client?.name || cr.name || c.contact_data?.name || c.phone} · ${cr.phone || c.phone}`,
+          text: [cr.about, cr.when ? `Llamar: ${cr.when}` : '', cr.company].filter(Boolean).join(' · '), at: cr.at, link: link(c) });
+      }
       const lm = last.get(c.id);
       const handoffAt: string | undefined = c.contact_data?._handoff_at;
       const pendingHandoff = !!handoffAt && handoffAt >= weekAgo && (lastManual.get(c.id) ?? '') < handoffAt;
@@ -245,12 +251,12 @@ export class DashboardService {
       });
     }
 
-    const order: Record<Alert['kind'], number> = { handoff: 0, failed: 1, unanswered: 2, unread: 3, lead: 4, no_data: 5 };
+    const order: Record<Alert['kind'], number> = { call: 0, handoff: 1, failed: 2, unanswered: 3, unread: 4, lead: 5, no_data: 6 };
     alerts.sort((a, b) => order[a.kind] - order[b.kind] || String(b.at).localeCompare(String(a.at)));
     const count = (k: Alert['kind']) => alerts.filter(a => a.kind === k).length;
     return {
       alerts,
-      summary: { needs_you: count('handoff') + count('unanswered') + count('failed'), unread: count('unread'), leads_week: count('lead'), no_data: count('no_data') },
+      summary: { calls: count('call'), needs_you: count('handoff') + count('unanswered') + count('failed'), unread: count('unread'), leads_week: count('lead'), no_data: count('no_data') },
     };
   }
 }
