@@ -1,6 +1,7 @@
-import { MEETING_SCHEMA, meetingSystemPrompt } from './meeting-report';
+import { MEETING_SCHEMA, meetingSystemPrompt, meetingSteps } from './meeting-report';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import type { MeetingReport } from './meeting-report';
-import { Injectable, Inject, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, Inject, Optional, BadRequestException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { existsSync, readFileSync } from 'fs';
@@ -165,6 +166,7 @@ export class ReportsService {
     private sb: SupabaseService,
     @Inject(SUPABASE_ADMIN) private client: SupabaseClient,
     private config: ConfigService,
+    @Optional() private gcal?: GoogleCalendarService,
   ) {}
 
   async analyze(tenantId: string, dto: AnalyzeTranscriptionDto) {
@@ -359,21 +361,65 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
     }).select('*, client:clients(id,name,email)').single();
     if (error) throw new BadRequestException(error.message);
     this.logger.log(`Meeting report ${data.id}: ${report.participants.length} participantes, ${report.next_dates.length} fechas`);
-    return data;
+    const agenda = await this.syncAgenda(tenantId, data.id).catch((e: any) => { this.logger.warn(`agenda del informe ${data.id}: ${e.message}`); return null; });
+    return agenda ? { ...data, full_analysis: { ...data.full_analysis, calendar_events: agenda.events }, agenda: { created: agenda.created, removed: agenda.removed } } : data;
   }
 
   /** Guarda las correcciones hechas a mano sobre el informe. */
   async updateMeetingReport(tenantId: string, id: string, body: { report?: MeetingReport; client_id?: string | null }) {
     const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (body.report) {
-      payload.full_analysis = { ...body.report, kind: 'meeting' };
+      // Los eventos ya creados en Google Calendar se conservan aunque el formulario no los envíe.
+      const { data: prev } = await this.client.from('design_reports').select('full_analysis').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
+      payload.full_analysis = { ...body.report, kind: 'meeting', calendar_events: (prev as any)?.full_analysis?.calendar_events ?? {} };
       payload.ai_summary = body.report.summary ?? '';
     }
     if (body.client_id !== undefined) payload.client_id = body.client_id || null;
     const { data, error } = await this.client.from('design_reports').update(payload)
       .eq('id', id).eq('tenant_id', tenantId).select('*, client:clients(id,name,email)').single();
     if (error) throw new BadRequestException(error.message);
+    if (body.report) await this.syncAgenda(tenantId, id).catch((e: any) => this.logger.warn(`agenda del informe ${id}: ${e.message}`));
     return data;
+  }
+
+  /**
+   * Lleva a Google Calendar las fechas del informe (tareas con plazo e hitos) como eventos de día completo
+   * con aviso la víspera. Crea los que faltan y borra los que ya no están en el informe o ya se han hecho.
+   * Lo creado se apunta en `full_analysis.calendar_events` ({ "fecha|qué": idDelEvento }).
+   */
+  async syncAgenda(tenantId: string, id: string): Promise<{ events: Record<string, string>; created: number; removed: number } | null> {
+    if (!this.gcal) return null;
+    const { data: row } = await this.client.from('design_reports').select('full_analysis, client:clients(name)').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
+    const r = (row as any)?.full_analysis as (MeetingReport & { calendar_events?: Record<string, string> }) | undefined;
+    if (r?.kind !== 'meeting') return null;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+    const client = (row as any)?.client?.name ?? '';
+    const wanted = new Map<string, { date: string; what: string; who: string }>();
+    for (const s of meetingSteps(r)) {
+      if (s.done || !/^\d{4}-\d{2}-\d{2}$/.test(s.due) || s.due < today) continue;
+      wanted.set(`${s.due}|${s.what}`.slice(0, 200), { date: s.due, what: s.what, who: s.who });
+    }
+    const events: Record<string, string> = { ...(r.calendar_events ?? {}) };
+    let created = 0, removed = 0;
+    for (const [key, eventId] of Object.entries(events)) {
+      if (wanted.has(key)) continue;
+      await this.gcal.deleteEvent(tenantId, eventId).catch(() => undefined);
+      delete events[key]; removed++;
+    }
+    for (const [key, w] of wanted) {
+      if (events[key]) continue;
+      const eventId = await this.gcal.createAllDayEvent(tenantId, {
+        date: w.date, summary: `${w.what}${w.who ? ` · ${w.who}` : ''}`,
+        description: `${r.title}${client ? `\nCliente: ${client}` : ''}\nApuntado desde el informe de reunión.\n${(process.env.APP_URL ?? '').replace(/\/$/, '')}/quotes/report/${id}`,
+      });
+      if (!eventId) return null; // Google Calendar sin conectar: no hay nada que apuntar
+      events[key] = eventId; created++;
+    }
+    if (created || removed) {
+      const { data: fresh } = await this.client.from('design_reports').select('full_analysis').eq('id', id).single();
+      await this.client.from('design_reports').update({ full_analysis: { ...((fresh as any)?.full_analysis ?? r), calendar_events: events } }).eq('id', id);
+    }
+    return { events, created, removed };
   }
 
   /** Marca como hecha (o deshace) una tarea de un informe de reunión. */
@@ -386,6 +432,8 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
     else { task.done = true; task.done_at = new Date().toISOString(); }
     const { error } = await this.client.from('design_reports').update({ full_analysis: a }).eq('id', id).eq('tenant_id', tenantId);
     if (error) throw new BadRequestException(error.message);
+    // Una tarea hecha deja de avisar: se quita su evento del calendario (o vuelve si se desmarca).
+    await this.syncAgenda(tenantId, id).catch(() => undefined);
     return { ok: true, done: !!task.done };
   }
 
@@ -472,5 +520,11 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
     return quote;
   }
 
-  remove(tenantId: string, id: string) { return this.sb.remove('design_reports', id, tenantId); }
+  /** Al borrar un informe se quitan también del calendario las fechas que había apuntado. */
+  async remove(tenantId: string, id: string) {
+    const { data: row } = await this.client.from('design_reports').select('full_analysis').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
+    const events = Object.values(((row as any)?.full_analysis?.calendar_events ?? {}) as Record<string, string>);
+    if (this.gcal) for (const eventId of events) await this.gcal.deleteEvent(tenantId, eventId).catch(() => undefined);
+    return this.sb.remove('design_reports', id, tenantId);
+  }
 }

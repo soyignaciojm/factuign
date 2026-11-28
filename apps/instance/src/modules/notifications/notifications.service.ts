@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 type Attachment = { filename: string; content: Buffer; contentType: string };
 import axios from 'axios';
+import { meetingSteps, shortMeetingDate } from '../reports/meeting-report';
 
 /** Firma con la foto de perfil (la misma de las páginas /wa/, servida en público) para los correos a clientes. */
 function photoSignature(companyName: string): string {
@@ -506,7 +507,7 @@ export class NotificationsService {
   /** Aviso diario al negocio: proyectos y fases que vencen pronto o van con retraso. */
   async sendProjectDeadlinesEmail(opts: {
     to: string; companyName: string; primaryColor?: string; appUrl: string;
-    items: { project_id: string; project: string; client: string; what: string; date: string; days: number }[];
+    items: { project_id: string; project: string; client: string; what: string; date: string; days: number; link?: string }[];
   }) {
     if (!this.getTransporter()) return;
     const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -515,15 +516,15 @@ export class NotificationsService {
     const fmt = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }); };
     const rows = opts.items.map(i => `<tr style="border-top:1px solid #e5e7eb;vertical-align:top">
       <td style="padding:10px 8px;white-space:nowrap;font-weight:700;color:${i.days < 0 ? '#b91c1c' : i.days <= 1 ? '#b45309' : '#111827'}">${when(i.days)}</td>
-      <td style="padding:10px 8px"><a href="${esc(opts.appUrl)}/projects/${esc(i.project_id)}" style="color:#111827;font-weight:600;text-decoration:none">${esc(i.project)}</a>${i.client ? `<br><span style="color:#6b7280;font-size:12px">${esc(i.client)}</span>` : ''}</td>
+      <td style="padding:10px 8px"><a href="${esc(opts.appUrl)}${i.link ? esc(i.link) : `/projects/${esc(i.project_id)}`}" style="color:#111827;font-weight:600;text-decoration:none">${esc(i.project)}</a>${i.client ? `<br><span style="color:#6b7280;font-size:12px">${esc(i.client)}</span>` : ''}</td>
       <td style="padding:10px 8px;color:#374151">${esc(i.what)}</td>
       <td style="padding:10px 8px;color:#6b7280;white-space:nowrap">${esc(fmt(i.date))}</td></tr>`).join('');
     const late = opts.items.filter(i => i.days < 0).length;
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:720px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
-  <p style="margin:0;color:rgba(255,255,255,.85);font-size:13px;font-weight:600;text-transform:uppercase">Proyectos</p>
-  <h1 style="margin:6px 0 0;color:#fff;font-size:21px">Fechas de entrega próximas</h1>
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:13px;font-weight:600;text-transform:uppercase">Proyectos y reuniones</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:21px">Fechas y plazos próximos</h1>
 </td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px">
   <table width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse">${rows}</table>
   <p style="margin:20px 0 0;color:#9ca3af;font-size:12px">Avisos: una semana antes, tres días antes, la víspera, el mismo día y cada semana si hay retraso. Solo proyectos sin terminar. ${esc(opts.companyName)}</p>
@@ -544,9 +545,13 @@ export class NotificationsService {
     const color = opts.primaryColor ?? '#6366f1';
     const d = (v: string) => /^\d{4}-\d{2}-\d{2}/.test(v ?? '') ? new Date(Date.UTC(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10))).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }) + v.slice(10) : (v ?? '');
     const h = (t: string) => `<h2 style="font-size:15px;color:${color};margin:22px 0 8px">${t}</h2>`;
-    const tasks = (r.responsibilities ?? []).filter((p: any) => p.tasks?.length).map((p: any) =>
-      `<p style="margin:10px 0 4px;font-weight:700;color:#111827">${esc(p.participant)}</p><ul style="margin:0;padding-left:18px">${p.tasks.map((t: any) => `<li style="margin-bottom:3px">${esc(t.task)}${t.due ? ` <span style="color:#6b7280">— ${esc(d(t.due))}</span>` : ''}</li>`).join('')}</ul>`).join('');
-    const dates = (r.next_dates ?? []).map((x: any) => `<tr><td style="padding:6px 10px 6px 0;font-weight:700;white-space:nowrap;vertical-align:top">${esc(d(x.date))}</td><td style="padding:6px 0;vertical-align:top">${esc(x.what)}${x.who ? ` <span style="color:#6b7280">(${esc(x.who)})</span>` : ''}</td></tr>`).join('');
+    const year = /^\d{4}/.test(r.meeting_date ?? '') ? Number(String(r.meeting_date).slice(0, 4)) : undefined;
+    const agreed = [...(r.key_points ?? []), ...(r.decisions ?? [])].filter(Boolean).map((k: string) => {
+      const m = /^([^:]{2,40}):\s*(.+)$/s.exec(String(k));
+      return `<li style="margin-bottom:5px">${m ? `<strong>${esc(m[1])}:</strong> ${esc(m[2])}` : esc(k)}</li>`;
+    }).join('');
+    const steps = meetingSteps(r).map((x, n) => `<tr style="border-top:1px solid #e5e7eb;vertical-align:top"><td style="padding:8px 8px 8px 0;color:#9ca3af">${n + 1}</td><td style="padding:8px">${esc(x.what)}</td><td style="padding:8px;white-space:nowrap">${esc(x.who) || '—'}</td><td style="padding:8px 0 8px 8px;font-weight:600;white-space:nowrap">${esc(shortMeetingDate(x.due, year)) || '—'}</td></tr>`).join('');
+    const people = (r.participants ?? []).filter((p: any) => p.name).map((p: any) => `${esc(p.name)}${p.role ? ` (${esc(p.role)})` : ''}`).join(', ');
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#374151;font-size:14px;line-height:1.55">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
@@ -555,10 +560,10 @@ export class NotificationsService {
   ${r.meeting_date ? `<p style="margin:4px 0 0;color:rgba(255,255,255,.85);font-size:13px">${esc(d(r.meeting_date))}</p>` : ''}
 </td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px">
   ${opts.message ? `<p style="margin:0 0 16px;white-space:pre-wrap">${esc(opts.message)}</p>` : ''}
-  ${r.summary ? h('Resumen') + String(r.summary).split(/\n+/).map((p: string) => `<p style="margin:0 0 8px">${esc(p)}</p>`).join('') : ''}
-  ${(r.decisions ?? []).length ? h('Acuerdos') + `<ul style="margin:0;padding-left:18px">${r.decisions.map((x: string) => `<li style="margin-bottom:3px">${esc(x)}</li>`).join('')}</ul>` : ''}
-  ${tasks ? h('Qué aporta cada participante') + tasks : ''}
-  ${dates ? h('Próximas fechas') + `<table cellpadding="0" cellspacing="0" style="font-size:14px">${dates}</table>` : ''}
+  ${people ? `<p style="margin:0 0 4px;color:#6b7280;font-size:13px"><strong style="color:#374151">Asistentes:</strong> ${people}</p>` : ''}
+  ${r.summary ? h('En resumen') + String(r.summary).split(/\n+/).map((p: string) => `<p style="margin:0 0 8px">${esc(p)}</p>`).join('') : ''}
+  ${agreed ? h('Lo que hemos acordado') + `<ul style="margin:0;padding-left:18px">${agreed}</ul>` : ''}
+  ${steps ? h('Próximos pasos') + `<table cellpadding="0" cellspacing="0" width="100%" style="font-size:14px"><tr style="text-align:left;color:#6b7280;font-size:11px;text-transform:uppercase"><th style="padding:0 8px 6px 0">#</th><th style="padding:0 8px 6px">Qué</th><th style="padding:0 8px 6px">Quién</th><th style="padding:0 0 6px 8px">Antes del</th></tr>${steps}</table>` : ''}
   <p style="margin:24px 0 12px;color:#9ca3af;font-size:12px">${opts.pdf ? 'El informe completo va adjunto en PDF.' : ''}</p>
   ${photoSignature('')}
 </td></tr></table></body></html>`;

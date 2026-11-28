@@ -248,7 +248,7 @@ export class ProjectsService {
     const daysTo = (iso: string) => Math.round((Date.parse(iso.slice(0, 10)) - Date.parse(today)) / 86400000);
     const keep = (d: number) => (all ? d <= 7 : this.shouldWarn(d));
 
-    const items: { project_id: string; project: string; client: string; what: string; date: string; days: number }[] = [];
+    const items: { project_id: string; project: string; client: string; what: string; date: string; days: number; link?: string }[] = [];
     for (const p of (data ?? []) as any[]) {
       if (p.end_date && keep(daysTo(p.end_date))) {
         items.push({ project_id: p.id, project: p.name, client: p.client?.name ?? '', what: 'Entrega del proyecto', date: p.end_date.slice(0, 10), days: daysTo(p.end_date) });
@@ -258,6 +258,21 @@ export class ProjectsService {
         const d = daysTo(String(s.due_date));
         if (keep(d)) items.push({ project_id: p.id, project: p.name, client: p.client?.name ?? '', what: `Fase: ${s.name}${s.start_time ? ` (${String(s.start_time).slice(0, 5)}${s.end_time ? `–${String(s.end_time).slice(0, 5)}` : ''})` : ''}`, date: String(s.due_date).slice(0, 10), days: d });
       }
+    }
+    // Fechas y tareas con plazo de los informes de reunión (lo hablado en una videollamada también avisa).
+    const { data: reports } = await this.sb.client.from('design_reports')
+      .select('id, full_analysis, client:clients(name)').order('created_at', { ascending: false }).limit(80);
+    const isIso = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    for (const r of (reports ?? []) as any[]) {
+      const a = r.full_analysis;
+      if (a?.kind !== 'meeting') continue;
+      const push = (what: string, date: string) => {
+        const d = daysTo(date);
+        // Solo las próximas o recién vencidas: no se arrastran avisos de informes viejos.
+        if (d >= -7 && keep(d)) items.push({ project_id: '', project: a.title ?? 'Informe de reunión', client: r.client?.name ?? '', what, date, days: d, link: `/quotes/report/${r.id}` });
+      };
+      for (const p of a.responsibilities ?? []) for (const t of p.tasks ?? []) if (!t.done && isIso(t.due)) push(`${t.task} (${p.participant})`, t.due);
+      for (const n of a.next_dates ?? []) if (isIso(n.date)) push(n.what, n.date);
     }
     return items.sort((a, b) => a.days - b.days);
   }

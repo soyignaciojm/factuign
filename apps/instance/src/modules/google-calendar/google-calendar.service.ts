@@ -166,6 +166,24 @@ export class GoogleCalendarService {
     return { id: res.data.id ?? null, meetLink };
   }
 
+  /** Evento de día completo (fechas y plazos de un informe de reunión), con aviso la víspera a las 9:00. */
+  async createAllDayEvent(tenantId: string, ev: { date: string; summary: string; description?: string }): Promise<string | null> {
+    const cal = await this.calendar(tenantId);
+    const t = await this.loadTenant(tenantId);
+    if (!cal || !t) return null;
+    const next = new Date(Date.parse(`${ev.date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    const res = await cal.events.insert({
+      calendarId: t.calendarId,
+      requestBody: {
+        summary: ev.summary, description: ev.description,
+        start: { date: ev.date }, end: { date: next }, transparency: 'transparent',
+        // En un evento de día completo los minutos cuentan desde las 00:00: 900 min antes = las 9:00 del día anterior.
+        reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 900 }, { method: 'email', minutes: 900 }] },
+      },
+    });
+    return res.data.id ?? null;
+  }
+
   async updateEvent(tenantId: string, eventId: string, ev: { start: Date; end: Date }): Promise<void> {
     const cal = await this.calendar(tenantId);
     const t = await this.loadTenant(tenantId);

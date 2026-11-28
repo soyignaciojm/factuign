@@ -310,56 +310,60 @@ function ViewReport({ id }: { id: string }) {
         </div>
       </header>
 
-      <Section title="Resumen">
+      <Section title="En resumen">
         {editing
           ? <textarea className="input min-h-[120px] text-sm" value={r.summary} onChange={e => set({ summary: e.target.value })}/>
           : <div className="text-sm text-gray-700 space-y-2">{r.summary.split(/\n+/).map((p, i) => <p key={i}>{p}</p>)}</div>}
       </Section>
 
       <div className="grid md:grid-cols-2 gap-4">
-        <Section title="Datos más importantes">
-          {editing ? <ListEditor value={r.key_points} onChange={v => set({ key_points: v })} placeholder="Un dato por línea"/>
+        <Section title="Lo que hemos acordado">
+          {editing ? <ListEditor value={r.key_points} onChange={v => set({ key_points: v })} placeholder="Un dato por línea, con el formato «Etiqueta: valor»"/>
             : r.key_points.length ? <ul className="list-disc pl-5 text-sm text-gray-700 space-y-1">{r.key_points.map((k, i) => <li key={i}>{niceDate(k)}</li>)}</ul>
             : <p className="text-sm text-gray-400">Sin datos destacados.</p>}
         </Section>
-        <Section title="Acuerdos">
-          {editing ? <ListEditor value={r.decisions} onChange={v => set({ decisions: v })} placeholder="Un acuerdo por línea"/>
-            : r.decisions.length ? <ul className="list-disc pl-5 text-sm text-gray-700 space-y-1">{r.decisions.map((k, i) => <li key={i}>{k}</li>)}</ul>
-            : <p className="text-sm text-gray-400">No se cerró ningún acuerdo.</p>}
-        </Section>
+        {(editing || r.decisions.length > 0) && (
+          <Section title="Acuerdos">
+            {editing ? <ListEditor value={r.decisions} onChange={v => set({ decisions: v })} placeholder="Un acuerdo por línea"/>
+              : r.decisions.length ? <ul className="list-disc pl-5 text-sm text-gray-700 space-y-1">{r.decisions.map((k, i) => <li key={i}>{k}</li>)}</ul>
+              : <p className="text-sm text-gray-400">No se cerró ningún acuerdo.</p>}
+          </Section>
+        )}
       </div>
 
-      <Section title="Cómo se va a ejecutar">
-        {editing ? (
-          <div className="space-y-2">
-            {r.execution.map((e, i) => (
-              <div key={i} className="grid md:grid-cols-[1fr_2fr_1fr_1fr_auto] gap-2">
-                <input className="input text-sm" placeholder="Paso" value={e.step} onChange={ev => set({ execution: r.execution.map((x, j) => j === i ? { ...x, step: ev.target.value } : x) })}/>
-                <input className="input text-sm" placeholder="Cómo se hace" value={e.detail} onChange={ev => set({ execution: r.execution.map((x, j) => j === i ? { ...x, detail: ev.target.value } : x) })}/>
-                <input className="input text-sm" placeholder="Responsable" value={e.owner} onChange={ev => set({ execution: r.execution.map((x, j) => j === i ? { ...x, owner: ev.target.value } : x) })}/>
-                <input className="input text-sm" placeholder="Cuándo" value={e.when} onChange={ev => set({ execution: r.execution.map((x, j) => j === i ? { ...x, when: ev.target.value } : x) })}/>
-                <button type="button" className="btn-ghost text-red-600 px-2" aria-label="Quitar paso" onClick={() => set({ execution: r.execution.filter((_, j) => j !== i) })}><Trash2 size={14}/></button>
-              </div>
-            ))}
-            <button type="button" className="btn-ghost text-sm" onClick={() => set({ execution: [...r.execution, { step: '', detail: '', owner: '', when: '' }] })}><Plus size={14}/> Añadir paso</button>
-          </div>
-        ) : r.execution.length ? (
-          <ol className="space-y-3">
-            {r.execution.map((e, i) => (
-              <li key={i} className="flex gap-3">
-                <span className="w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 text-white" style={{ background: 'var(--primary)' }}>{i + 1}</span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-gray-900">{e.step}</p>
-                  <p className="text-sm text-gray-600">{e.detail}</p>
-                  {(e.owner || e.when) && <p className="text-xs text-gray-400 mt-0.5">{[e.owner, niceDate(e.when)].filter(Boolean).join(' · ')}</p>}
+      {(editing || r.execution.length > 0) && (
+        <Section title="Cómo se va a ejecutar">
+          {editing ? (
+            <div className="space-y-2">
+              {r.execution.map((e, i) => (
+                <div key={i} className="grid md:grid-cols-[1fr_2fr_1fr_1fr_auto] gap-2">
+                  <input className="input text-sm" placeholder="Paso" value={e.step} onChange={ev => set({ execution: r.execution.map((x, j) => j === i ? { ...x, step: ev.target.value } : x) })}/>
+                  <input className="input text-sm" placeholder="Cómo se hace" value={e.detail} onChange={ev => set({ execution: r.execution.map((x, j) => j === i ? { ...x, detail: ev.target.value } : x) })}/>
+                  <input className="input text-sm" placeholder="Responsable" value={e.owner} onChange={ev => set({ execution: r.execution.map((x, j) => j === i ? { ...x, owner: ev.target.value } : x) })}/>
+                  <input className="input text-sm" placeholder="Cuándo" value={e.when} onChange={ev => set({ execution: r.execution.map((x, j) => j === i ? { ...x, when: ev.target.value } : x) })}/>
+                  <button type="button" className="btn-ghost text-red-600 px-2" aria-label="Quitar paso" onClick={() => set({ execution: r.execution.filter((_, j) => j !== i) })}><Trash2 size={14}/></button>
                 </div>
-              </li>
-            ))}
-          </ol>
-        ) : <p className="text-sm text-gray-400">No se concretó cómo se va a ejecutar.</p>}
-      </Section>
+              ))}
+              <button type="button" className="btn-ghost text-sm" onClick={() => set({ execution: [...r.execution, { step: '', detail: '', owner: '', when: '' }] })}><Plus size={14}/> Añadir paso</button>
+            </div>
+          ) : r.execution.length ? (
+            <ol className="space-y-3">
+              {r.execution.map((e, i) => (
+                <li key={i} className="flex gap-3">
+                  <span className="w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 text-white" style={{ background: 'var(--primary)' }}>{i + 1}</span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-900">{e.step}</p>
+                    <p className="text-sm text-gray-600">{e.detail}</p>
+                    {(e.owner || e.when) && <p className="text-xs text-gray-400 mt-0.5">{[e.owner, niceDate(e.when)].filter(Boolean).join(' · ')}</p>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : <p className="text-sm text-gray-400">No se concretó cómo se va a ejecutar.</p>}
+        </Section>
+      )}
 
-      <Section title="Qué aporta cada participante">
+      <Section title="Próximos pasos: qué hace cada uno">
         {editing ? (
           <div className="space-y-3">
             {r.responsibilities.map((p, i) => (
@@ -373,7 +377,7 @@ function ViewReport({ id }: { id: string }) {
                   <div key={k} className="grid grid-cols-[2fr_1fr_auto] gap-2">
                     <input className="input text-sm" placeholder="Qué tiene que aportar" value={t.task}
                       onChange={ev => set({ responsibilities: r.responsibilities.map((x, j) => j === i ? { ...x, tasks: x.tasks.map((y, m) => m === k ? { ...y, task: ev.target.value } : y) } : x) })}/>
-                    <input className="input text-sm" placeholder="Para cuándo" value={t.due}
+                    <input className="input text-sm" placeholder="Para cuándo" value={t.due} type={!t.due || /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? 'date' : 'text'} aria-label="Fecha límite"
                       onChange={ev => set({ responsibilities: r.responsibilities.map((x, j) => j === i ? { ...x, tasks: x.tasks.map((y, m) => m === k ? { ...y, due: ev.target.value } : y) } : x) })}/>
                     <button type="button" className="btn-ghost text-red-600 px-2" aria-label="Quitar tarea"
                       onClick={() => set({ responsibilities: r.responsibilities.map((x, j) => j === i ? { ...x, tasks: x.tasks.filter((_, m) => m !== k) } : x) })}><Trash2 size={14}/></button>
@@ -408,12 +412,12 @@ function ViewReport({ id }: { id: string }) {
         ) : <p className="text-sm text-gray-400">No se asignó nada a nadie.</p>}
       </Section>
 
-      <Section title="Próximas fechas">
+      <Section title="Fechas clave">
         {editing ? (
           <div className="space-y-2">
             {r.next_dates.map((d, i) => (
               <div key={i} className="grid md:grid-cols-[1fr_2fr_1fr_auto] gap-2">
-                <input className="input text-sm" placeholder="Fecha" value={d.date} onChange={ev => set({ next_dates: r.next_dates.map((x, j) => j === i ? { ...x, date: ev.target.value } : x) })}/>
+                <input className="input text-sm" placeholder="Fecha" value={d.date} type={!d.date || /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? 'date' : 'text'} aria-label="Fecha" onChange={ev => set({ next_dates: r.next_dates.map((x, j) => j === i ? { ...x, date: ev.target.value } : x) })}/>
                 <input className="input text-sm" placeholder="Qué" value={d.what} onChange={ev => set({ next_dates: r.next_dates.map((x, j) => j === i ? { ...x, what: ev.target.value } : x) })}/>
                 <input className="input text-sm" placeholder="Quién" value={d.who} onChange={ev => set({ next_dates: r.next_dates.map((x, j) => j === i ? { ...x, who: ev.target.value } : x) })}/>
                 <button type="button" className="btn-ghost text-red-600 px-2" aria-label="Quitar fecha" onClick={() => set({ next_dates: r.next_dates.filter((_, j) => j !== i) })}><Trash2 size={14}/></button>
