@@ -65,6 +65,21 @@ export class AppointmentsService {
     if (!appt || !(appt as any).conversation_id) return null;
     const brief = await this.whatsapp.buildCallBrief(tenantId, (appt as any).conversation_id, (appt as any).meta?.subject ?? '', (appt as any).created_at);
     if (!brief) return null;
+    // Lo que el agente anotó al reservar completa lo que no se haya podido sacar de la conversación.
+    const d = ((appt as any).meta?.details ?? {}) as Record<string, any>;
+    const txt = (v: unknown) => String(v ?? '').trim().slice(0, 400);
+    if (['formacion_empresa', 'centro_formacion'].includes(d.reason_type)) brief.type = 'formacion';
+    else if (d.reason_type === 'consultoria_ia') brief.type = 'proyecto';
+    if (d.reason_type === 'centro_formacion' && !/centro|academia/i.test(brief.summary ?? '')) brief.summary = `${brief.summary ? `${brief.summary} ` : ''}(Colaboración con un centro de formación)`.trim();
+    brief.what = brief.what || txt(d.need);
+    brief.people = brief.people || txt(d.people);
+    brief.deadline = brief.deadline || txt(d.deadline);
+    brief.budget = brief.budget || txt(d.budget);
+    brief.company = brief.company || txt(d.company);
+    const wanted: [string, string][] = brief.type === 'formacion'
+      ? [['what', 'qué formación'], ['people', 'para cuántas personas'], ['budget', 'presupuesto']]
+      : brief.type === 'proyecto' ? [['what', 'tipo de proyecto'], ['need', 'qué necesita'], ['deadline', 'para cuándo'], ['budget', 'presupuesto estimado']] : [];
+    brief.missing = wanted.filter(([k]) => !brief[k]).map(([, label]) => label);
     // Se relee la cita antes de guardar: mientras tanto puede haberse confirmado o enviado un recordatorio.
     const { data: fresh } = await this.sb.from('appointments').select('meta').eq('id', id).single();
     await this.patchMeta(id, (fresh as any)?.meta ?? (appt as any).meta ?? {}, { brief });
@@ -107,6 +122,7 @@ export class AppointmentsService {
   async bookFromAgent(params: {
     tenantId: string; conversationId: string; clientId?: string | null;
     date?: string; time?: string; subject?: string; clientName?: string; clientEmail?: string;
+    details?: Record<string, unknown>;
   }): Promise<{ handled: boolean; reply?: string }> {
     const { tenantId, conversationId } = params;
     const minutes = await this.slotMinutes(tenantId);
@@ -144,7 +160,7 @@ export class AppointmentsService {
   /** Crea la cita + evento Google y pide confirmación por botones. */
   private async createAndAskConfirmation(params: {
     tenantId: string; conversationId: string; clientId?: string | null;
-    start: Date; end: Date; subject?: string; clientName?: string; clientEmail?: string;
+    start: Date; end: Date; subject?: string; clientName?: string; clientEmail?: string; details?: Record<string, unknown>;
   }): Promise<void> {
     const { tenantId, conversationId } = params;
     const title = params.subject ? `Videollamada: ${params.subject}` : `Videollamada con ${params.clientName ?? 'cliente'}`;
@@ -167,7 +183,7 @@ export class AppointmentsService {
       tenant_id: tenantId, client_id: params.clientId ?? null, conversation_id: conversationId,
       google_event_id: eventId, starts_at: params.start.toISOString(), ends_at: params.end.toISOString(),
       title, status: 'pending_confirmation', created_by: 'agent',
-      ...((await this.hasMeta()) ? { meta: { meet_link: event?.meetLink ?? null, email, name, subject: params.subject ?? '' } } : {}),
+      ...((await this.hasMeta()) ? { meta: { meet_link: event?.meetLink ?? null, email, name, subject: params.subject ?? '', details: params.details ?? null } } : {}),
     }).select('id').single();
 
     // Ficha previa de la reunión (motivo, para cuántos, presupuesto…): se prepara aparte, sin frenar la reserva.
