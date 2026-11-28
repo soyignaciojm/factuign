@@ -39,9 +39,17 @@ export class WebchatPublicController {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'no-store');
     const from = String(req.headers.origin || req.headers.referer || '');
-    // Desde el propio programa (página de prueba) siempre se permite.
-    if (from.startsWith(appUrl()) && appUrl()) { if (!this.svc.getConfig().enabled) throw new ForbiddenException('Chat desactivado'); return; }
+    // Desde el propio programa (página de prueba) siempre se permite, aunque haya dominios restringidos.
+    if (this.own(req)) { if (!this.svc.getConfig().enabled) throw new ForbiddenException('Chat desactivado'); return; }
     if (!this.svc.originAllowed(from)) throw new ForbiddenException('El chat no está activado para esta web');
+  }
+  /**
+   * ¿La petición sale de una página del propio programa (la página de prueba)? El programa envía
+   * `Referrer-Policy: no-referrer`, así que no llega Referer: se usa `Sec-Fetch-Site`, que pone el navegador.
+   */
+  private own(req: Request): boolean {
+    const from = String(req.headers.origin || req.headers.referer || '');
+    return (!!appUrl() && from.startsWith(appUrl())) || req.headers['sec-fetch-site'] === 'same-origin';
   }
   private ip(req: Request): string { return String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim(); }
 
@@ -66,7 +74,7 @@ export class WebchatPublicController {
     res.setHeader('Cache-Control', 'no-store');
     const cfg = this.svc.getConfig();
     const from = String(req.headers.origin || req.headers.referer || '');
-    const own = !!appUrl() && from.startsWith(appUrl());
+    const own = this.own(req);
     if (!cfg.enabled || !(own || this.svc.originAllowed(from))) return { enabled: false };
     const { data: tenant } = await this.sb.from('tenants').select('primary_color').limit(1).maybeSingle();
     return { enabled: true, title: cfg.title, subtitle: cfg.subtitle, welcome: cfg.welcome, placeholder: cfg.placeholder, position: cfg.position, show_active: cfg.show_active, style: cfg.style, color: cfg.color || (tenant as any)?.primary_color || '#62378e' };
