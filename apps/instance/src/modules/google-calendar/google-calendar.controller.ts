@@ -61,7 +61,7 @@ export class GoogleCalendarController {
     if (error) return [];
     return ((data ?? []) as any[]).map(a => ({
       id: a.id, starts_at: a.starts_at, ends_at: a.ends_at, status: a.status, conversation_id: a.conversation_id,
-      subject: a.meta?.subject ?? '', meet_link: a.meta?.meet_link ?? '', brief: a.meta?.brief ?? null,
+      subject: a.meta?.subject ?? '', meet_link: a.meta?.meet_link ?? '', brief: a.meta?.brief ?? null, report_id: a.meta?.report_id ?? null,
     }));
   }
 

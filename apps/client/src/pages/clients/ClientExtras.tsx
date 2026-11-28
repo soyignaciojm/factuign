@@ -166,7 +166,8 @@ export function ClientCalls({ clientId }: { clientId: string }) {
               )}
               <div className="flex flex-wrap gap-2 mt-2">
                 {!past && live && c.meet_link && <a href={c.meet_link} target="_blank" rel="noopener noreferrer" className="btn-ghost text-xs py-1 px-2"><Video size={12}/> Entrar a la videollamada</a>}
-                {past && live && (
+                {c.report_id && <Link to={`/quotes/report/${c.report_id}`} className="btn-ghost text-xs py-1 px-2"><ClipboardList size={12}/> Ver informe de reunión</Link>}
+                {past && live && !c.report_id && (
                   <Link to={`/quotes/report?client=${clientId}&date=${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date(c.starts_at))}`} className="btn-ghost text-xs py-1 px-2">
                     <Sparkles size={12}/> Crear informe de reunión
                   </Link>
