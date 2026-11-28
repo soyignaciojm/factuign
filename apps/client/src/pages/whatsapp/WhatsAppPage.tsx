@@ -657,6 +657,10 @@ function ConversationView({ conv, onBack }: { conv: Conversation; onBack: () => 
     onSuccess: () => { setShowTemplates(false); qc.invalidateQueries({ queryKey: ['wa-messages', conv.id] }); },
   });
 
+  const removeConv = useMutation({
+    mutationFn: () => api.delete(`/whatsapp-inbox/conversations/${conv.id}`),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['wa-conversations'] }); onBack(); },
+  });
   const toggleAi = useMutation({
     mutationFn: (enabled: boolean) =>
       api.put(`/whatsapp-inbox/conversations/${conv.id}/ai-agent`, { enabled }),
@@ -705,7 +709,13 @@ function ConversationView({ conv, onBack }: { conv: Conversation; onBack: () => 
           {aiEnabled ? <Bot size={13}/> : <BotOff size={13}/>}
           {aiEnabled ? 'IA activa' : 'IA off'}
         </button>
+        <button type="button" disabled={removeConv.isPending}
+          onClick={() => window.confirm(`¿Eliminar la conversación con ${displayName(conv)}? Se borran todos sus mensajes y no se puede deshacer.${conv.client ? ' El cliente y sus facturas no se tocan.' : ''}`) && removeConv.mutate()}
+          className="p-2 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50" title="Eliminar esta conversación" aria-label={`Eliminar la conversación con ${displayName(conv)}`}>
+          <Trash2 size={15}/>
+        </button>
       </div>
+      {removeConv.isError && <p className="mx-4 mt-2 text-xs text-red-600" role="alert">No se ha podido eliminar la conversación. Inténtalo de nuevo.</p>}
 
       {aiEnabled && (
         <div className="mx-4 mt-2 px-3 py-2 rounded-lg bg-purple-50 border border-purple-100 text-xs text-purple-700 flex items-center gap-2 shrink-0">

@@ -1,5 +1,7 @@
 import { LEAD_PIPELINES } from '../systeme/systeme-pipelines';
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req, BadRequestException } from '@nestjs/common';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { UserRole } from '../auth/types';
 import { WhatsappInboxService } from './whatsapp-inbox.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
@@ -89,6 +91,12 @@ export class WhatsappInboxController {
   @Put('conversations/:id/call-done')
   callDone(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.svc.markCallDone(u.tenantId, id);
+  }
+
+  /** Elimina una conversación y sus mensajes (para dejar en la bandeja solo las que siguen vivas). */
+  @Delete('conversations/:id') @Roles(UserRole.ADMIN)
+  removeConversation(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.deleteConversation(u.tenantId, id);
   }
 
   @Put('conversations/:id/ai-agent')
