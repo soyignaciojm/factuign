@@ -464,7 +464,7 @@ function CallRequestNotice({ convId, data }: { convId: string; data: any }) {
       <p className="text-xs font-bold text-violet-700 uppercase">Llamar por teléfono</p>
       <p className="text-sm text-gray-800 mt-1">{c.about || 'Quiere que le llames'}</p>
       <p className="text-xs text-gray-600 mt-1">
-        {[c.phone, c.when ? `Mejor: ${c.when}` : null, c.company].filter(Boolean).join(' · ')}
+        {[c.phone, c.email || 'sin correo', c.when ? `Mejor: ${c.when}` : null, c.company].filter(Boolean).join(' · ')}
       </p>
       <button type="button" onClick={() => done.mutate()} disabled={done.isPending} className="btn-ghost text-xs py-1 px-2 mt-2">
         {done.isPending ? 'Guardando…' : 'Ya le he llamado'}

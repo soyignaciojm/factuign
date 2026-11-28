@@ -469,7 +469,7 @@ export class NotificationsService {
   }
 
   /** Aviso al negocio: hay que llamar por teléfono a alguien (precio / bonificación de una formación). */
-  async sendPhoneCallRequestEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; company: string; about: string; when: string; isClient: boolean; pending: { who: string; phone: string; about: string; at: string }[]; inboxUrl: string }) {
+  async sendPhoneCallRequestEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; email?: string; company: string; about: string; when: string; isClient: boolean; pending: { who: string; phone: string; about: string; at: string }[]; inboxUrl: string }) {
     if (!this.getTransporter()) return;
     const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const color = opts.primaryColor ?? '#6366f1';
@@ -482,6 +482,7 @@ export class NotificationsService {
   <table cellpadding="0" cellspacing="0" style="font-size:14px">
     ${row('Quién', `<strong style="color:#111827">${esc(opts.who)}</strong>${opts.isClient ? ' · ya es cliente' : ''}`)}
     ${row('Teléfono', tel(opts.phone))}
+    ${row('Correo', opts.email ? `<a href="mailto:${esc(opts.email)}" style="color:${color}">${esc(opts.email)}</a>` : '<span style="color:#b45309">No lo ha dado</span>')}
     ${row('Empresa', esc(opts.company))}
     ${row('Qué necesita', esc(opts.about))}
     ${row('Cuándo llamarle', esc(opts.when) || 'No lo ha dicho')}
