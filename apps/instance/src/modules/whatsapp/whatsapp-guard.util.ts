@@ -45,4 +45,4 @@ export function looksLikeInjection(text: string): boolean {
 
 export const blockedInput = (text: string): boolean => looksLikeCode(text) || looksLikeInjection(text);
 
-export const BLOCKED_REPLY = 'Por aquí no puedo recibir ni procesar código de programación. Si quieres, cuéntame con tus palabras qué necesitas y te digo cómo podemos ayudarte.';
+export const BLOCKED_REPLY = 'Por aquí no se admite código de programación ni este tipo de mensajes, así que no puedo seguir atendiéndote por este canal. Si se trata de un error, un responsable revisará la conversación.';

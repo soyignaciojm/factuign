@@ -436,6 +436,20 @@ const CONTACT_ROWS: { key: keyof ContactData; label: string; multiline?: boolean
   { key: 'notes', label: 'Notas', multiline: true },
 ];
 
+/** Aviso de seguridad: el agente ha bloqueado a este contacto (código de programación o intento de manipulación). */
+function BlockedNotice({ data }: { data: any }) {
+  const b = data?._blocked;
+  if (!b) return null;
+  return (
+    <div className="rounded-lg border border-red-200 bg-red-50 p-3" role="alert">
+      <p className="text-xs font-bold text-red-700 uppercase">Contacto bloqueado</p>
+      <p className="text-xs text-red-800 mt-1">{b.reason}. El agente ya no le contesta.</p>
+      {b.sample && <p className="text-[11px] text-red-700/80 mt-1 font-mono break-words line-clamp-3">{b.sample}</p>}
+      <p className="text-[11px] text-gray-600 mt-2">Para desbloquearlo, vuelve a activar el agente en esta conversación.</p>
+    </div>
+  );
+}
+
 function OriginBlock({ origin }: { origin: ContactData['origin'] }) {
   if (!origin?.label) return null;
   const utm = [origin.utm_campaign && `campaña: ${origin.utm_campaign}`, origin.utm_source && `fuente: ${origin.utm_source}`,
@@ -479,6 +493,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
               <div><dt className="text-[11px] font-semibold text-gray-400 uppercase">Nombre</dt><dd className="text-sm text-gray-800">{conv.client.name}</dd></div>
               <div><dt className="text-[11px] font-semibold text-gray-400 uppercase">Email</dt><dd className="text-sm text-gray-800 break-all">{conv.client.email}</dd></div>
             </dl>
+            <BlockedNotice data={data}/>
             <OriginBlock origin={data.origin}/>
             <a href={`/clients/${conv.client.id}`} className="btn-ghost text-xs w-full justify-center">Abrir la ficha del cliente</a>
           </>
@@ -518,6 +533,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
                 );
               })}
             </dl>
+            <BlockedNotice data={data}/>
             <OriginBlock origin={data.origin}/>
             {data.pipeline && (
               <div>

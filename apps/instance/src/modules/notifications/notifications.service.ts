@@ -468,6 +468,22 @@ export class NotificationsService {
     this.logger.log(`Followup no-reply email → ${opts.to}`);
   }
 
+  /** Aviso de seguridad: el agente ha bloqueado a un contacto, o un cliente no ha conseguido verificar su identidad. */
+  async sendSecurityAlertEmail(opts: { to: string; primaryColor?: string; kind: 'blocked' | 'verify_failed'; who: string; phone: string; isClient: boolean; reason: string; detail: string; inboxUrl: string }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const blocked = opts.kind === 'blocked';
+    const body = `<p style="margin:0 0 12px"><strong>${esc(opts.reason)}.</strong></p>
+  <p style="margin:0 0 12px">${blocked
+    ? 'He bloqueado a este número: el agente ya no le contesta. Sus mensajes siguen llegando a la bandeja. Si ha sido un error, vuelve a activar el agente en su conversación y quedará desbloqueado.'
+    : 'Le he dicho que un responsable se pondrá en contacto con él y no le he dado ningún dato. Sin verificación el agente no enseña facturas ni presupuestos; podrá volver a intentarlo dentro de una hora.'}</p>
+  ${opts.detail ? `<blockquote style="margin:0 0 6px;padding:12px 16px;background:#f9fafb;border-left:3px solid #dc2626;border-radius:6px;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">${esc(opts.detail)}</blockquote>` : ''}
+  <p style="margin:8px 0 0;color:#6b7280">${esc(opts.who)} · ${esc(opts.phone)} · ${opts.isClient ? 'es cliente' : 'no es cliente'}</p>`;
+    await this.send(opts.to, blocked ? `Contacto bloqueado en WhatsApp: ${opts.who}` : `No se ha podido verificar a ${opts.who}`,
+      this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · seguridad', blocked ? `He bloqueado a ${esc(opts.who)}` : `${esc(opts.who)} no ha podido verificarse`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+    this.logger.log(`Security alert (${opts.kind}) → ${opts.to}`);
+  }
+
   /** Aviso al negocio: alguien ha dicho que no le interesa y ha explicado por qué. */
   async sendNoInterestEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; about: string; reason: string; detail: string; inboxUrl: string }) {
     if (!this.getTransporter()) return;
