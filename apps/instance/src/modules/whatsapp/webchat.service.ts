@@ -11,6 +11,8 @@ export interface WebchatConfig {
   subtitle: string;         // línea pequeña bajo el nombre
   welcome: string;          // primer mensaje que ve el visitante
   placeholder: string;
+  position: 'right' | 'left';  // esquina de la pantalla donde se coloca
+  show_active: boolean;        // punto verde y «Activo ahora» en la cabecera
   allowed_origins: string[]; // dominios donde se puede usar; vacío = cualquiera
 }
 
@@ -21,6 +23,8 @@ const DEFAULTS: WebchatConfig = {
   subtitle: 'Te respondo en un momento',
   welcome: 'Hola 👋 ¿En qué te puedo ayudar?',
   placeholder: 'Escribe tu mensaje…',
+  position: 'right',
+  show_active: true,
   allowed_origins: [],
 };
 
@@ -60,6 +64,8 @@ export class WebchatService {
       subtitle: txt(body.subtitle, 80, cur.subtitle),
       welcome: txt(body.welcome, 300, cur.welcome),
       placeholder: txt(body.placeholder, 60, cur.placeholder) || DEFAULTS.placeholder,
+      position: body.position === 'left' || body.position === 'right' ? body.position : cur.position,
+      show_active: typeof body.show_active === 'boolean' ? body.show_active : cur.show_active,
       // Se guarda solo el dominio: «https://www.midominio.com/contacto» → «www.midominio.com»
       allowed_origins: [...new Set(origins.map(o => String(o ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(o => /^[a-z0-9.-]+(:\d+)?$/.test(o)))].slice(0, 20),
     };

@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Loader2, Copy, Check, ExternalLink } from 'lucide-react';
 
-interface Config { enabled: boolean; title: string; subtitle: string; welcome: string; placeholder: string; allowed_origins: string[]; }
+interface Config { enabled: boolean; title: string; subtitle: string; welcome: string; placeholder: string; position: 'right' | 'left'; show_active: boolean; allowed_origins: string[]; }
 interface Data { config: Config; snippet: string; demo: string; }
 
 function errorText(e: any): string {
@@ -87,6 +87,27 @@ export default function WebChatSection() {
             <label className="label" htmlFor="wc-placeholder">Texto de la caja de escribir</label>
             <input id="wc-placeholder" className="input" maxLength={60} value={form.placeholder} onChange={e => set('placeholder', e.target.value)}/>
           </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <fieldset>
+            <legend className="label">Dónde se coloca</legend>
+            <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm">
+              {([['left', 'Abajo a la izquierda'], ['right', 'Abajo a la derecha']] as const).map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={form.position === k} onClick={() => set('position', k)}
+                  className={`px-3 py-2 ${form.position === k ? 'font-semibold text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+                  style={form.position === k ? { background: 'var(--primary)' } : undefined}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <label className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer sm:mt-6">
+            <input type="checkbox" className="mt-1" checked={form.show_active} onChange={e => set('show_active', e.target.checked)}/>
+            <span>
+              Mostrar «Activo ahora»
+              <span className="block text-xs text-gray-500">Un punto verde en la foto y en el botón, y el texto «Activo ahora» en la ventana del chat.</span>
+            </span>
+          </label>
         </div>
         <p className="text-xs text-gray-400">El color es el de tu marca y la foto es la misma de tus enlaces de WhatsApp.</p>
       </section>
