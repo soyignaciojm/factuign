@@ -88,8 +88,20 @@ export function widgetScript(base: string): string {
       + '.send:hover:not(:disabled){transform:translateY(-2px);filter:brightness(1.08)}'
       + '.chip:hover{transform:translateY(-2px);box-shadow:0 5px 14px ' + rgba(.25) + '}'
       + '.x:hover{transform:rotate(90deg)}'
+      // En pantallas táctiles no hay «pasar el ratón»: sin esto el botón se quedaba agrandado tras tocarlo.
+      + '@media (hover:none){.bubble:hover,.bubble:hover svg,.send:hover:not(:disabled),.chip:hover,.x:hover{transform:none}}'
       + '@media (prefers-reduced-motion:reduce){.bubble,.bubble svg,.send,.chip,.x{transition:none}.bon,.on,.panel.open,.m{animation:none}.bubble:hover,.bubble:hover svg,.send:hover:not(:disabled),.chip:hover,.x:hover{transform:none}}'
-      + '@media (max-width:480px){.panel{right:8px;left:8px;bottom:84px;width:auto;height:calc(100vh - 100px)}.bubble{' + side + ':14px;bottom:14px}}'
+      // Móvil: ventana compacta (como mucho dos tercios de la pantalla, medida con la barra del navegador
+      // incluida gracias a dvh), botón más pequeño y texto que no provoca zoom al escribir en iPhone (16px).
+      + '@media (max-width:480px){'
+      + '.bubble{width:52px;height:52px;' + side + ':14px;bottom:14px}.bubble svg{width:24px;height:24px}'
+      + '.panel{' + side + ':10px;' + (side === 'left' ? 'right' : 'left') + ':10px;width:auto;max-width:none;bottom:76px;height:66vh;height:min(66dvh,460px);max-height:none;border-radius:18px}'
+      + '.head{padding:10px 12px;gap:10px}.head img{width:36px;height:36px}.head b{font-size:14px}'
+      + '.msgs{padding:10px;gap:6px}.m{font-size:14px;padding:8px 11px;max-width:88%}'
+      + '.foot{padding:8px;gap:6px}.foot textarea{font-size:16px;height:40px;padding:8px 12px}.send{padding:0 13px}'
+      + '}'
+      // Móvil en horizontal o pantallas muy bajas: que nunca se salga por arriba.
+      + '@media (max-height:520px){.panel{height:calc(100vh - 90px);height:calc(100dvh - 90px)}}'
       + '</style>'
       + '<button class="bubble" type="button" aria-label="Abrir el chat" aria-expanded="false">'
       + '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>'
