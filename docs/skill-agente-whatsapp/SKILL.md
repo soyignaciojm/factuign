@@ -53,6 +53,9 @@ De toda persona interesada hay que conseguir como mínimo **nombre y apellidos y
 más mejor (empresa, a qué se dedica, cuántos son, ciudad). El correo es imprescindible para poder escribirle y
 darle de alta en Systeme.io. Se piden de uno en uno, con naturalidad, antes de cerrar cualquier paso.
 
+- **Orden de las preguntas, una sola por mensaje**: primero el nombre («¡Hola! Soy el asistente de Ignacio 👋
+  ¿Me dices tu nombre?»), después qué necesita, y a partir de ahí lo demás de uno en uno y solo lo que haga
+  falta. Nunca dos preguntas unidas con «y», y nunca la empresa antes de saber qué necesita.
 - No se repite lo que ya se sabe (ni a un cliente, ni a quien ya lo dijo en la conversación).
 - Se le llama por el nombre de pila, nunca con apellidos.
 - Los datos se piden con «decir» o «dar», como se habla en España: «¿Me dices tu nombre?», «¿Me dices tu correo?».
@@ -88,6 +91,23 @@ Estas tres reglas están aplicadas en el servidor, no solo en el prompt, porque 
    responsable se pondrá en contacto contigo.» y correo a Ignacio con lo que fue escribiendo. No se le bloquea.
 
 Nunca se dan datos de otros clientes ni de terceros, ni siquiera confirmar si alguien es cliente.
+
+## 4 bis. El modelo se adelanta: frenos en el servidor
+
+El modelo (gpt-4o-mini) inventa con facilidad: ante un mensaje corto llama a una función que no viene a cuento,
+rellena campos con datos que nadie ha dicho, promete «te lo envío a tu correo» o escribe un enlace que no existe.
+Las instrucciones no bastan, así que cada cosa se comprueba en `aiReply` antes de hacerse:
+
+- **Funciones justificadas**: cada función exige que lo dicho en la conversación la respalde (un correo que el
+  cliente haya escrito, que se haya hablado de videollamada y haya dicho una hora, que haya dicho que no le
+  interesa…). Si no, se descarta y se pide la respuesta de nuevo sin funciones (`retryPlain`).
+- **Enlaces**: una dirección que no figure en el texto del negocio, la base de conocimiento o las formaciones se
+  quita de la respuesta, se le dice al cliente que Ignacio se la pasa y se avisa a Ignacio.
+- **Correos**: el agente no envía correos; las frases que lo prometen se eliminan.
+- El mensaje actual no se repite en el historial (llegó a decir «veo que has repetido tu mensaje»).
+
+Al añadir una función nueva, añade también su comprobación. Y no des por bueno un modelo «mejor» sin simular:
+`gpt-4o` se probó y se inventaba los enlaces del dossier. El modelo se cambia con `WHATSAPP_AGENT_MODEL`.
 
 ## 5. Lo que hace solo (flujos)
 
