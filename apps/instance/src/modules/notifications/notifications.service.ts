@@ -438,6 +438,48 @@ export class NotificationsService {
     this.logger.log(`Training reminder (${opts.kind}) → ${opts.to}`);
   }
 
+  /** Tarjeta sencilla para los avisos internos del agente de WhatsApp. */
+  private agentNotice(color: string, kicker: string, title: string, body: string, inboxUrl: string): string {
+    return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">${kicker}</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${title}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  ${body}
+  <p style="margin:18px 0 0"><a href="${inboxUrl}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a></p>
+</td></tr></table></body></html>`;
+  }
+
+  /** Aviso al negocio: se le pasó información a alguien, se le hizo seguimiento al día siguiente y no ha contestado. */
+  async sendFollowupNoReplyEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; asked: string; link: string; askedAt: string; followupAt: string; delivered: boolean; inboxUrl: string }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const when = (iso: string) => iso ? new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '—';
+    const body = `<p style="margin:0 0 12px">Le pasé la información que pidió, al día siguiente le pregunté si la había visto y <strong>no ha contestado</strong>${opts.delivered ? '' : ' (el mensaje de seguimiento no se pudo entregar por WhatsApp)'}.</p>
+  <table cellpadding="0" cellspacing="0" style="font-size:14px;margin:0 0 6px">
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Quién</td><td style="padding:5px 0;font-weight:600;color:#111827">${esc(opts.who)} · ${esc(opts.phone)}</td></tr>
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Qué pidió</td><td style="padding:5px 0">${esc(opts.asked) || '—'}</td></tr>
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Cuándo</td><td style="padding:5px 0">${esc(when(opts.askedAt))}</td></tr>
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Enlace enviado</td><td style="padding:5px 0;word-break:break-all">${esc(opts.link) || '—'}</td></tr>
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Seguimiento</td><td style="padding:5px 0">${esc(when(opts.followupAt))}</td></tr>
+  </table>`;
+    await this.send(opts.to, `Sin respuesta al seguimiento: ${opts.who}`, this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · seguimiento', `${esc(opts.who)} no ha contestado`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+    this.logger.log(`Followup no-reply email → ${opts.to}`);
+  }
+
+  /** Aviso al negocio: alguien ha dicho que no le interesa y ha explicado por qué. */
+  async sendNoInterestEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; about: string; reason: string; detail: string; inboxUrl: string }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const body = `<p style="margin:0 0 12px">Ha dicho que no le interesa${opts.about ? ` <strong>${esc(opts.about)}</strong>` : ''} y le he preguntado el motivo.</p>
+  <p style="margin:0 0 6px"><strong>Motivo:</strong> ${esc(opts.reason)}</p>
+  <blockquote style="margin:0 0 6px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${opts.primaryColor ?? '#6366f1'};border-radius:6px;white-space:pre-wrap">${esc(opts.detail)}</blockquote>
+  <p style="margin:8px 0 0;color:#6b7280">${esc(opts.who)} · ${esc(opts.phone)}</p>`;
+    await this.send(opts.to, `No le interesa (${opts.reason.toLowerCase()}): ${opts.who}`, this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · motivo', `Por qué no le interesa a ${esc(opts.who)}`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+    this.logger.log(`No-interest email → ${opts.to}`);
+  }
+
   /** Aviso al negocio: el agente de WhatsApp ha inscrito a alguien en una formación. */
   async sendEnrollmentEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; training: string; invoice?: string; amount?: string; newClient: boolean; projectUrl: string }) {
     if (!this.getTransporter()) return;

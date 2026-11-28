@@ -97,14 +97,15 @@ function ClientModal({ client, onClose }: { client?: Client; onClose: () => void
 
 export default function ClientsPage() {
   const [search, setSearch] = useState('');
+  const [segment, setSegment] = useState<'' | 'project' | 'training' | 'none'>('');
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState<{ open: boolean; client?: Client }>({ open: false });
   const navigate = useNavigate();
   const qc = useQueryClient();
 
   const { data, isLoading } = useQuery({
-    queryKey: ['clients', page, search],
-    queryFn: () => api.get('/clients', { params: { page, limit: 20, search } }).then(r => r.data),
+    queryKey: ['clients', page, search, segment],
+    queryFn: () => api.get('/clients', { params: { page, limit: 20, search, ...(segment ? { segment } : {}) } }).then(r => r.data),
   });
 
   const del = useMutation({
@@ -127,6 +128,15 @@ export default function ClientsPage() {
         </button>
       </div>
 
+      <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Tipo de cliente">
+        {([['', 'Todos', null], ['project', 'De proyecto', data?.counts?.project], ['training', 'Alumnos de formación', data?.counts?.training], ['none', 'Sin proyecto ni formación', null]] as const).map(([k, label, n]) => (
+          <button key={k || 'all'} type="button" aria-pressed={segment === k} onClick={() => { setSegment(k); setPage(1); }}
+            className={`text-sm px-3 py-1.5 rounded-full border ${segment === k ? 'font-semibold text-white border-transparent' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+            style={segment === k ? { background: 'var(--primary)' } : undefined}>
+            {label}{typeof n === 'number' ? ` (${n})` : ''}
+          </button>
+        ))}
+      </div>
       <div className="relative mb-4 max-w-sm">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/>
         <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
@@ -139,6 +149,7 @@ export default function ClientsPage() {
             <tr className="border-b border-gray-100">
               <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Cliente</th>
               <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Empresa</th>
+              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Tipo</th>
               <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Teléfono</th>
               <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Alta</th>
               <th className="px-4 py-3"/>
@@ -147,12 +158,12 @@ export default function ClientsPage() {
           <tbody className="divide-y divide-gray-50">
             {isLoading ? (
               [...Array(5)].map((_, i) => (
-                <tr key={i}><td colSpan={5} className="px-4 py-3">
+                <tr key={i}><td colSpan={6} className="px-4 py-3">
                   <div className="h-4 bg-gray-100 rounded animate-pulse w-3/4"/>
                 </td></tr>
               ))
             ) : clients.length === 0 ? (
-              <tr><td colSpan={5} className="px-4 py-12 text-center text-gray-400 text-sm">
+              <tr><td colSpan={6} className="px-4 py-12 text-center text-gray-400 text-sm">
                 {search ? 'Sin resultados para esa búsqueda' : 'Aún no hay clientes. ¡Crea el primero!'}
               </td></tr>
             ) : clients.map(c => (
@@ -164,6 +175,19 @@ export default function ClientsPage() {
                   <div className="text-xs text-gray-400">{c.email}</div>
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-600">{(c as any).company ?? '—'}</td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-1">
+                    {((c as any).client_projects ?? []).length > 0 && (
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-100 text-blue-700" title={(c as any).client_projects.join('\n')}>
+                        Proyecto{(c as any).client_projects.length > 1 ? ` · ${(c as any).client_projects.length}` : ''}
+                      </span>
+                    )}
+                    {((c as any).client_trainings ?? []).map((t: string) => (
+                      <span key={t} className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 max-w-[180px] truncate" title={`Alumno de: ${t}`}>{t}</span>
+                    ))}
+                    {!((c as any).client_projects ?? []).length && !((c as any).client_trainings ?? []).length && <span className="text-xs text-gray-300">—</span>}
+                  </div>
+                </td>
                 <td className="px-4 py-3 text-sm text-gray-600">{c.phone_whatsapp ?? '—'}</td>
                 <td className="px-4 py-3 text-xs text-gray-400">{formatDate(c.created_at)}</td>
                 <td className="px-4 py-3">
