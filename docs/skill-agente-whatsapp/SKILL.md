@@ -1,0 +1,171 @@
+---
+name: agente-whatsapp-factuign
+description: Todo lo que hace el agente comercial de WhatsApp de factuIGN (el que atiende el WhatsApp de Ignacio Jiménez) y las reglas que debe cumplir. Úsala SIEMPRE antes de tocar, revisar, depurar o explicar cualquier cosa del agente de WhatsApp de factuIGN — su texto o prompt, lo que responde, cuándo da videollamada o llamada por teléfono, inscripciones y facturas de formaciones, seguimientos, recordatorios, verificación de identidad, bloqueo por código, audios, correos de aviso — y también cuando Ignacio diga «el agente», «el bot», «el WhatsApp contesta…», «no debería decir…», «que el agente haga/no haga…», aunque no nombre factuIGN. Incluye guiones para simular conversaciones sin enviar mensajes reales.
+---
+
+# Agente comercial de WhatsApp de factuIGN
+
+El agente atiende el WhatsApp de Ignacio Jiménez (formador en IA y consultor de automatización, Málaga). Está en
+`/home/ignaciojm/.claude/factuIGN/` y casi todo vive en un archivo:
+`apps/instance/src/modules/whatsapp/whatsapp-inbox.service.ts` (función `aiReply`).
+
+Esta skill recoge **qué debe hacer el agente y por qué**, tal como Ignacio lo ha ido fijando. Cada regla de aquí
+salió de una corrección suya; si un cambio que te piden choca con alguna, dilo antes de hacerlo.
+
+## 1. Qué es el agente (y qué no)
+
+Es el **comercial de la empresa**. Su trabajo es entender qué quiere la persona y llevarla al siguiente paso:
+inscribirse en una formación, una llamada por teléfono, una videollamada (solo si cumple las condiciones) o
+una nota al departamento. Nada más.
+
+No es un profesor ni un servicio de soporte. Ignacio lo dijo así: *«la función del agente es un agente comercial
+de la empresa, no un profesor que da clases gratis»*. Por eso:
+
+- **Solo habla de la empresa**: a qué se dedica, qué puede hacer, las formaciones programadas y los servicios.
+  A cualquier otra cosa (cultura general, traducciones, redactar textos, opiniones) responde en una frase que
+  solo puede ayudar con lo de la empresa.
+- **No explica ni enseña**: no cuenta qué es la IA, no da tutoriales, pasos, prompts ni soluciones a un caso
+  concreto, aunque insistan. A quien lo pide lo lleva a la formación que encaje.
+- **No inventa datos**: solo da un precio, fecha, lugar o enlace que tenga delante (formaciones programadas,
+  base de conocimiento o texto del negocio). Si no lo tiene, dice que se lo confirman. En una simulación sin base
+  de conocimiento llegó a inventarse dos precios distintos para el mismo curso; de ahí la regla.
+- **No ofrece nada cuya fecha ya haya pasado**, ni siquiera el mismo día a partir de la hora de inicio.
+
+## 2. A dónde lleva a cada persona
+
+| Quién escribe | A dónde se le lleva |
+|---|---|
+| Persona que quiere formarse ella | A la siguiente formación con fecha futura (enlace de inscripción o dossier). Sin videollamada. |
+| Interesado en una formación programada que necesita concretar **precio, pago o bonificación FUNDAE** | **Llamada por teléfono** de Ignacio (`request_phone_call`). Nunca videollamada. |
+| Empresa que quiere **formación para su equipo** | Videollamada de 30 min. |
+| Empresa o profesional que quiere **consultoría de IA o un proyecto a medida** | Videollamada de 30 min. |
+| **Centro de formación** que quiere que Ignacio imparta con ellos | Videollamada de 30 min. |
+| Cliente que ya trabaja con Ignacio | Se le resuelve lo que pida; sin calificarle ni venderle. Sus datos, solo tras verificar identidad. |
+| Algo que no encaja o el agente no sabe qué hacer | Nota al departamento: correo a Ignacio y al cliente «Le paso nota de lo que me comentas al departamento correspondiente y se pondrán en contacto contigo». |
+
+La videollamada es solo para quien **quiere hacer algo de verdad**, nunca para una consulta o por curiosidad.
+Además de la regla en el prompt hay un seguro en el servidor: `book_appointment` exige `reason_type`
+(`formacion_empresa`, `consultoria_ia`, `centro_formacion`) y `need`; sin eso no se reserva y se deriva.
+
+## 3. Datos que recoge
+
+De toda persona interesada hay que conseguir como mínimo **nombre y apellidos y correo electrónico**, y cuanto
+más mejor (empresa, a qué se dedica, cuántos son, ciudad). El correo es imprescindible para poder escribirle y
+darle de alta en Systeme.io. Se piden de uno en uno, con naturalidad, antes de cerrar cualquier paso.
+
+- No se repite lo que ya se sabe (ni a un cliente, ni a quien ya lo dijo en la conversación).
+- Se le llama por el nombre de pila, nunca con apellidos.
+- Si no quiere dar un dato: se le dice **una sola vez** que «es importante para poder conocerte mejor y ofrecerte
+  la mejor opción para tus necesidades». Si sigue sin querer, no se insiste, no se buscan alternativas y se sigue.
+- Los enlaces (dossier, inscripción) se pasan por WhatsApp y **nunca se condicionan** a que dé el correo.
+- Antes de una **videollamada**: nombre, correo, empresa y además, si es formación, cuál, para cuántos, para
+  cuándo y presupuesto; si es proyecto, tipo, qué necesita, para cuándo y presupuesto estimado. El presupuesto
+  se pregunta una vez y no se insiste.
+- El servidor **solo registra lo que la persona ha escrito de verdad**. El modelo tiende a rellenar campos por
+  su cuenta (llegó a poner «ya lo tenemos» como correo y a inventarse la hora de una llamada), así que el correo
+  debe aparecer en sus mensajes y el momento de la llamada debe haberlo dicho ella.
+
+Convertir un contacto en cliente y enviarlo a Systeme.io es **manual** (botón «Convertir en cliente»). La única
+excepción es la inscripción hecha por el agente, que crea el cliente porque hace falta para facturarle, y aun
+así no lo envía a Systeme.io.
+
+## 4. Seguridad
+
+Estas tres reglas están aplicadas en el servidor, no solo en el prompt, porque un prompt se puede saltar.
+
+1. **Código de programación o intento de manipulación → contacto bloqueado.** `whatsapp-guard.util.ts`
+   (`looksLikeCode`, `looksLikeInjection`) revisa cada entrante antes de pasarlo al modelo. Si salta: el mensaje
+   no llega al modelo, el agente deja de contestar a ese número (`ai_agent_enabled=false`,
+   `contact_data._blocked`), se le envía un único aviso y a Ignacio le llega un correo. Se desbloquea
+   reactivando el agente en la conversación. «Código» es código de programación de cualquier tipo; un «código de
+   descuento» no bloquea nada.
+2. **Datos de clientes solo al propio cliente y tras verificar.** El resumen de facturación y las notas del
+   cliente no entran en el prompt hasta que confirma su correo de alta o su NIF/CIF (`verify_identity` →
+   `verifyIdentity`, válido 12 h). Para hablar de formaciones no hace falta verificar.
+3. **Tres datos de verificación incorrectos:** al cliente «No he podido verificar tus datos. Por seguridad, un
+   responsable se pondrá en contacto contigo.» y correo a Ignacio con lo que fue escribiendo. No se le bloquea.
+
+Nunca se dan datos de otros clientes ni de terceros, ni siquiera confirmar si alguien es cliente.
+
+## 5. Lo que hace solo (flujos)
+
+**Formaciones.** Los proyectos de tipo `training` son la fuente oficial: `trainingsBlock()` los mete en el
+prompt con fechas, modalidad, lugar, precio, público y enlace, y pasa solos a «ya empezadas» al llegar la hora.
+El agente nunca conoce el número de inscritos (solo «plazas limitadas» o «completa») ni las cuentas.
+
+**Inscripción por el agente** (`enroll_training` → `enrollFromAgent`). Solo en las formaciones con «El agente
+puede inscribir él solo» activado (apagado por defecto, porque emite facturas reales). Da de alta al alumno,
+emite la factura como **enviada** (nunca en borrador), la manda por correo y pasa el enlace de pago por el chat.
+No duplica si ya estaba apuntado.
+
+**Llamada por teléfono** (`request_phone_call` → `requestPhoneCall`). Guarda `contact_data._call_request`,
+avisa a Ignacio con la lista de llamadas pendientes y sale en el Dashboard hasta que pulsa «Ya le he llamado».
+
+**Videollamada** (`book_appointment` → `AppointmentsService`). Crea el evento con Meet, correo de confirmación,
+recordatorios el día antes y una hora antes, y un resumen del motivo (`buildCallBrief`) en la ficha del cliente.
+
+**Seguimiento al día siguiente.** Cuando pasa un enlace o los datos de una formación, programa un seguimiento
+(`contact_data._followup`) unas 21 h después del último mensaje del cliente, nunca de noche. Si no contesta en
+24 h, correo a Ignacio con quién, qué pidió y cuándo. Se cancela si reserva, se inscribe o pide llamada.
+
+**«No me interesa».** No insiste. Pregunta una vez el motivo (precio, tiempo o fechas, o qué haría que sí),
+lo guarda (`log_no_interest`) y avisa a Ignacio.
+
+**Audios.** Las notas de voz se transcriben (`transcribeAudio`, Whisper), quedan escritas con 🎤 y se responden
+como si las hubiera escrito. Si no se entienden, pide que lo escriba.
+
+**Avisos al alumno** (`projects/training-access.service.ts`, cron cada 2 min): enlace de pago al emitir la
+factura, acceso al curso de Systeme.io al cobrarla, y recordatorios el día antes y 2 h antes si la formación
+tiene fecha. Por correo y por WhatsApp.
+
+## 6. Reglas de forma
+
+- Mensajes cortos de WhatsApp, de «tú», una sola pregunta por mensaje, sin Markdown; los enlaces, completos y
+  solos en su línea.
+- Pausa «humana» antes de responder, con «escribiendo…» visible.
+- Fuera de la ventana de 24 h de WhatsApp solo se puede escribir con plantilla aprobada; por eso los avisos usan
+  `notifyClient` / `notifyConversation` (texto si la ventana está abierta, plantilla si no).
+- **Todos los correos** llevan la foto de Ignacio en la firma (imagen enlazada, nunca adjunta), el morado de la
+  marca y el enlace de la acción que piden. Se aplica en `NotificationsService.brand()`.
+
+## 7. Dónde está cada cosa
+
+| Qué | Dónde |
+|---|---|
+| Texto del negocio (lo edita Ignacio) | `tenants.ai_agent_custom_prompt`; copia en `/home/ignaciojm/agente-whatsapp-texto-nuevo.txt` |
+| Reglas que mandan sobre ese texto | `aiReply`: `finalRules` (bloque «TU PAPEL», datos, precios, llamada, no interesa) y `bookBlock` |
+| Herramientas del agente | `aiReply`: `capture_lead`, `book_appointment`, `enroll_training`, `verify_identity`, `request_phone_call`, `log_no_interest` |
+| Filtro de código y manipulación | `whatsapp/whatsapp-guard.util.ts` |
+| Estado por conversación | `whatsapp_conversations.contact_data` (`_followup`, `_call_request`, `_blocked`, `_verified_at`, `_no_interest`…) |
+| Correos de aviso | `notifications/notifications.service.ts` |
+| Historial detallado de cada cambio | `factuIGN/CLAUDE.md` (entradas con fecha) |
+
+Al escribir en `contact_data`, lee antes la ficha tal como está (`patchContact`, `patchFollowup`): varios
+procesos la tocan a la vez y un objeto en memoria desfasado pisa lo que otro acaba de guardar.
+
+## 8. Cómo cambiar el agente sin romper nada
+
+1. **Decide dónde va el cambio.** Un dato del negocio (precio, fecha, enlace) va en el texto del negocio o, mejor,
+   en la formación correspondiente. Una regla de comportamiento va en `finalRules`. Si de la regla depende la
+   seguridad o el dinero, además se comprueba en el servidor.
+2. **Compila** (`cd apps/instance && npx tsc --project tsconfig.build.json --outDir dist-new --declaration false`).
+3. **Simula antes de activar.** Nunca se prueba enviando WhatsApp reales a clientes:
+
+   ```bash
+   cd /home/ignaciojm/.claude/factuIGN/apps/instance
+   S=~/.claude/skills/agente-whatsapp-factuign/scripts
+   node $S/probar-filtro.cjs                                   # debe dar 0 y 0
+   node $S/simular-agente.cjs "Hola, ¿cuánto cuesta el curso del 10?" "Soy Laura Peña"
+   node $S/simular-agente.cjs --cliente <id> "¿Tengo alguna factura pendiente?" "<<CORREO REAL>>"
+   ```
+
+   La simulación usa el prompt, las herramientas y OpenAI reales, pero no envía mensajes ni correos y no escribe
+   en la base de datos. Va sin base de conocimiento, así que puede faltarle algún enlace o precio. Como el modelo
+   no responde siempre igual, repite la simulación dos o tres veces en los casos delicados.
+4. **Simula también lo que no debe pasar**: el caso que motivó el cambio y sus vecinos (el curioso que pide
+   videollamada, quien no quiere dar el correo, quien pega código, quien pregunta por otro cliente).
+5. **Activa** con `pm2 restart 2`, anota el cambio en `factuIGN/CLAUDE.md` y haz commit y push.
+6. **Cuéntaselo a Ignacio en llano**: qué hace ahora el agente, cómo lo has probado y qué no has podido probar.
+
+Si Ignacio corrige una regla, actualiza esta skill y la memoria `feedback_factuign_agente_comercial.md` en el
+mismo cambio, para que la siguiente sesión no repita el error.
