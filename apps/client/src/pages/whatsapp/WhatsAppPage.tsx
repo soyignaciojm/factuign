@@ -51,7 +51,9 @@ interface ContactData { name?: string; email?: string; company?: string; city?: 
 interface PipelineOpt { key: string; label: string; tag: string; when: string; }
 
 /** Nombre a mostrar: el del cliente, si no el que ha dicho en el chat, y si no el teléfono. */
-const displayName = (c: Conversation) => c.client?.name || c.contact_data?.name?.trim() || c.phone;
+/** Las conversaciones del chat de la web llevan «web:<id>» donde las de WhatsApp llevan el teléfono. */
+const isWeb = (c: { phone?: string }) => String(c.phone ?? '').startsWith('web:');
+const displayName = (c: Conversation) => c.client?.name || c.contact_data?.name?.trim() || (isWeb(c) ? `Visitante web · ${c.phone.slice(4, 10)}` : c.phone);
 
 interface Message {
   id: string;
@@ -505,7 +507,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
       <div className="px-4 py-3 border-b border-gray-100 bg-white">
         <p className="text-xs font-bold uppercase tracking-wide text-gray-400">Ficha del contacto</p>
         <p className="text-sm font-semibold text-gray-900 mt-1 truncate">{displayName(conv)}</p>
-        <p className="text-xs text-gray-400">{conv.phone}</p>
+        <p className="text-xs text-gray-400">{isWeb(conv) ? 'Chat de la web' : conv.phone}</p>
       </div>
 
       <div className="p-4 space-y-3 flex-1">
@@ -685,7 +687,7 @@ function ConversationView({ conv, onBack }: { conv: Conversation; onBack: () => 
           <div className="font-semibold text-sm text-gray-900 truncate">
             {displayName(conv)}
           </div>
-          {displayName(conv) !== conv.phone && <div className="text-xs text-gray-400 truncate">{conv.phone}{!conv.client ? ' · sin convertir en cliente' : ''}</div>}
+          {displayName(conv) !== conv.phone && <div className="text-xs text-gray-400 truncate">{isWeb(conv) ? 'Chat de la web' : conv.phone}{!conv.client ? ' · sin convertir en cliente' : ''}</div>}
         </div>
         {!conv.client && (
           <button
@@ -905,6 +907,7 @@ export default function WhatsAppPage() {
                 <div className="flex justify-between items-baseline">
                   <span className="font-semibold text-sm text-gray-900 truncate">
                     {displayName(c)}
+                    {isWeb(c) && <span className="ml-1.5 align-middle text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-100 text-sky-700">Web</span>}
                   </span>
                   <span className="text-[10px] text-gray-400 shrink-0 ml-2">
                     {c.last_message_at ? new Date(c.last_message_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''}

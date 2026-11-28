@@ -26,3 +26,4 @@ logs/
 *.log
 *.db
 .DS_Store
+apps/instance/webchat.json

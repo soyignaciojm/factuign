@@ -7,6 +7,8 @@ import { WhatsappInboxService } from './whatsapp-inbox.service';
 import { YCloudProviderService } from './ycloud-provider.service';
 import { WhatsappLinksService } from './whatsapp-links.service';
 import { WhatsappLinksController, WhatsappLinksPublicController } from './whatsapp-links.controller';
+import { WebchatService } from './webchat.service';
+import { WebchatAdminController, WebchatPublicController } from './webchat.controller';
 import { SupabaseService } from '../../common/supabase.service';
 import { SupabaseAdminProvider } from '../../config/supabase.provider';
 import { PdfModule } from '../pdf/pdf.module';
@@ -18,8 +20,8 @@ import { InvoicesModule } from '../invoices/invoices.module';
 
 @Module({
   imports: [PdfModule, AiKnowledgeModule, ClientsModule, SystemeModule, InvoicesModule, forwardRef(() => GoogleCalendarModule), forwardRef(() => AgentFollowupsModule)],
-  controllers: [WhatsappController, WhatsappInboxController, WhatsappLinksController, WhatsappLinksPublicController],
-  providers: [WhatsappService, WhatsappInboxService, YCloudProviderService, WhatsappLinksService, SupabaseService, SupabaseAdminProvider],
+  controllers: [WhatsappController, WhatsappInboxController, WhatsappLinksController, WhatsappLinksPublicController, WebchatAdminController, WebchatPublicController],
+  providers: [WhatsappService, WhatsappInboxService, YCloudProviderService, WhatsappLinksService, WebchatService, SupabaseService, SupabaseAdminProvider],
   exports: [WhatsappService, WhatsappInboxService, YCloudProviderService],
 })
 export class WhatsappModule {}

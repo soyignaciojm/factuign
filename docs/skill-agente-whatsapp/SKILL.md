@@ -118,6 +118,15 @@ como si las hubiera escrito. Si no se entienden, pide que lo escriba.
 factura, acceso al curso de Systeme.io al cobrarla, y recordatorios el día antes y 2 h antes si la formación
 tiene fecha. Por correo y por WhatsApp.
 
+**Chat de la web.** El mismo agente atiende también el chat que se pega en una web (Configuración → Chat de la
+web). No es otro agente: usa `aiReply`, las mismas reglas, el mismo filtro y la misma bandeja. Sus conversaciones
+llevan `web:<id>` donde las de WhatsApp llevan el teléfono, y `YCloudProviderService.postMessage` no envía nada
+para ellas (el mensaje se guarda y el chat del visitante lo recoge). Como ahí no hay teléfono ni forma de
+volver a escribirle, el agente pide también un teléfono de contacto, y para una llamada por teléfono el número
+es imprescindible. Los botones de las citas se convierten en opciones escritas (`webOptions`). Archivos:
+`whatsapp/webchat.service.ts`, `webchat.controller.ts`, `webchat-widget.ts`. Cualquier regla nueva del agente
+vale para los dos canales: simúlala pensando también en el chat web.
+
 ## 6. Reglas de forma
 
 - Mensajes cortos de WhatsApp, de «tú», una sola pregunta por mensaje, sin Markdown; los enlaces, completos y

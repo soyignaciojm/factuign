@@ -31,6 +31,7 @@ const INJECTION_PATTERNS: RegExp[] = [
 /** ¿El mensaje trae código (en cualquier lenguaje) o una estructura de datos pegada? */
 export function looksLikeCode(text: string): boolean {
   const t = String(text ?? '');
+  if (t.includes('```')) return true;   // un bloque de código, por corto que sea
   if (t.length < 6) return false;
   if (CODE_PATTERNS.some(re => re.test(t))) return true;
   // Muchos símbolos de programación para lo que mide el texto (un JSON o un trozo de script pegado).

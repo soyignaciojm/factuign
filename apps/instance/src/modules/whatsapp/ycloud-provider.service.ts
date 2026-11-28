@@ -32,6 +32,9 @@ export class YCloudProviderService {
 
   /** POST a /whatsapp/messages con logging del cuerpo de error real de YCloud (axios oculta err.response.data). */
   private async postMessage(payload: Record<string, unknown>) {
+    // Chat de la web: no hay nada que mandar a WhatsApp. El mensaje ya queda guardado en la conversación
+    // y el visitante lo recibe porque su chat lo consulta.
+    if (String(payload.to ?? '').startsWith('web:')) return `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       const res = await axios.post(`${this.BASE}/whatsapp/messages`, payload, { headers: this.headers() });
       return res.data?.id as string | undefined;

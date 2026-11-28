@@ -10,6 +10,7 @@ import AgentSettingsSection from './AgentSettingsSection';
 import AgendaSection from './AgendaSection';
 import ApiKeysSection from './ApiKeysSection';
 import WhatsappLinksSection from './WhatsappLinksSection';
+import WebChatSection from './WebChatSection';
 
 function Section({ title, desc, children }: any) {
   return (
@@ -786,6 +787,7 @@ const TABS = [
   { key: 'integrations', label: '🔌 Integraciones' },
   { key: 'agent', label: '🤖 Agente IA WhatsApp' },
   { key: 'wa-links', label: '🔗 Enlaces de WhatsApp' },
+  { key: 'webchat', label: '💬 Chat de la web' },
   { key: 'agenda', label: '📅 Agenda' },
   { key: 'ai-knowledge', label: '🧠 Base de conocimiento IA' },
   { key: 'api-keys', label: '🔑 API Keys' },
@@ -812,6 +814,7 @@ export default function SettingsPage() {
         {tab === 'integrations' && <IntegrationsSection/>}
         {tab === 'agent'        && <AgentSettingsSection/>}
         {tab === 'wa-links'     && <WhatsappLinksSection/>}
+        {tab === 'webchat'      && <WebChatSection/>}
         {tab === 'agenda'       && <AgendaSection/>}
         {tab === 'ai-knowledge' && <AiKnowledgeSection/>}
         {tab === 'api-keys'     && <ApiKeysSection/>}
