@@ -3,8 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Loader2, Copy, Check, ExternalLink } from 'lucide-react';
 
-interface Config { enabled: boolean; title: string; subtitle: string; welcome: string; placeholder: string; position: 'right' | 'left'; show_active: boolean; allowed_origins: string[]; }
-interface Data { config: Config; snippet: string; demo: string; }
+interface Config { enabled: boolean; title: string; subtitle: string; welcome: string; placeholder: string; position: 'right' | 'left'; show_active: boolean; color: string; style: 'solid' | 'glass'; allowed_origins: string[]; }
+interface Data { config: Config; brand_color: string; snippet: string; demo: string; }
 
 function errorText(e: any): string {
   const m = e?.response?.data?.message;
@@ -109,7 +109,34 @@ export default function WebChatSection() {
             </span>
           </label>
         </div>
-        <p className="text-xs text-gray-400">El color es el de tu marca y la foto es la misma de tus enlaces de WhatsApp.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="label" htmlFor="wc-color">Color del chat</label>
+            <div className="flex items-center gap-2">
+              <input id="wc-color" type="color" value={form.color || data.brand_color} onChange={e => set('color', e.target.value)}
+                className="h-10 w-14 rounded-lg border border-gray-200 bg-white p-1 cursor-pointer"/>
+              <code className="text-xs text-gray-600">{(form.color || data.brand_color).toUpperCase()}</code>
+              {form.color && form.color.toLowerCase() !== data.brand_color.toLowerCase() && (
+                <button type="button" onClick={() => set('color', '')} className="btn-ghost text-xs py-1 px-2">Usar el de mi marca</button>
+              )}
+            </div>
+            <p className="text-xs text-gray-500 mt-1">{form.color ? 'Color propio para el chat.' : 'Ahora usa el color de tu marca.'} Elige uno oscuro o intenso: el texto de encima va en blanco.</p>
+          </div>
+          <fieldset>
+            <legend className="label">Aspecto</legend>
+            <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm">
+              {([['solid', 'Liso'], ['glass', 'Cristal']] as const).map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={form.style === k} onClick={() => set('style', k)}
+                  className={`px-4 py-2 ${form.style === k ? 'font-semibold text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+                  style={form.style === k ? { background: 'var(--primary)' } : undefined}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-gray-500 mt-1">«Cristal» hace la ventana translúcida y deja ver tu web difuminada por detrás, con brillos y bordes redondeados.</p>
+          </fieldset>
+        </div>
+        <p className="text-xs text-gray-400">La foto es la misma de tus enlaces de WhatsApp. Guarda y abre la página de prueba para ver cómo queda.</p>
       </section>
 
       <section className="space-y-2">

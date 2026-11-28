@@ -18,6 +18,29 @@ export function widgetScript(base: string): string {
   function start(cfg){
     var color = cfg.color || '#62378e';
     var side = cfg.position === 'left' ? 'left' : 'right';
+    var glass = cfg.style === 'glass';
+    // Color con transparencia y variantes clara/oscura para los degradados del modo cristal.
+    var n = parseInt(String(color).replace('#', ''), 16), R = (n >> 16) & 255, G = (n >> 8) & 255, Bl = n & 255;
+    function rgba(a){ return 'rgba(' + R + ',' + G + ',' + Bl + ',' + a + ')'; }
+    function mix(t){ var f = function(c){ return Math.round(t >= 0 ? c + (255 - c) * t : c * (1 + t)); }; return 'rgb(' + f(R) + ',' + f(G) + ',' + f(Bl) + ')'; }
+    var grad = 'linear-gradient(135deg,' + mix(0.28) + ' 0%,' + color + ' 55%,' + mix(-0.18) + ' 100%)';
+    var glassCss = !glass ? '' : ''
+      + '.panel{background:rgba(255,255,255,.62);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);border:1px solid rgba(255,255,255,.7);border-radius:24px;box-shadow:0 20px 50px ' + rgba(.28) + ',inset 0 1px 0 rgba(255,255,255,.8)}'
+      + '.head{background:linear-gradient(135deg,' + rgba(.92) + ',' + rgba(.72) + ');border-bottom:1px solid rgba(255,255,255,.35)}'
+      + '.head img{border:2px solid rgba(255,255,255,.75)}.on{border-color:#fff}'
+      + '.x{background:rgba(255,255,255,.22);border-radius:50%;width:32px;height:32px;padding:0}'
+      + '.msgs{background:transparent}'
+      + '.m{border-radius:18px;box-shadow:0 4px 14px ' + rgba(.12) + '}'
+      + '.m.agent{background:rgba(255,255,255,.86);border:1px solid rgba(255,255,255,.9)}'
+      + '.m.me{background:' + grad + ';border:1px solid rgba(255,255,255,.35)}'
+      + '.chip{background:rgba(255,255,255,.8);border:1px solid rgba(255,255,255,.95);box-shadow:0 3px 10px ' + rgba(.15) + '}'
+      + '.foot{background:rgba(255,255,255,.5);border-top:1px solid rgba(255,255,255,.7)}.err{background:rgba(255,255,255,.5)}'
+      + '.foot textarea{background:rgba(255,255,255,.85);border:1px solid rgba(255,255,255,.95);border-radius:999px;padding-left:16px}'
+      + '.send{background:' + grad + ';border-radius:999px;box-shadow:0 6px 16px ' + rgba(.35) + ',inset 0 1px 0 rgba(255,255,255,.45)}'
+      + '.bubble{background:' + grad + ';border:1px solid rgba(255,255,255,.55);box-shadow:0 10px 26px ' + rgba(.45) + ',inset 0 2px 0 rgba(255,255,255,.45)}'
+      + '.typing{color:#374151}'
+      // Sin soporte de desenfoque el panel sería ilegible: se vuelve casi opaco.
+      + '@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.panel{background:rgba(255,255,255,.96)}}';
     var host = document.createElement('div'); host.id = 'factuign-chat'; document.body.appendChild(host);
     var root = host.attachShadow({ mode: 'open' });
     root.innerHTML = '<style>'
@@ -48,6 +71,24 @@ export function widgetScript(base: string): string {
       + '.send{background:' + color + ';color:#fff;border:0;border-radius:12px;padding:0 16px;font-size:14px;font-weight:600;cursor:pointer}'
       + '.send:disabled{opacity:.5;cursor:default}'
       + '.err{font-size:12px;color:#b91c1c;padding:0 12px 8px;background:#fff;display:none}'
+      + glassCss
+      // Movimiento: el botón se levanta y crece al pasar el ratón, la ventana entra con un pequeño salto
+      // y el punto verde late. Quien tiene desactivadas las animaciones en su sistema no ve ninguna.
+      + '.bubble{transition:transform .22s cubic-bezier(.34,1.56,.64,1),box-shadow .22s ease}'
+      + '.bubble svg{transition:transform .3s ease}'
+      + '.bubble:hover{transform:translateY(-4px) scale(1.09);box-shadow:0 14px 30px ' + rgba(.5) + '}'
+      + '.bubble:hover svg{transform:rotate(-10deg) scale(1.06)}'
+      + '.bubble:active{transform:scale(.95)}'
+      + '.bon,.on{animation:fcpulse 2.2s ease-out infinite}'
+      + '@keyframes fcpulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}70%{box-shadow:0 0 0 8px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}'
+      + '.panel.open{animation:fcin .26s cubic-bezier(.2,.9,.3,1.2)}'
+      + '@keyframes fcin{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}'
+      + '.m{animation:fcmsg .2s ease-out}@keyframes fcmsg{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}'
+      + '.send,.chip,.x{transition:transform .15s ease,box-shadow .15s ease,filter .15s ease}'
+      + '.send:hover:not(:disabled){transform:translateY(-2px);filter:brightness(1.08)}'
+      + '.chip:hover{transform:translateY(-2px);box-shadow:0 5px 14px ' + rgba(.25) + '}'
+      + '.x:hover{transform:rotate(90deg)}'
+      + '@media (prefers-reduced-motion:reduce){.bubble,.bubble svg,.send,.chip,.x{transition:none}.bon,.on,.panel.open,.m{animation:none}.bubble:hover,.bubble:hover svg,.send:hover:not(:disabled),.chip:hover,.x:hover{transform:none}}'
       + '@media (max-width:480px){.panel{right:8px;left:8px;bottom:84px;width:auto;height:calc(100vh - 100px)}.bubble{' + side + ':14px;bottom:14px}}'
       + '</style>'
       + '<button class="bubble" type="button" aria-label="Abrir el chat" aria-expanded="false">'
@@ -59,7 +100,7 @@ export function widgetScript(base: string): string {
       + '<div class="foot"><textarea rows="1" aria-label="Tu mensaje"></textarea><button class="send" type="button">Enviar</button></div></div>';
     var $ = function(s){ return root.querySelector(s); };
     var bubble = $('.bubble'), panel = $('.panel'), msgs = $('.msgs'), input = $('textarea'), sendBtn = $('.send'), typing = $('.typing'), err = $('.err'), dot = $('.dot');
-    $('.head b').textContent = cfg.title || 'Chat'; $('.sub').textContent = cfg.subtitle || '';
+    $('.head b').textContent = cfg.title || 'Chat'; $('.sub').textContent = cfg.subtitle || ''; if (!cfg.subtitle) $('.sub').style.display = 'none';
     if (cfg.show_active !== false) { $('.on').style.display = 'block'; $('.st').style.display = 'flex'; $('.bon').style.display = 'block'; }
     input.placeholder = cfg.placeholder || 'Escribe tu mensaje…';
     $('.head img').onerror = function(){ this.parentNode.style.display = 'none'; };
@@ -92,7 +133,7 @@ export function widgetScript(base: string): string {
         (r.messages || []).forEach(function(m){
           last = m.at;
           if (m.from === 'me' && seen['local:' + m.text]) { delete seen['local:' + m.text]; seen[m.id] = 1; return; }
-          if (!seen[m.id] && m.from === 'agent') { waiting = 0; typing.style.display = 'none'; if (!open) dot.style.display = 'block'; }
+          if (!seen[m.id] && m.from === 'agent') { waiting = 0; typing.style.display = 'none'; if (!open && cfg.show_active === false) dot.style.display = 'block'; }
           add(m.from, m.text, m.id);
         });
         if (waiting && Date.now() - waiting > 45000) { waiting = 0; typing.style.display = 'none'; }

@@ -13,6 +13,8 @@ export interface WebchatConfig {
   placeholder: string;
   position: 'right' | 'left';  // esquina de la pantalla donde se coloca
   show_active: boolean;        // punto verde y «Activo ahora» en la cabecera
+  color: string;               // color del chat (#rrggbb); vacío = el color de la marca
+  style: 'solid' | 'glass';    // aspecto: liso o cristal translúcido
   allowed_origins: string[]; // dominios donde se puede usar; vacío = cualquiera
 }
 
@@ -20,11 +22,13 @@ const FILE = join(process.cwd(), 'webchat.json');
 const DEFAULTS: WebchatConfig = {
   enabled: false,
   title: 'Ignacio Jiménez',
-  subtitle: 'Te respondo en un momento',
+  subtitle: '',
   welcome: 'Hola 👋 ¿En qué te puedo ayudar?',
   placeholder: 'Escribe tu mensaje…',
   position: 'right',
   show_active: true,
+  color: '',
+  style: 'solid',
   allowed_origins: [],
 };
 
@@ -66,6 +70,8 @@ export class WebchatService {
       placeholder: txt(body.placeholder, 60, cur.placeholder) || DEFAULTS.placeholder,
       position: body.position === 'left' || body.position === 'right' ? body.position : cur.position,
       show_active: typeof body.show_active === 'boolean' ? body.show_active : cur.show_active,
+      color: typeof body.color === 'string' ? (/^#[0-9a-f]{6}$/i.test(body.color.trim()) ? body.color.trim().toLowerCase() : '') : cur.color,
+      style: body.style === 'glass' || body.style === 'solid' ? body.style : cur.style,
       // Se guarda solo el dominio: «https://www.midominio.com/contacto» → «www.midominio.com»
       allowed_origins: [...new Set(origins.map(o => String(o ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(o => /^[a-z0-9.-]+(:\d+)?$/.test(o)))].slice(0, 20),
     };

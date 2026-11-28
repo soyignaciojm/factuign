@@ -16,11 +16,12 @@ const appUrl = () => (process.env.APP_URL ?? '').replace(/\/$/, '');
 /* ── Gestión (Configuración → Chat de la web) ───────────────── */
 @Controller('webchat')
 export class WebchatAdminController {
-  constructor(private readonly svc: WebchatService) {}
+  constructor(private readonly svc: WebchatService, @Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient) {}
 
   @Get('settings')
-  get() {
-    return { config: this.svc.getConfig(), snippet: `<script src="${appUrl()}/webchat/widget.js" async></script>`, demo: `${appUrl()}/webchat/demo` };
+  async get() {
+    const { data: tenant } = await this.sb.from('tenants').select('primary_color').limit(1).maybeSingle();
+    return { config: this.svc.getConfig(), brand_color: (tenant as any)?.primary_color || '#62378e', snippet: `<script src="${appUrl()}/webchat/widget.js" async></script>`, demo: `${appUrl()}/webchat/demo` };
   }
 
   @Put('settings') @Roles(UserRole.ADMIN)
@@ -68,7 +69,7 @@ export class WebchatPublicController {
     const own = !!appUrl() && from.startsWith(appUrl());
     if (!cfg.enabled || !(own || this.svc.originAllowed(from))) return { enabled: false };
     const { data: tenant } = await this.sb.from('tenants').select('primary_color').limit(1).maybeSingle();
-    return { enabled: true, title: cfg.title, subtitle: cfg.subtitle, welcome: cfg.welcome, placeholder: cfg.placeholder, position: cfg.position, show_active: cfg.show_active, color: (tenant as any)?.primary_color || '#62378e' };
+    return { enabled: true, title: cfg.title, subtitle: cfg.subtitle, welcome: cfg.welcome, placeholder: cfg.placeholder, position: cfg.position, show_active: cfg.show_active, style: cfg.style, color: cfg.color || (tenant as any)?.primary_color || '#62378e' };
   }
 
   @Post('session')
@@ -94,7 +95,7 @@ export class WebchatPublicController {
   demo(@Res() res: Response) {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.end(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prueba del chat</title>
-<style>body{font-family:-apple-system,"Segoe UI",sans-serif;margin:0;background:#f4f4f5;color:#1f2937}main{max-width:640px;margin:0 auto;padding:60px 20px}h1{font-size:24px;margin:0 0 8px}p{line-height:1.6;color:#4b5563}</style></head>
+<style>body{font-family:-apple-system,"Segoe UI",sans-serif;margin:0;min-height:100vh;background:linear-gradient(160deg,#dbeafe 0%,#c7d2fe 45%,#e9d5ff 100%);color:#1f2937}main{max-width:640px;margin:0 auto;padding:60px 20px}h1{font-size:24px;margin:0 0 8px}p{line-height:1.6;color:#4b5563}</style></head>
 <body><main><h1>Página de prueba del chat</h1><p>Así se ve el chat en una web. Pulsa el botón redondo de la esquina de abajo y escribe como lo haría un visitante. Contesta el mismo agente que en WhatsApp y la conversación aparece en la bandeja del programa.</p>
 <p>Si no ves el botón, el chat está desactivado en Configuración → Chat de la web.</p></main>
 <script src="${appUrl()}/webchat/widget.js" async></script></body></html>`);
