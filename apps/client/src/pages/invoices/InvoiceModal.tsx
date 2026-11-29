@@ -130,7 +130,7 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
       <div className="card p-6 w-full max-w-3xl my-4">
         <div className="flex justify-between items-center mb-5">
           <h2 className="font-bold text-gray-900 text-lg">
-            {invoice ? `${typeLabel} ${invoice.invoice_number}` : `Nuevo${defaultType === 'quote' ? '' : 'a'} ${typeLabel.toLowerCase()}`}
+            {invoice ? `${typeLabel} ${invoice.invoice_number}` : `${defaultType === 'quote' ? 'Nuevo' : 'Nueva'} ${typeLabel.toLowerCase()}`}
           </h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={20}/></button>
         </div>

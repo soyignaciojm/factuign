@@ -131,3 +131,25 @@ body { background: var(--bg); color: var(--text); font-family: var(--font-sans, 
 /* `.input` no va en capa y pisaba el margen del icono de los buscadores */
 .input.pl-9 { padding-left: 2.25rem; }
 .input.pl-10 { padding-left: 2.5rem; }
+
+/* ── Fichas a rellenar (ventanas de formulario) en cristal ── */
+.app-shell .fixed.inset-0.z-50 {
+  background: color-mix(in srgb, var(--primary) 16%, rgba(15,23,42,.34));
+  -webkit-backdrop-filter: blur(7px) saturate(140%); backdrop-filter: blur(7px) saturate(140%);
+}
+.app-shell .fixed.inset-0.z-50 > div {
+  background: linear-gradient(160deg, rgba(255,255,255,.9), rgba(255,255,255,.76));
+  -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid rgba(255,255,255,.8); border-radius: 1.375rem;
+  box-shadow: 0 30px 80px rgba(15,23,42,.3), inset 0 1px 0 rgba(255,255,255,.95);
+  animation: glass-in .22s cubic-bezier(.2,.9,.3,1.15);
+}
+/* cabeceras y pies fijos dentro de la ficha: translúcidos, no blancos macizos */
+.app-shell .fixed.inset-0.z-50 > div .bg-white { background: rgba(255,255,255,.66); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.app-shell .fixed.inset-0.z-50 > div .bg-gray-50 { background: rgba(255,255,255,.5); }
+.app-shell .fixed.inset-0.z-50 > div .border-gray-100, .app-shell .fixed.inset-0.z-50 > div .border-gray-200 { border-color: rgba(15,23,42,.08); }
+.app-shell .fixed.inset-0.z-50 .input { background: rgba(255,255,255,.8); box-shadow: inset 0 1px 2px rgba(15,23,42,.04); }
+.app-shell .fixed.inset-0.z-50 .input:focus { background: #fff; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .app-shell .fixed.inset-0.z-50 > div { background: #fff; } }
+@keyframes glass-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .app-shell .fixed.inset-0.z-50 > div { animation: none; } }
