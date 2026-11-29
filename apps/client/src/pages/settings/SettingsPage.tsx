@@ -11,6 +11,7 @@ import AgendaSection from './AgendaSection';
 import ApiKeysSection from './ApiKeysSection';
 import WhatsappLinksSection from './WhatsappLinksSection';
 import WebChatSection from './WebChatSection';
+import EmailInboxCard from './EmailInboxCard';
 
 function Section({ title, desc, children }: any) {
   return (
@@ -534,6 +535,7 @@ function IntegrationsSection() {
             <div className="flex gap-2"><button type="submit" className="btn-primary text-xs py-1.5 px-3"><Save size={13}/> Guardar</button>{saved.systeme && <span className="text-emerald-600 text-xs self-center">✓</span>}</div>
           </form>
         </Card>
+        <EmailInboxCard/>
         <Card title="✉️ SMTP (Email)" configured={status?.smtp?.configured} preview={status?.smtp?.host}>
           <form className="space-y-2">
             <div className="grid grid-cols-2 gap-2">

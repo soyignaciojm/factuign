@@ -5,7 +5,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { api } from '@/lib/api';
-import { ClientCalls, ClientMeetingReports, ClientNotes, ClientProjects, ClientTrainings } from './ClientExtras';
+import { ClientCalls, ClientEmails, ClientMeetingReports, ClientNotes, ClientProjects, ClientTrainings } from './ClientExtras';
+import ClientSummary from './ClientSummary';
 import { formatDate, formatCurrency, statusBadgeClass, STATUS_LABELS } from '@/lib/utils';
 import {
   ArrowLeft, Edit2, Globe, Phone, Mail, User, Receipt,
@@ -469,6 +470,8 @@ export default function ClientDetailPage() {
         </button>
       </div>
 
+      <ClientSummary clientId={client.id}/>
+
       {/* KPIs */}
       <div className="grid grid-cols-3 gap-3 mb-5">
         <div className="card p-4">
@@ -550,6 +553,7 @@ export default function ClientDetailPage() {
 
         {/* Columna derecha: actividad */}
         <div className="col-span-2 space-y-5">
+          <ClientEmails clientId={client.id}/>
           <ClientCalls clientId={client.id}/>
           <ClientTrainings clientId={client.id}/>
           <ClientProjects clientId={client.id}/>

@@ -27,6 +27,12 @@ export const envSchema = z.object({
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
   SMTP_FROM: z.string().default('noreply@factuign.com'),
+  // Correo entrante (IMAP). Vacío = mismos datos que el correo saliente, cambiando smtp. por imap.
+  IMAP_HOST: z.string().default(''),
+  IMAP_PORT: z.string().default(''),
+  IMAP_USER: z.string().default(''),
+  IMAP_PASS: z.string().default(''),
+  IMAP_SYNC: z.string().default(''),
   APP_URL: z.string().default('http://localhost:4000'),
   LICENSE_KEY:            z.string().default(''),
   LICENSE_PUBLIC_KEY:     z.string().default(''),

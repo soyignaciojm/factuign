@@ -8,5 +8,6 @@ import { SystemeModule } from '../systeme/systeme.module';
   imports: [SystemeModule],
   controllers: [AdminConfigController],
   providers: [AdminConfigService, SupabaseAdminProvider],
+  exports: [AdminConfigService],
 })
 export class AdminConfigModule {}

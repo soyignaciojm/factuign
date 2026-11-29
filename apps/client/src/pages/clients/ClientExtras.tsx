@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatDate, formatDateTime, formatCurrency, STATUS_LABELS } from '@/lib/utils';
-import { Sparkles, StickyNote, Trash2, Loader2, Plus, CalendarDays, ClipboardList, FolderOpen, GraduationCap, Video } from 'lucide-react';
+import { Sparkles, StickyNote, Trash2, Loader2, Plus, CalendarDays, ClipboardList, FolderOpen, GraduationCap, Video, Mail, RefreshCw, Paperclip } from 'lucide-react';
 
 const ISO = /^\d{4}-\d{2}-\d{2}/;
 const shortDate = (iso: string) => {
@@ -96,6 +96,77 @@ const PROJECT_COLORS: Record<string, string> = {
   draft: 'bg-gray-100 text-gray-600', active: 'bg-blue-50 text-blue-700',
   completed: 'bg-emerald-50 text-emerald-700', cancelled: 'bg-red-50 text-red-600',
 };
+
+/* ── Correos del cliente (leídos del buzón del negocio) ───── */
+export function ClientEmails({ clientId }: { clientId: string }) {
+  const qc = useQueryClient();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const { data, isLoading } = useQuery<{ ready: boolean; emails: any[] }>({
+    queryKey: ['client-emails', clientId],
+    queryFn: () => api.get(`/email-inbox/client/${clientId}`).then(r => r.data),
+  });
+  const sync = useMutation({
+    mutationFn: () => api.post('/email-inbox/sync', { client_id: clientId }).then(r => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['client-emails', clientId] }); qc.invalidateQueries({ queryKey: ['client-summary', clientId] }); },
+  });
+  if (isLoading) return null;
+  const emails = data?.emails ?? [];
+
+  return (
+    <div className="card p-5">
+      <div className="flex items-center gap-2 mb-3">
+        <Mail size={14} className="text-gray-400"/>
+        <h3 className="font-semibold text-gray-900 text-sm">Correos</h3>
+        <span className="text-xs text-gray-400">{emails.length}</span>
+        {data?.ready && (
+          <button type="button" onClick={() => sync.mutate()} disabled={sync.isPending} className="btn-ghost text-xs py-1.5 px-3 ml-auto">
+            <RefreshCw size={12} className={sync.isPending ? 'animate-spin' : ''}/> {sync.isPending ? 'Buscando…' : 'Buscar correos'}
+          </button>
+        )}
+      </div>
+      {sync.data && !sync.data.ok && <p className="text-xs text-red-600 mb-2" role="alert">{sync.data.error}</p>}
+      {sync.data?.ok && <p className="text-xs text-gray-500 mb-2">{sync.data.saved ? `${sync.data.saved} ${sync.data.saved === 1 ? 'correo nuevo' : 'correos nuevos'}.` : 'No hay correos nuevos.'}</p>}
+
+      {!data?.ready ? (
+        <p className="text-sm text-gray-400">Los correos todavía no están activados: falta crear su tabla en la base de datos.</p>
+      ) : emails.length === 0 ? (
+        <p className="text-sm text-gray-400">No hay correos de este cliente en el buzón. Se buscan por su dirección de correo.</p>
+      ) : (
+        <ul className="divide-y divide-gray-50">
+          {emails.map(e => {
+            const open = openId === e.id;
+            return (
+              <li key={e.id} className="py-2.5">
+                <button type="button" onClick={() => setOpenId(open ? null : e.id)} aria-expanded={open} className="w-full text-left">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{e.subject || '(sin asunto)'}</p>
+                    <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${e.direction === 'in' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>
+                      {e.direction === 'in' ? 'Recibido' : 'Enviado'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    {formatDateTime(e.sent_at)}{e.attachments?.length ? ' · ' : ''}
+                    {e.attachments?.length ? <><Paperclip size={11} className="inline -mt-0.5"/> {e.attachments.length}</> : null}
+                  </p>
+                  {!open && <p className="text-sm text-gray-600 mt-1 line-clamp-2">{e.snippet}</p>}
+                </button>
+                {open && (
+                  <div className="mt-2 rounded-lg bg-gray-50 border border-gray-100 p-3">
+                    <p className="text-xs text-gray-500 mb-2 break-words">De: {e.from_addr} · Para: {e.to_addr}</p>
+                    <p className="text-sm text-gray-800 whitespace-pre-wrap break-words">{e.body || e.snippet}</p>
+                    {e.attachments?.length > 0 && (
+                      <p className="text-xs text-gray-500 mt-3">Adjuntos (están en el buzón, aquí solo el nombre): {e.attachments.map((a: any) => a.name).join(', ')}</p>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /* ── Videollamadas del cliente ────────────────────────────── */
 export function ClientCalls({ clientId }: { clientId: string }) {
