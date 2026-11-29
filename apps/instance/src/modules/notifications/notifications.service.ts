@@ -525,6 +525,36 @@ export class NotificationsService {
     }
   }
 
+  /** Correo semanal: clientes que no responden ni por WhatsApp ni por correo. */
+  async sendNoContactEmail(opts: { to: string; primaryColor?: string; appUrl: string; clients: { id: string; name: string; company: string; email: string; phone: string; days: number; attempts: number; channels: string[]; last_attempt: string; last_reply: string | null }[] }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const day = (iso: string | null) => iso ? new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'long' }) : 'nunca';
+    const n = opts.clients.length;
+    const rows = opts.clients.map(c => `<tr style="border-top:1px solid #e5e7eb;vertical-align:top">
+      <td style="padding:10px 8px 10px 0"><a href="${esc(opts.appUrl)}/clients/${esc(c.id)}" style="color:#111827;font-weight:700;text-decoration:none">${esc(c.name)}</a>${c.company ? `<br><span style="color:#6b7280;font-size:12px">${esc(c.company)}</span>` : ''}
+        <br><span style="color:#6b7280;font-size:12px">${[c.phone, c.email].filter(Boolean).map(esc).join(' · ')}</span></td>
+      <td style="padding:10px 8px;white-space:nowrap"><span style="display:inline-block;background:#fee2e2;color:#b91c1c;font-weight:700;font-size:12px;padding:3px 8px;border-radius:999px">${c.days} días sin responder</span></td>
+      <td style="padding:10px 0 10px 8px;color:#374151;font-size:13px">${c.attempts} ${c.attempts === 1 ? 'intento' : 'intentos'} por ${esc(c.channels.join(' y '))}<br><span style="color:#6b7280">Último intento: ${esc(day(c.last_attempt))} · Su última respuesta: ${esc(day(c.last_reply))}</span></td></tr>`).join('');
+    const body = n
+      ? `<p style="margin:0 0 14px">${n === 1 ? 'Este cliente no ha contestado' : `Estos ${n} clientes no han contestado`} ni por WhatsApp ni por correo desde hace una semana o más:</p>
+  <table cellpadding="0" cellspacing="0" width="100%" style="font-size:14px">${rows}</table>
+  <p style="margin:16px 0 0;color:#6b7280;font-size:12px">Salen de la lista solos en cuanto contestan. Si a alguno ya no hay que perseguirle, márcalo como «Congelado» o «No quiere la formación» en su ficha.</p>`
+      : '<p style="margin:0">Esta semana no hay ningún cliente en «no contacto».</p>';
+    const color = opts.primaryColor ?? '#6366f1';
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;margin:0 auto"><tr><td style="background:#b91c1c;border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Resumen semanal</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${n ? `${n} ${n === 1 ? 'cliente' : 'clientes'} en NO CONTACTO` : 'Ningún cliente en no contacto'}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  ${body}
+  <p style="margin:18px 0 0"><a href="${esc(opts.appUrl)}/clients" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Ver clientes</a></p>
+</td></tr></table></body></html>`;
+    await this.send(opts.to, n ? `NO CONTACTO: ${n} ${n === 1 ? 'cliente no responde' : 'clientes no responden'}` : 'NO CONTACTO: ninguno esta semana', html, [], 'Ignacio Jiménez');
+    this.logger.log(`No-contact weekly email → ${opts.to} (${n})`);
+  }
+
   /** Aviso de seguridad: el agente ha bloqueado a un contacto, o un cliente no ha conseguido verificar su identidad. */
   async sendSecurityAlertEmail(opts: { to: string; primaryColor?: string; kind: 'blocked' | 'verify_failed'; who: string; phone: string; isClient: boolean; reason: string; detail: string; inboxUrl: string }) {
     if (!this.getTransporter()) return;

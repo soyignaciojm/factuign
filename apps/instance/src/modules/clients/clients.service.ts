@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { SupabaseService } from '../../common/supabase.service';
+import { ClientSummaryService } from './client-summary.service';
 import { CreateClientDto, UpdateClientDto } from './dto/client.dto';
 
 @Injectable()
 export class ClientsService {
-  constructor(private sb: SupabaseService) {}
+  constructor(private sb: SupabaseService, private summaries: ClientSummaryService) {}
 
   /**
    * Qué es cada cliente: de proyecto (tiene algún proyecto a su nombre) y/o alumno (está en alguna formación,
@@ -33,11 +34,13 @@ export class ClientsService {
   async list(tenantId: string, q: any) {
     const tagIds = typeof q.tags === 'string' && q.tags.length > 0 ? q.tags.split(',') : undefined;
     const seg = await this.segments(tenantId);
-    const segment: string = ['project', 'training', 'none'].includes(q.segment) ? q.segment : '';
+    const segment: string = ['project', 'training', 'none', 'no_contact'].includes(q.segment) ? q.segment : '';
+    // Clientes que no responden (automático); los congelados o que no quieren la formación no cuentan.
+    const silent = new Map<string, any>(((await this.summaries.noContactClients(tenantId).catch(() => [])) as any[]).map(c => [c.id, c] as [string, any]));
     const decorate = (res: any) => ({
       ...res,
-      data: (res.data ?? []).map((c: any) => ({ ...c, client_projects: seg.projects.get(c.id) ?? [], client_trainings: seg.trainings.get(c.id) ?? [] })),
-      counts: { project: seg.projects.size, training: seg.trainings.size },
+      data: (res.data ?? []).map((c: any) => ({ ...c, client_projects: seg.projects.get(c.id) ?? [], client_trainings: seg.trainings.get(c.id) ?? [], no_contact: silent.has(c.id) ? { days: silent.get(c.id)!.days, attempts: silent.get(c.id)!.attempts } : null })),
+      counts: { project: seg.projects.size, training: seg.trainings.size, no_contact: silent.size },
     });
     const empty = () => decorate({ data: [], total: 0, page: q.page ?? 1, limit: q.limit ?? 20 });
 
@@ -48,7 +51,7 @@ export class ClientsService {
       clientIds = [...new Set((matches ?? []).map((m: any) => m.client_id))] as string[];
       if (clientIds.length === 0) return empty();
     }
-    const inSegment = segment === 'project' ? [...seg.projects.keys()] : segment === 'training' ? [...seg.trainings.keys()] : undefined;
+    const inSegment = segment === 'project' ? [...seg.projects.keys()] : segment === 'training' ? [...seg.trainings.keys()] : segment === 'no_contact' ? [...silent.keys()] : undefined;
     if (inSegment) {
       clientIds = clientIds ? clientIds.filter(id => inSegment.includes(id)) : inSegment;
       if (clientIds.length === 0) return empty();

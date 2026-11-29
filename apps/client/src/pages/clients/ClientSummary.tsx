@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
-import { Check, Circle, AlertTriangle, Clock, Info, Snowflake, Ban, CircleCheck, GraduationCap, Briefcase, Loader2 } from 'lucide-react';
+import { Check, Circle, AlertTriangle, Clock, Info, Snowflake, Ban, CircleCheck, GraduationCap, Briefcase, Loader2, PhoneOff } from 'lucide-react';
 
 type Status = 'active' | 'frozen' | 'not_interested';
 interface Pending { kind: string; text: string; date: string | null; days: number | null; severity: 'late' | 'soon' | 'info'; link: string; }
 interface Enrollment { id: string; name: string; start: string | null; state: 'upcoming' | 'done'; steps: { label: string; done: boolean; detail: string }[]; closed: boolean; missing: string; }
 interface Summary {
+  no_contact: { since: string; last_attempt: string; days: number; attempts: number; channels: string[]; last_reply: string | null } | null;
   type: 'student' | 'project' | 'both' | 'contact'; status: Status; status_note: string; headline: string; blocked: boolean;
   no_interest: { about: string; reason: string; detail: string } | null;
   pending: Pending[]; pending_total: number; enrollments: Enrollment[];
@@ -51,7 +52,20 @@ export default function ClientSummary({ clientId }: { clientId: string }) {
   const f = s.facts;
 
   return (
-    <section className="card p-5 mb-5" aria-label="Resumen del cliente">
+    <section className={`card p-5 mb-5 ${s.no_contact ? 'border-2 border-red-300' : ''}`} aria-label="Resumen del cliente">
+      {s.no_contact && (
+        <div className="-mt-1 mb-4 rounded-lg bg-red-600 text-white px-4 py-3 flex items-start gap-3" role="alert">
+          <PhoneOff size={20} className="mt-0.5 shrink-0" aria-hidden="true"/>
+          <div>
+            <p className="font-bold tracking-wide">NO CONTACTO</p>
+            <p className="text-sm text-red-50">
+              No responde desde hace {s.no_contact.days} días: {s.no_contact.attempts} {s.no_contact.attempts === 1 ? 'intento' : 'intentos'} por {s.no_contact.channels.join(' y ')},
+              el último el {formatDate(s.no_contact.last_attempt)}. {s.no_contact.last_reply ? `Su último mensaje fue el ${formatDate(s.no_contact.last_reply)}.` : 'Nunca ha contestado.'}
+            </p>
+            <p className="text-xs text-red-100 mt-1">Se quita solo en cuanto conteste. Si ya no hay que insistirle, márcalo como «Congelado» o «No quiere la formación».</p>
+          </div>
+        </div>
+      )}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap mb-2">
@@ -60,6 +74,7 @@ export default function ClientSummary({ clientId }: { clientId: string }) {
               {s.type === 'project' ? <Briefcase size={12}/> : <GraduationCap size={12}/>} {TYPE[s.type]}
             </span>
             <span className={`text-xs font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${st.cls}`}><st.Icon size={12}/> {st.label}</span>
+            {s.no_contact && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-red-600 text-white">NO CONTACTO</span>}
             {s.blocked && <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-red-100 text-red-700">Bloqueado en el chat</span>}
           </div>
           <p className="text-base font-semibold text-gray-900 leading-snug">{s.headline}</p>

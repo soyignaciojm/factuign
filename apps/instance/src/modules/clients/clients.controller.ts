@@ -9,6 +9,7 @@ import type { AuthUser } from '../auth/types';
 export class ClientsController {
   constructor(private svc: ClientsService, private summarySvc: ClientSummaryService) {}
   @Get()                list(@CurrentUser() u: AuthUser, @Query() q: any)                           { return this.svc.list(u.tenantId, q); }
+  @Get('no-contact')    noContact(@CurrentUser() u: AuthUser)                                        { return this.summarySvc.noContactClients(u.tenantId); }
   @Get(':id/summary')   summary(@CurrentUser() u: AuthUser, @Param('id') id: string)                { return this.summarySvc.summary(u.tenantId, id); }
   @Put(':id/status')    status(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.summarySvc.setStatus(u.tenantId, id, body ?? {}); }
   @Get(':id')           get(@CurrentUser() u: AuthUser, @Param('id') id: string)                    { return this.svc.get(u.tenantId, id); }

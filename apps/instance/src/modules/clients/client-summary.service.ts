@@ -1,9 +1,12 @@
-import { Injectable, Inject, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Inject, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { NotificationsService } from '../notifications/notifications.service';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { trainingStart, studentIds } from '../projects/training-history';
 
 export type ClientStatus = 'active' | 'frozen' | 'not_interested';
+export interface NoContact { since: string; last_attempt: string; days: number; attempts: number; channels: string[]; last_reply: string | null; }
 const STATUSES: ClientStatus[] = ['active', 'frozen', 'not_interested'];
 
 type Severity = 'late' | 'soon' | 'info';
@@ -24,7 +27,88 @@ const niceDate = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split('-'
  */
 @Injectable()
 export class ClientSummaryService {
-  constructor(@Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient) {}
+  private readonly logger = new Logger(ClientSummaryService.name);
+
+  constructor(@Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient, private readonly notifications: NotificationsService) {}
+
+  /* ── NO CONTACTO: clientes que no responden ni por WhatsApp ni por correo ── */
+
+  /**
+   * Un cliente está en «no contacto» cuando se le ha escrito (por WhatsApp o por correo), no ha contestado
+   * por ningún canal desde entonces y han pasado al menos NO_CONTACT_DAYS días.
+   * Solo cuentan como intento los mensajes nuestros enviados más de 12 h después de su último mensaje:
+   * la respuesta que cierra una conversación no es un intento sin contestar.
+   * No se aplica a los clientes marcados a mano como congelados o que no quieren la formación.
+   */
+  static readonly NO_CONTACT_DAYS = 7;
+
+  async noContact(tenantId: string): Promise<Map<string, NoContact>> {
+    const out = new Map<string, NoContact>();
+    const since = new Date(Date.now() - 120 * 86400000).toISOString();
+    const { data: convs } = await this.sb.from('whatsapp_conversations').select('id, client_id, phone').eq('tenant_id', tenantId).not('client_id', 'is', null);
+    const convIds = ((convs ?? []) as any[]).map(c => c.id);
+    const msgsRes = convIds.length
+      ? await this.sb.from('whatsapp_messages').select('conversation_id, direction, created_at').in('conversation_id', convIds).gte('created_at', since).order('created_at', { ascending: true }).limit(5000)
+      : { data: [], error: null };
+    const emailsRes = await this.sb.from('client_emails').select('client_id, direction, sent_at').eq('tenant_id', tenantId).gte('sent_at', since).order('sent_at', { ascending: true }).limit(5000);
+
+    type Ev = { at: number; inbound: boolean; channel: 'WhatsApp' | 'Chat web' | 'Correo' };
+    const byClient = new Map<string, Ev[]>();
+    const push = (cid: string, e: Ev) => byClient.set(cid, [...(byClient.get(cid) ?? []), e]);
+    const convOf = new Map(((convs ?? []) as any[]).map(c => [c.id, c]));
+    for (const m of ((msgsRes.data ?? []) as any[])) {
+      const c: any = convOf.get(m.conversation_id); if (!c) continue;
+      push(c.client_id, { at: Date.parse(m.created_at), inbound: m.direction === 'inbound', channel: String(c.phone).startsWith('web:') ? 'Chat web' : 'WhatsApp' });
+    }
+    for (const e of (emailsRes.error ? [] : (emailsRes.data ?? [])) as any[]) push(e.client_id, { at: Date.parse(e.sent_at), inbound: e.direction === 'in', channel: 'Correo' });
+
+    for (const [cid, list] of byClient) {
+      list.sort((a, b) => a.at - b.at);
+      const lastIn = [...list].reverse().find(e => e.inbound)?.at ?? 0;
+      // Intentos sin respuesta: lo que le hemos enviado después de su último mensaje, pasadas 12 h de este.
+      const attempts = list.filter(e => !e.inbound && e.at > lastIn + (lastIn ? 12 * 3600000 : 0));
+      if (!attempts.length) continue;
+      const lastTry = attempts[attempts.length - 1].at;
+      const days = Math.floor((Date.now() - lastTry) / 86400000);
+      if (days < ClientSummaryService.NO_CONTACT_DAYS) continue;
+      out.set(cid, {
+        since: new Date(attempts[0].at).toISOString(), last_attempt: new Date(lastTry).toISOString(), days,
+        attempts: attempts.length, channels: [...new Set(attempts.map(a => a.channel))],
+        last_reply: lastIn ? new Date(lastIn).toISOString() : null,
+      });
+    }
+    return out;
+  }
+
+  /** Clientes en «no contacto» (sin los congelados ni los que no quieren la formación), los que más tiempo llevan primero. */
+  async noContactClients(tenantId: string) {
+    const map = await this.noContact(tenantId);
+    if (!map.size) return [];
+    const { data } = await this.sb.from('clients').select('id, name, company, email, phone_whatsapp, custom_data').eq('tenant_id', tenantId).in('id', [...map.keys()]);
+    return ((data ?? []) as any[])
+      .filter(c => !['frozen', 'not_interested'].includes(c.custom_data?.status))
+      .map(c => ({ id: c.id, name: c.name, company: c.company ?? '', email: c.email ?? '', phone: c.phone_whatsapp ?? '', ...map.get(c.id)! }))
+      .sort((a, b) => b.days - a.days);
+  }
+
+  /** Cada lunes a las 8:30: correo con los clientes que siguen sin dar señales. Si no hay ninguno, no se envía nada. */
+  @Cron('0 30 8 * * 1', { timeZone: 'Europe/Madrid' })
+  async weeklyNoContact(force = false): Promise<{ sent: boolean; clients: number }> {
+    try {
+      const { data: tenant } = await this.sb.from('tenants').select('id, email, primary_color').limit(1).maybeSingle();
+      if (!tenant) return { sent: false, clients: 0 };
+      const clients = await this.noContactClients((tenant as any).id);
+      if (!clients.length && !force) return { sent: false, clients: 0 };
+      const to = process.env.LEAD_NOTIFY_EMAIL || (tenant as any).email;
+      if (!to) return { sent: false, clients: clients.length };
+      await this.notifications.sendNoContactEmail({ to, primaryColor: (tenant as any).primary_color ?? undefined, appUrl: (process.env.APP_URL ?? '').replace(/\/$/, ''), clients });
+      this.logger.log(`Correo semanal de «no contacto»: ${clients.length} clientes`);
+      return { sent: true, clients: clients.length };
+    } catch (e: any) {
+      this.logger.error(`weeklyNoContact: ${e.message}`);
+      return { sent: false, clients: 0 };
+    }
+  }
 
   async setStatus(tenantId: string, id: string, body: { status?: string; note?: string }) {
     if (!STATUSES.includes(body?.status as ClientStatus)) throw new BadRequestException('Estado no válido');
@@ -175,6 +259,8 @@ export class ClientSummaryService {
     const lastTraining = enrollments.find(e => e.state === 'done');
     const urgent = pending.find(p => p.severity !== 'info');
 
+    // «No contacto» es automático y solo se muestra si el cliente está activo (un congelado ya se sabe por qué calla).
+    const noContact = status === 'active' ? ((await this.noContact(tenantId)).get(id) ?? null) : null;
     let headline: string;
     if (status === 'not_interested') headline = `No quiere la formación${custom.status_note ? `: ${custom.status_note}` : noInterest?.detail ? `: ${noInterest.detail}` : '.'}`;
     else if (status === 'frozen') headline = `Cliente congelado${custom.status_note ? `: ${custom.status_note}` : ': no hay que hacer nada con él por ahora.'}`;
@@ -185,7 +271,11 @@ export class ClientSummaryService {
     else if (isProject) headline = `Cliente de proyecto sin proyectos abiertos ahora mismo.${urgent ? ` Pendiente: ${urgent.text.charAt(0).toLowerCase()}${urgent.text.slice(1)}.` : ''}`;
     else headline = urgent ? `Todavía sin proyecto ni formación. Pendiente: ${urgent.text.charAt(0).toLowerCase()}${urgent.text.slice(1)}.` : 'Todavía sin proyecto ni formación, y sin nada pendiente.';
 
+    if (noContact) {
+      headline = `NO CONTACTO: no responde desde hace ${noContact.days} días (${noContact.attempts} ${noContact.attempts === 1 ? 'intento' : 'intentos'} por ${noContact.channels.join(' y ')}${noContact.last_reply ? `; su último mensaje fue el ${niceDate(noContact.last_reply)}` : '; nunca ha contestado'}). ${headline}`;
+    }
     return {
+      no_contact: noContact,
       type, status, status_note: custom.status_note ?? '', status_at: custom.status_at ?? null,
       headline, blocked,
       no_interest: noInterest ? { at: noInterest.at, about: noInterest.about ?? '', reason: noInterest.reason ?? '', detail: noInterest.detail ?? '' } : null,

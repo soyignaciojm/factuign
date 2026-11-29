@@ -97,7 +97,7 @@ function ClientModal({ client, onClose }: { client?: Client; onClose: () => void
 
 export default function ClientsPage() {
   const [search, setSearch] = useState('');
-  const [segment, setSegment] = useState<'' | 'project' | 'training' | 'none'>('');
+  const [segment, setSegment] = useState<'' | 'project' | 'training' | 'none' | 'no_contact'>('');
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState<{ open: boolean; client?: Client }>({ open: false });
   const navigate = useNavigate();
@@ -129,10 +129,10 @@ export default function ClientsPage() {
       </div>
 
       <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Tipo de cliente">
-        {([['', 'Todos', null], ['project', 'De proyecto', data?.counts?.project], ['training', 'Alumnos de formación', data?.counts?.training], ['none', 'Sin proyecto ni formación', null]] as const).map(([k, label, n]) => (
+        {([['', 'Todos', null], ['project', 'De proyecto', data?.counts?.project], ['training', 'Alumnos de formación', data?.counts?.training], ['none', 'Sin proyecto ni formación', null], ['no_contact', 'No contacto', data?.counts?.no_contact]] as const).map(([k, label, n]) => (
           <button key={k || 'all'} type="button" aria-pressed={segment === k} onClick={() => { setSegment(k); setPage(1); }}
-            className={`text-sm px-3 py-1.5 rounded-full border ${segment === k ? 'font-semibold text-white border-transparent' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}
-            style={segment === k ? { background: 'var(--primary)' } : undefined}>
+            className={`text-sm px-3 py-1.5 rounded-full border ${segment === k ? 'font-semibold text-white border-transparent' : k === 'no_contact' && n ? 'border-red-300 text-red-700 font-semibold hover:bg-red-50' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+            style={segment === k ? { background: k === 'no_contact' ? '#dc2626' : 'var(--primary)' } : undefined}>
             {label}{typeof n === 'number' ? ` (${n})` : ''}
           </button>
         ))}
@@ -171,7 +171,14 @@ export default function ClientsPage() {
                 onClick={() => navigate(`/clients/${c.id}`)}
                 className="hover:bg-gray-50 transition-colors cursor-pointer group">
                 <td className="px-4 py-3">
-                  <div className="font-medium text-sm text-gray-900 group-hover:text-[var(--primary)] transition-colors">{c.name}</div>
+                  <div className="font-medium text-sm text-gray-900 group-hover:text-[var(--primary)] transition-colors">
+                    {c.name}
+                    {(c as any).no_contact && (
+                      <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-600 text-white" title={`No responde desde hace ${(c as any).no_contact.days} días (${(c as any).no_contact.attempts} intentos)`}>
+                        NO CONTACTO · {(c as any).no_contact.days} d
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-gray-400">{c.email}</div>
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-600">{(c as any).company ?? '—'}</td>
