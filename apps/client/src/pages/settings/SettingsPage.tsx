@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { api } from '@/lib/api';
 import { applyTheme } from '@/components/layout/ThemeProvider';
-import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy, Check, Bot, ExternalLink } from 'lucide-react';
+import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy, Check, Bot, ExternalLink, Building2, Printer, Plug, Link2, MessageCircle, CalendarDays, BookOpen, KeyRound, Sparkles, Search, UserPlus, FilePlus2, ClipboardList, Receipt, BarChart3, Mail, PenLine, Euro, RefreshCw, Lock } from 'lucide-react';
 import PdfTemplateSection from './PdfTemplateSection';
 import AiKnowledgeSection from './AiKnowledgeSection';
 import AgentSettingsSection from './AgentSettingsSection';
@@ -507,7 +507,7 @@ function IntegrationsSection() {
   return (
     <Section title="Integraciones" desc="Credenciales de servicios externos. Los cambios se aplican sin reiniciar.">
       <div className="space-y-4">
-        <Card title="💳 Stripe" configured={status?.stripe?.configured} preview={status?.stripe?.key_preview} testKey="stripe" testEp="/admin/config/test/stripe">
+        <Card title="Stripe" configured={status?.stripe?.configured} preview={status?.stripe?.key_preview} testKey="stripe" testEp="/admin/config/test/stripe">
           <form onSubmit={stripeF.handleSubmit(d => saveSection('/admin/config/stripe', d, 'stripe'))} className="space-y-2">
             <div><label className="label">Secret Key</label><input {...stripeF.register('secret_key')} type="password" className="input" placeholder="sk_live_…"/></div>
             <div><label className="label">Publishable Key</label><input {...stripeF.register('publishable_key')} className="input" placeholder="pk_live_…"/></div>
@@ -515,7 +515,7 @@ function IntegrationsSection() {
             <div className="flex gap-2"><button type="submit" className="btn-primary text-xs py-1.5 px-3"><Save size={13}/> Guardar</button>{saved.stripe && <span className="text-emerald-600 text-xs self-center">✓</span>}</div>
           </form>
         </Card>
-        <Card title="💬 YCloud (WhatsApp)" configured={status?.ycloud?.configured} preview={status?.ycloud?.key_preview} testKey="ycloud" testEp="/admin/config/test/ycloud">
+        <Card title="YCloud (WhatsApp)" configured={status?.ycloud?.configured} preview={status?.ycloud?.key_preview} testKey="ycloud" testEp="/admin/config/test/ycloud">
           <YCloudSetupGuide />
           <form onSubmit={yF.handleSubmit(d => saveSection('/admin/config/ycloud', d, 'ycloud'))} className="space-y-2">
             <div><label className="label">API Key</label><input {...yF.register('api_key')} type="password" className="input"/></div>
@@ -523,7 +523,7 @@ function IntegrationsSection() {
             <div className="flex gap-2"><button type="submit" className="btn-primary text-xs py-1.5 px-3"><Save size={13}/> Guardar</button>{saved.ycloud && <span className="text-emerald-600 text-xs self-center">✓</span>}</div>
           </form>
         </Card>
-        <Card title="🔗 Systeme.io (MCP)" configured={status?.systeme_io?.configured} preview={status?.systeme_io?.key_preview} testKey="systeme" testEp="/admin/config/test/systeme">
+        <Card title="Systeme.io (MCP)" configured={status?.systeme_io?.configured} preview={status?.systeme_io?.key_preview} testKey="systeme" testEp="/admin/config/test/systeme">
           <p className="text-xs text-gray-500">
             Conexión por MCP con tu cuenta de Systeme.io. Cada lead que capta el agente de WhatsApp se da de alta allí como contacto.
             Crea la clave en Systeme.io → Ajustes → MCP &amp; API keys → MCP keys.
@@ -536,7 +536,7 @@ function IntegrationsSection() {
           </form>
         </Card>
         <EmailInboxCard/>
-        <Card title="✉️ SMTP (Email)" configured={status?.smtp?.configured} preview={status?.smtp?.host}>
+        <Card title="SMTP (Email)" configured={status?.smtp?.configured} preview={status?.smtp?.host}>
           <form className="space-y-2">
             <div className="grid grid-cols-2 gap-2">
               <div><label className="label">Host</label><input {...smtpF.register('host')} className="input" placeholder="smtp.hostinger.com"/></div>
@@ -569,7 +569,7 @@ function IntegrationsSection() {
             </div>
           </form>
         </Card>
-        <Card title="✨ OpenAI (Informes IA)" configured={status?.openai?.configured} preview={status?.openai?.key_preview} testKey="openai" testEp="/admin/config/test/openai">
+        <Card title="OpenAI (Informes IA)" configured={status?.openai?.configured} preview={status?.openai?.key_preview} testKey="openai" testEp="/admin/config/test/openai">
           <form onSubmit={oaiF.handleSubmit(d => saveSection('/admin/config/openai', d, 'openai'))} className="space-y-2">
             <div><label className="label">API Key</label><input {...oaiF.register('api_key')} type="password" className="input" placeholder="sk-…"/></div>
             <p className="text-xs text-gray-400">Necesaria para el generador de informes de coste en Presupuestos. Usa el modelo <strong>gpt-4o</strong>.</p>
@@ -605,13 +605,13 @@ function CopyButton({ text }: { text: string }) {
 }
 
 const TOOLS = [
-  { name: 'buscar_clientes',     icon: '🔍', desc: 'Busca clientes por nombre o email' },
-  { name: 'crear_cliente',       icon: '👤', desc: 'Da de alta un cliente, detecta duplicados' },
-  { name: 'crear_presupuesto',   icon: '📄', desc: 'Crea presupuesto con líneas e IVA automático' },
-  { name: 'listar_presupuestos', icon: '📋', desc: 'Lista presupuestos filtrando por estado/cliente' },
-  { name: 'listar_facturas',     icon: '🧾', desc: 'Lista facturas filtrando por estado/cliente' },
-  { name: 'analizar_proyecto',   icon: '🤖', desc: 'Genera informe ejecutivo IA desde un briefing' },
-  { name: 'listar_informes',     icon: '📊', desc: 'Lista informes generados con enlace directo' },
+  { name: 'buscar_clientes',     icon: Search, desc: 'Busca clientes por nombre o email' },
+  { name: 'crear_cliente',       icon: UserPlus, desc: 'Da de alta un cliente, detecta duplicados' },
+  { name: 'crear_presupuesto',   icon: FilePlus2, desc: 'Crea presupuesto con líneas e IVA automático' },
+  { name: 'listar_presupuestos', icon: ClipboardList, desc: 'Lista presupuestos filtrando por estado/cliente' },
+  { name: 'listar_facturas',     icon: Receipt, desc: 'Lista facturas filtrando por estado/cliente' },
+  { name: 'analizar_proyecto',   icon: Bot, desc: 'Genera informe ejecutivo IA desde un briefing' },
+  { name: 'listar_informes',     icon: BarChart3, desc: 'Lista informes generados con enlace directo' },
 ];
 
 const EXAMPLES = [
@@ -655,7 +655,7 @@ function McpSection() {
     <div className="space-y-5">
       {/* Header */}
       <div className="flex items-center gap-4 p-5 rounded-xl border border-purple-100 bg-gradient-to-r from-purple-50 to-indigo-50">
-        <div className="w-11 h-11 rounded-xl bg-white shadow-sm flex items-center justify-center shrink-0 text-2xl">🤖</div>
+        <div className="w-11 h-11 rounded-xl bg-white shadow-sm flex items-center justify-center shrink-0 " style={{ color: 'var(--primary)' }}><Bot size={22} aria-hidden="true"/></div>
         <div className="flex-1">
           <h3 className="font-bold text-gray-900">Claude + factuIGN via MCP</h3>
           <p className="text-sm text-gray-500 mt-0.5">
@@ -673,7 +673,7 @@ function McpSection() {
         {(['connect', 'use'] as const).map(t => (
           <button key={t} onClick={() => setMcpTab(t)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${mcpTab === t ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
-            {t === 'connect' ? '🔌 Conectar' : '💬 Cómo usar'}
+            {t === 'connect' ? 'Conectar' : 'Cómo usar'}
           </button>
         ))}
       </div>
@@ -690,7 +690,7 @@ function McpSection() {
               <CopyButton text={sseUrl}/>
             </div>
             <p className="text-xs text-amber-600 mt-2 flex items-center gap-1.5">
-              🔒 La clave secreta está incluida en la URL. No la compartas con nadie.
+              <Lock size={12} className="inline -mt-0.5 mr-1" aria-hidden="true"/>La clave secreta está incluida en la URL. No la compartas con nadie.
             </p>
           </Section>
 
@@ -718,7 +718,7 @@ function McpSection() {
             <div className="grid grid-cols-2 gap-2">
               {TOOLS.map(t => (
                 <div key={t.name} className="flex items-start gap-2.5 p-3 rounded-lg bg-gray-50 border border-gray-100 hover:border-gray-200 transition-colors">
-                  <span className="text-base shrink-0 mt-0.5">{t.icon}</span>
+                  <t.icon size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--primary)' }} aria-hidden="true"/>
                   <div>
                     <div className="font-mono text-xs font-semibold text-gray-800">{t.name}</div>
                     <div className="text-xs text-gray-500 mt-0.5">{t.desc}</div>
@@ -764,14 +764,14 @@ function McpSection() {
           <Section title="Consejos" desc="Para sacar el máximo partido">
             <ul className="space-y-2.5 text-sm text-gray-700">
               {[
-                { icon: '✉️', tip: 'Proporciona siempre el email del cliente — es el identificador único para evitar duplicados.' },
-                { icon: '📝', tip: 'Para informes IA, cuanto más detallado sea el briefing (funcionalidades, plazos, tecnologías), mejor será el análisis generado.' },
-                { icon: '💶', tip: 'Indica tu tarifa por hora al pedir informes para que el presupuesto económico sea exacto.' },
-                { icon: '🔗', tip: 'Los presupuestos e informes se crean en borrador. Entra en factuIGN para revisarlos y enviarlos al cliente.' },
-                { icon: '🔄', tip: 'Puedes encadenar acciones en un solo mensaje: "crea el cliente, genera el informe y el presupuesto".' },
+                { icon: Mail, tip: 'Proporciona siempre el email del cliente — es el identificador único para evitar duplicados.' },
+                { icon: PenLine, tip: 'Para informes IA, cuanto más detallado sea el briefing (funcionalidades, plazos, tecnologías), mejor será el análisis generado.' },
+                { icon: Euro, tip: 'Indica tu tarifa por hora al pedir informes para que el presupuesto económico sea exacto.' },
+                { icon: Link2, tip: 'Los presupuestos e informes se crean en borrador. Entra en factuIGN para revisarlos y enviarlos al cliente.' },
+                { icon: RefreshCw, tip: 'Puedes encadenar acciones en un solo mensaje: "crea el cliente, genera el informe y el presupuesto".' },
               ].map((c, i) => (
                 <li key={i} className="flex gap-2.5 items-start">
-                  <span className="text-base shrink-0">{c.icon}</span>
+                  <c.icon size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--primary)' }} aria-hidden="true"/>
                   <span>{c.tip}</span>
                 </li>
               ))}
@@ -784,31 +784,33 @@ function McpSection() {
 }
 
 const TABS = [
-  { key: 'company', label: '🏢 Empresa' },
-  { key: 'pdf', label: '🖨️ Plantilla PDF' },
-  { key: 'integrations', label: '🔌 Integraciones' },
-  { key: 'agent', label: '🤖 Agente IA WhatsApp' },
-  { key: 'wa-links', label: '🔗 Enlaces de WhatsApp' },
-  { key: 'webchat', label: '💬 Chat de la web' },
-  { key: 'agenda', label: '📅 Agenda' },
-  { key: 'ai-knowledge', label: '🧠 Base de conocimiento IA' },
-  { key: 'api-keys', label: '🔑 API Keys' },
-  { key: 'mcp', label: '🤖 Claude MCP' },
+  { key: 'company', label: 'Empresa', Icon: Building2 },
+  { key: 'pdf', label: 'Plantilla PDF', Icon: Printer },
+  { key: 'integrations', label: 'Integraciones', Icon: Plug },
+  { key: 'agent', label: 'Agente IA WhatsApp', Icon: Bot },
+  { key: 'wa-links', label: 'Enlaces de WhatsApp', Icon: Link2 },
+  { key: 'webchat', label: 'Chat de la web', Icon: MessageCircle },
+  { key: 'agenda', label: 'Agenda', Icon: CalendarDays },
+  { key: 'ai-knowledge', label: 'Base de conocimiento IA', Icon: BookOpen },
+  { key: 'api-keys', label: 'API Keys', Icon: KeyRound },
+  { key: 'mcp', label: 'Claude MCP', Icon: Sparkles },
 ];
 
 export default function SettingsPage() {
   const [tab, setTab] = useState('company');
   return (
     <div className="flex h-full">
-      <aside className="w-52 flex-shrink-0 border-r border-gray-100 p-3">
-        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide px-3 mb-2">Configuración</p>
-        {TABS.map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)}
-            className={`w-full text-left px-3 py-2 rounded-lg text-sm mb-0.5 transition-colors ${tab === t.key ? 'font-semibold' : 'text-gray-600 hover:bg-gray-50'}`}
-            style={tab === t.key ? { background: 'var(--primary-light)', color: 'var(--primary)', borderLeft: '2px solid var(--primary)' } : {}}>
-            {t.label}
-          </button>
-        ))}
+      <aside className="subnav w-56 flex-shrink-0 p-3 overflow-y-auto" aria-label="Apartados de configuración">
+        <p className="subnav-title">Configuración</p>
+        <nav className="space-y-0.5">
+          {TABS.map(t => (
+            <button key={t.key} type="button" onClick={() => setTab(t.key)} aria-current={tab === t.key ? 'page' : undefined}
+              className={`w-full text-left cursor-pointer border-none ${tab === t.key ? 'sidebar-link-active' : 'sidebar-link bg-transparent'}`}>
+              <t.Icon size={17} className="shrink-0" aria-hidden="true"/>
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
       </aside>
       <main className="flex-1 overflow-y-auto p-6 space-y-5">
         {tab === 'company'      && <CompanySection/>}
