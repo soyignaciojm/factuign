@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Mail, RefreshCw, Paperclip, Loader2, UserRound, Search, ArrowLeft, Sparkles, Send } from 'lucide-react';
+import { Mail, RefreshCw, Paperclip, Loader2, UserRound, Search, ArrowLeft, Sparkles, Send, Trash2 } from 'lucide-react';
 
 interface Addr { name: string; address: string; }
 interface Msg { uid: number; subject: string; date: string; from: Addr[]; to: Addr[]; unread: boolean; has_attachments: boolean; client: { id: string; name: string } | null; draft?: 'ready' | 'sent' | null; }
@@ -77,6 +77,11 @@ function ReplyBox({ msg, initial, draftKey }: { msg: Msg; initial: Draft | null;
 }
 
 function Reader({ folder, msg, onBack }: { folder: Folder; msg: Msg; onBack: () => void }) {
+  const qc = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => api.delete('/email-inbox/message', { params: { folder, uid: msg.uid } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['email-mailbox'] }); onBack(); },
+  });
   const { data, isLoading, isError, error } = useQuery<{ key: string; draft: Draft | null; text: string; attachments: { name: string; size: number }[] }>({
     queryKey: ['email-message', folder, msg.uid],
     queryFn: () => api.get('/email-inbox/message', { params: { folder, uid: msg.uid } }).then(r => r.data),
@@ -86,7 +91,14 @@ function Reader({ folder, msg, onBack }: { folder: Folder; msg: Msg; onBack: () 
     <div className="flex-1 min-w-0 flex flex-col">
       <div className="p-5 border-b border-gray-100">
         <button type="button" onClick={onBack} className="btn-ghost text-xs py-1 px-2 mb-2 lg:hidden"><ArrowLeft size={13}/> Volver</button>
-        <h2 className="text-lg font-bold text-gray-900 break-words">{msg.subject}</h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="text-lg font-bold text-gray-900 break-words min-w-0">{msg.subject}</h2>
+          <button type="button" disabled={remove.isPending} className="btn-ghost text-xs py-1.5 px-3 text-red-600 shrink-0"
+            onClick={() => window.confirm(`¿Borrar este correo? Se mueve a la papelera de tu buzón.${msg.client ? ' La copia guardada en la ficha del cliente se conserva.' : ''}`) && remove.mutate()}>
+            {remove.isPending ? <Loader2 size={13} className="animate-spin"/> : <Trash2 size={13}/>} Borrar
+          </button>
+        </div>
+        {remove.isError && <p className="text-xs text-red-600 mt-1" role="alert">{errorText(remove.error)}</p>}
         <p className="text-sm text-gray-600 mt-1 break-words">
           <span className="text-gray-400">De:</span> {msg.from.map(a => a.name ? `${a.name} <${a.address}>` : a.address).join(', ')}
         </p>
@@ -130,6 +142,8 @@ export default function EmailsPage() {
   const [onlyClients, setOnlyClients] = useState(false);
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<Msg | null>(null);
+  const [onlyDrafts, setOnlyDrafts] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
 
   const { data, isLoading, isError, error, isFetching } = useQuery<{ account: string; messages: Msg[] }>({
     queryKey: ['email-mailbox', folder],
@@ -142,7 +156,12 @@ export default function EmailsPage() {
   });
 
   const q = search.trim().toLowerCase();
-  const list = (data?.messages ?? []).filter(m => (!onlyClients || m.client) && (!q || `${m.subject} ${who(m.from)} ${who(m.to)} ${m.client?.name ?? ''}`.toLowerCase().includes(q)));
+  const removeMany = useMutation({
+    mutationFn: async () => { for (const uid of picked) await api.delete('/email-inbox/message', { params: { folder, uid } }); },
+    onSettled: () => { setPicked([]); setOpen(null); qc.invalidateQueries({ queryKey: ['email-mailbox'] }); },
+  });
+  const drafts = (data?.messages ?? []).filter(m => m.draft === 'ready').length;
+  const list = (data?.messages ?? []).filter(m => (!onlyClients || m.client) && (!onlyDrafts || m.draft === 'ready') && (!q || `${m.subject} ${who(m.from)} ${who(m.to)} ${m.client?.name ?? ''}`.toLowerCase().includes(q)));
   const fromClients = (data?.messages ?? []).filter(m => m.client).length;
 
   return (
@@ -161,7 +180,7 @@ export default function EmailsPage() {
           </div>
           <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm mb-3" role="group" aria-label="Carpeta">
             {([['inbox', 'Recibidos'], ['sent', 'Enviados']] as const).map(([k, label]) => (
-              <button key={k} type="button" aria-pressed={folder === k} onClick={() => { setFolder(k); setOpen(null); }}
+              <button key={k} type="button" aria-pressed={folder === k} onClick={() => { setFolder(k); setOpen(null); setPicked([]); setOnlyDrafts(false); }}
                 className={`px-3 py-1.5 ${folder === k ? 'font-semibold text-white' : 'text-gray-600 hover:bg-gray-50'}`}
                 style={folder === k ? { background: 'var(--primary)' } : undefined}>
                 {label}
@@ -176,6 +195,21 @@ export default function EmailsPage() {
             <input type="checkbox" checked={onlyClients} onChange={e => setOnlyClients(e.target.checked)}/>
             Solo los de clientes ({fromClients})
           </label>
+          {folder === 'inbox' && (
+            <label className="flex items-center gap-2 text-xs text-gray-600 mt-1 cursor-pointer">
+              <input type="checkbox" checked={onlyDrafts} onChange={e => setOnlyDrafts(e.target.checked)}/>
+              Con borrador de respuesta listo ({drafts})
+            </label>
+          )}
+          {picked.length > 0 && (
+            <div className="flex items-center gap-2 mt-2">
+              <button type="button" disabled={removeMany.isPending} className="btn-ghost text-xs py-1.5 px-3 text-red-600"
+                onClick={() => window.confirm(`¿Borrar ${picked.length === 1 ? 'el correo marcado' : `los ${picked.length} correos marcados`}? Se mueven a la papelera de tu buzón.`) && removeMany.mutate()}>
+                {removeMany.isPending ? <Loader2 size={13} className="animate-spin"/> : <Trash2 size={13}/>} Borrar {picked.length} {picked.length === 1 ? 'marcado' : 'marcados'}
+              </button>
+              <button type="button" className="btn-ghost text-xs py-1.5 px-2" onClick={() => setPicked([])}>Quitar marcas</button>
+            </div>
+          )}
           {sync.data && sync.data.ok && sync.data.saved > 0 && <p className="text-xs text-emerald-700 mt-2">{sync.data.saved} {sync.data.saved === 1 ? 'correo guardado' : 'correos guardados'} en fichas de clientes.</p>}
           {sync.data && !sync.data.ok && <p className="text-xs text-red-600 mt-2" role="alert">{sync.data.error}</p>}
         </div>
@@ -188,8 +222,11 @@ export default function EmailsPage() {
           ) : list.length === 0 ? (
             <p className="p-6 text-sm text-gray-400">{(data?.messages ?? []).length === 0 ? 'No hay correos en esta carpeta.' : 'Ningún correo coincide con el filtro.'}</p>
           ) : list.map(m => (
-            <button key={m.uid} type="button" onClick={() => setOpen(m)} aria-current={open?.uid === m.uid}
-              className={`w-full text-left px-4 py-3 border-b border-gray-50 hover:bg-gray-50 ${open?.uid === m.uid ? 'bg-gray-50' : ''}`}>
+            <div key={m.uid} className={`flex items-start border-b border-gray-50 hover:bg-gray-50 ${open?.uid === m.uid ? 'bg-gray-50' : ''}`}>
+            <input type="checkbox" className="mt-4 ml-3 shrink-0" checked={picked.includes(m.uid)} aria-label={`Marcar el correo «${m.subject}»`}
+              onChange={e => setPicked(p => (e.target.checked ? [...p, m.uid] : p.filter(x => x !== m.uid)))}/>
+            <button type="button" onClick={() => setOpen(m)} aria-current={open?.uid === m.uid}
+              className="flex-1 min-w-0 text-left px-3 py-3">
               <div className="flex items-baseline justify-between gap-2">
                 <span className={`text-sm truncate ${m.unread ? 'font-bold text-gray-900' : 'font-medium text-gray-700'}`}>{folder === 'sent' ? `Para: ${who(m.to)}` : who(m.from)}</span>
                 <span className="text-[11px] text-gray-400 shrink-0">{day(m.date)}</span>
@@ -203,6 +240,7 @@ export default function EmailsPage() {
                 {m.unread && <span className="w-2 h-2 rounded-full bg-blue-500" aria-label="Sin leer"/>}
               </div>
             </button>
+            </div>
           ))}
         </div>
         <p className="px-4 py-2 text-[11px] text-gray-400 border-t border-gray-100">

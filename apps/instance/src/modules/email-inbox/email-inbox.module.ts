@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { Controller, Get, Post, Put, Body, Param, Query } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query } from '@nestjs/common';
 import { EmailInboxService } from './email-inbox.service';
 import { SupabaseAdminProvider } from '../../config/supabase.provider';
 import { AdminConfigModule } from '../admin-config/admin-config.module';
@@ -56,6 +56,16 @@ export class EmailInboxController {
   /** Envía la respuesta revisada por el usuario. */
   @Post('reply') @Roles(UserRole.ADMIN)
   reply(@Body() body: any) { return this.svc.sendDraft(Number(body?.uid) || 0, String(body?.text ?? '')); }
+
+  /** Borra un correo del buzón (va a la papelera). */
+  @Delete('message') @Roles(UserRole.ADMIN)
+  remove(@Query('folder') folder: string, @Query('uid') uid: string) {
+    return this.svc.deleteMessage(folder === 'sent' ? 'sent' : 'inbox', Number(uid) || 0);
+  }
+
+  /** Quita un correo de la ficha de un cliente. */
+  @Delete('client-email/:id') @Roles(UserRole.ADMIN)
+  removeClientEmail(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.svc.deleteClientEmail(u.tenantId, id); }
 
   @Get('client/:id')
   forClient(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.svc.forClient(u.tenantId, id); }

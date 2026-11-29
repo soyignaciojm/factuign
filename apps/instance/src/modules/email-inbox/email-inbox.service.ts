@@ -251,6 +251,43 @@ export class EmailInboxService {
     }
   }
 
+  /**
+   * Borra un correo del buzón: lo mueve a la papelera (se puede recuperar desde tu programa de correo
+   * mientras la papelera no se vacíe). Si ya estaba guardado en la ficha de un cliente, ahí se conserva.
+   */
+  async deleteMessage(folder: 'inbox' | 'sent', uid: number) {
+    if (!uid) throw new BadRequestException('Falta el correo que hay que borrar.');
+    const imap = this.client(this.getConfig());
+    try {
+      await imap.connect();
+      const trash = (await imap.list()).find(b => b.specialUse === '\\Trash')?.path;
+      const lock = await imap.getMailboxLock(await this.folderPath(imap, folder));
+      let key = '';
+      try {
+        const msg: any = await imap.fetchOne(String(uid), { envelope: true } as any, { uid: true });
+        if (!msg) throw new BadRequestException('Ese correo ya no está en el buzón.');
+        key = String(msg.envelope?.messageId || `inbox:${uid}`).slice(0, 300);
+        if (trash) await imap.messageMove(String(uid), trash, { uid: true });
+        else await imap.messageDelete(String(uid), { uid: true });
+      } finally { lock.release(); }
+      await imap.logout();
+      if (key && this.readDrafts()[key]) this.writeDraft(key, null);
+      this.logger.log(`Correo ${uid} de ${folder} ${trash ? 'movido a la papelera' : 'borrado'}`);
+      return { ok: true, trashed: !!trash };
+    } catch (e: any) {
+      try { await imap.logout(); } catch { /* ya cerrado */ }
+      if (e instanceof BadRequestException) throw e;
+      throw new BadRequestException(`No se ha podido borrar: ${e?.responseText || e?.message || 'error'}`);
+    }
+  }
+
+  /** Quita un correo de la ficha de un cliente (no lo toca en el buzón). */
+  async deleteClientEmail(tenantId: string, id: string) {
+    const { error } = await this.sb.from('client_emails').delete().eq('id', id).eq('tenant_id', tenantId);
+    if (error) throw new BadRequestException(error.message);
+    return { ok: true };
+  }
+
   /** Lee un correo entero del buzón (cabeceras incluidas). */
   private async readMessage(folder: 'inbox' | 'sent', uid: number) {
     const c = this.getConfig();

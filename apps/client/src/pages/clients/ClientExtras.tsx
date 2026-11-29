@@ -109,6 +109,10 @@ export function ClientEmails({ clientId }: { clientId: string }) {
     mutationFn: () => api.post('/email-inbox/sync', { client_id: clientId }).then(r => r.data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['client-emails', clientId] }); qc.invalidateQueries({ queryKey: ['client-summary', clientId] }); },
   });
+  const removeEmail = useMutation({
+    mutationFn: (id: string) => api.delete(`/email-inbox/client-email/${id}`),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['client-emails', clientId] }); qc.invalidateQueries({ queryKey: ['client-summary', clientId] }); },
+  });
   if (isLoading) return null;
   const emails = data?.emails ?? [];
 
@@ -157,6 +161,10 @@ export function ClientEmails({ clientId }: { clientId: string }) {
                     {e.attachments?.length > 0 && (
                       <p className="text-xs text-gray-500 mt-3">Adjuntos (están en el buzón, aquí solo el nombre): {e.attachments.map((a: any) => a.name).join(', ')}</p>
                     )}
+                    <button type="button" disabled={removeEmail.isPending} className="btn-ghost text-xs py-1 px-2 text-red-600 mt-3"
+                      onClick={() => window.confirm('¿Quitar este correo de la ficha? En tu buzón no se borra.') && removeEmail.mutate(e.id)}>
+                      <Trash2 size={12}/> Quitar de la ficha
+                    </button>
                   </div>
                 )}
               </li>
