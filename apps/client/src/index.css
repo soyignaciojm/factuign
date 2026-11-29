@@ -84,3 +84,50 @@ body { background: var(--bg); color: var(--text); font-family: var(--font-sans, 
 ::-webkit-scrollbar { width:.375rem;height:.375rem; }
 ::-webkit-scrollbar-track { background:transparent; }
 ::-webkit-scrollbar-thumb { background:color-mix(in srgb,var(--primary) 30%,#e5e7eb);border-radius:9999px; }
+
+/* ── Aspecto cristal (solo dentro de la aplicación; el portal del cliente y el login no cambian) ── */
+.app-shell {
+  position: relative; isolation: isolate;
+  background:
+    radial-gradient(60rem 40rem at 12% -10%, color-mix(in srgb, var(--primary) 26%, transparent), transparent 60%),
+    radial-gradient(50rem 36rem at 105% 8%, color-mix(in srgb, #38bdf8 22%, transparent), transparent 60%),
+    radial-gradient(46rem 34rem at 70% 110%, color-mix(in srgb, var(--primary) 18%, #f472b6 8%), transparent 62%),
+    #f3f3f9;
+}
+.app-shell .app-main { position: relative; z-index: 1; }
+.app-shell .card {
+  background: rgba(255,255,255,.62);
+  -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid rgba(255,255,255,.75); border-radius: 1.125rem;
+  box-shadow: 0 10px 34px rgba(49,46,129,.08), 0 1px 2px rgba(15,23,42,.04), inset 0 1px 0 rgba(255,255,255,.85);
+  transition: box-shadow .2s ease;
+}
+.app-shell .card .card { background: rgba(255,255,255,.55); box-shadow: 0 2px 10px rgba(49,46,129,.05), inset 0 1px 0 rgba(255,255,255,.8); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .app-shell .card { background: rgba(255,255,255,.93); } }
+.app-shell .input { background: rgba(255,255,255,.72); border: 1px solid rgba(15,23,42,.1); border-radius: .75rem; }
+.app-shell .input:focus { background: #fff; border-color: var(--primary); }
+.app-shell .btn-primary, .app-shell .btn-outline, .app-shell .btn-ghost { border-radius: .75rem; }
+.app-shell .btn-primary { box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 32%, transparent), inset 0 1px 0 rgba(255,255,255,.28); }
+.app-shell .btn-outline { background: rgba(255,255,255,.6); border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.app-shell .btn-outline:hover { background: color-mix(in srgb, var(--primary) 10%, white); }
+.app-shell .btn-ghost:hover { background: rgba(15,23,42,.06); }
+
+/* Menú lateral flotante de cristal oscuro */
+.app-shell .sidebar {
+  height: calc(100vh - 1.5rem); margin: .75rem 0 .75rem .75rem; border-radius: 1.375rem; overflow: hidden;
+  background: linear-gradient(165deg, color-mix(in srgb, var(--primary) 46%, #0b1020 54%) 0%, #0d1326 55%, color-mix(in srgb, var(--primary) 22%, #0b1020 78%) 100%);
+  border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 18px 44px rgba(15,23,42,.28), inset 0 1px 0 rgba(255,255,255,.14);
+}
+.app-shell .sidebar-link { border-radius: .75rem; color: rgba(255,255,255,.66); }
+.app-shell .sidebar-link:hover { background: rgba(255,255,255,.1); transform: translateX(2px); }
+.app-shell .sidebar-link-active {
+  border-left: none; border-radius: .75rem; color: #fff;
+  background: linear-gradient(135deg, rgba(255,255,255,.22), rgba(255,255,255,.08));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 6px 16px rgba(0,0,0,.2);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+@media (prefers-reduced-motion: reduce) { .app-shell .sidebar-link:hover { transform: none; } .app-shell .card { transition: none; } }
+/* `.input` no va en capa y pisaba el margen del icono de los buscadores */
+.input.pl-9 { padding-left: 2.25rem; }
+.input.pl-10 { padding-left: 2.5rem; }

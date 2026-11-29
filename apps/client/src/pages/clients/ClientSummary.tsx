@@ -52,17 +52,20 @@ export default function ClientSummary({ clientId }: { clientId: string }) {
   const f = s.facts;
 
   return (
-    <section className={`card p-5 mb-5 ${s.no_contact ? 'border-2 border-red-300' : ''}`} aria-label="Resumen del cliente">
+    <section className="card p-5 mb-5" aria-label="Resumen del cliente">
       {s.no_contact && (
-        <div className="-mt-1 mb-4 rounded-lg bg-red-600 text-white px-4 py-3 flex items-start gap-3" role="alert">
-          <PhoneOff size={20} className="mt-0.5 shrink-0" aria-hidden="true"/>
-          <div>
-            <p className="font-bold tracking-wide">NO CONTACTO</p>
-            <p className="text-sm text-red-50">
-              No responde desde hace {s.no_contact.days} días: {s.no_contact.attempts} {s.no_contact.attempts === 1 ? 'intento' : 'intentos'} por {s.no_contact.channels.join(' y ')},
-              el último el {formatDate(s.no_contact.last_attempt)}. {s.no_contact.last_reply ? `Su último mensaje fue el ${formatDate(s.no_contact.last_reply)}.` : 'Nunca ha contestado.'}
+        <div className="mb-4 rounded-2xl border border-red-200/80 bg-red-50/70 px-4 py-3.5 flex items-center gap-4 flex-wrap" role="alert">
+          <span className="w-10 h-10 rounded-full bg-red-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-red-300"><PhoneOff size={18} aria-hidden="true"/></span>
+          <div className="min-w-0 flex-1">
+            <p className="font-bold text-red-700 tracking-wide text-sm">NO CONTACTO</p>
+            <p className="text-sm text-red-900/80">
+              {s.no_contact.attempts} {s.no_contact.attempts === 1 ? 'intento' : 'intentos'} por {s.no_contact.channels.join(' y ')}, el último el {formatDate(s.no_contact.last_attempt)}. {s.no_contact.last_reply ? `Su último mensaje fue el ${formatDate(s.no_contact.last_reply)}.` : 'Nunca ha contestado.'}
             </p>
-            <p className="text-xs text-red-100 mt-1">Se quita solo en cuanto conteste. Si ya no hay que insistirle, márcalo como «Congelado» o «No quiere la formación».</p>
+            <p className="text-xs text-red-900/50 mt-0.5">Se quita solo en cuanto conteste. Si ya no hay que insistirle, márcalo como «Congelado» o «No quiere la formación».</p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="text-3xl font-bold text-red-600 leading-none tabular-nums">{s.no_contact.days}</p>
+            <p className="text-[11px] uppercase tracking-wide text-red-700/70 mt-1">días sin responder</p>
           </div>
         </div>
       )}
@@ -74,10 +77,9 @@ export default function ClientSummary({ clientId }: { clientId: string }) {
               {s.type === 'project' ? <Briefcase size={12}/> : <GraduationCap size={12}/>} {TYPE[s.type]}
             </span>
             <span className={`text-xs font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${st.cls}`}><st.Icon size={12}/> {st.label}</span>
-            {s.no_contact && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-red-600 text-white">NO CONTACTO</span>}
             {s.blocked && <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-red-100 text-red-700">Bloqueado en el chat</span>}
           </div>
-          <p className="text-base font-semibold text-gray-900 leading-snug">{s.headline}</p>
+          <p className="text-base font-semibold text-gray-900 leading-snug">{s.no_contact ? s.headline.replace(/^NO CONTACTO:[^]*?\)\.\s*/, '') : s.headline}</p>
           {s.no_interest && s.status !== 'not_interested' && (
             <p className="text-sm text-gray-500 mt-1">Dijo que no le interesa{s.no_interest.about ? ` «${s.no_interest.about}»` : ''}: {s.no_interest.detail}</p>
           )}
