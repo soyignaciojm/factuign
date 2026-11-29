@@ -11,6 +11,7 @@ export interface WhatsappLink {
   message: string;     // primera línea fija del mensaje; identifica el origen
   clicks: number;      // veces que se ha pulsado «Abrir WhatsApp»
   views: number;       // veces que se ha abierto la página
+  wrote?: number;      // veces que, tras pulsar, la persona llegó a escribir por WhatsApp
   created_at: string;
   code?: number;       // número corto del enlace; viaja oculto en el mensaje para identificar el origen
 }
@@ -97,7 +98,21 @@ export class WhatsappLinksService {
    * Origen de un mensaje entrante. Orden: marca invisible → clic reciente con el mismo texto →
    * (solo si es el primer mensaje de un número nuevo) único clic de los últimos 10 min → texto fijo antiguo.
    */
+  /**
+   * Origen del mensaje que acaba de llegar. Si se reconoce el enlace, además se apunta que esa persona
+   * «escribió» (así se sabe cuántos pulsaron el botón y luego no mandaron nada).
+   */
   resolveOrigin(rawText: string, isNewConversation: boolean): LinkOrigin | undefined {
+    const origin = this.matchOrigin(rawText, isNewConversation);
+    if (origin) {
+      const links = this.read();
+      const link = links.find(l => l.slug === origin.slug);
+      if (link) { link.wrote = (link.wrote ?? 0) + 1; this.write(links); }
+    }
+    return origin;
+  }
+
+  private matchOrigin(rawText: string, isNewConversation: boolean): LinkOrigin | undefined {
     const links = this.withCodes(this.read());
     const now = Date.now();
     const take = (i: number, via: LinkOrigin['via']): LinkOrigin | undefined => {
@@ -149,7 +164,8 @@ export class WhatsappLinksService {
   }
 
   list() {
-    return this.read().map(l => ({ ...l, url: `${this.baseUrl()}/wa/${l.slug}` }));
+    // «No escribieron» = pulsaron «Abrir WhatsApp» y no llegó ningún mensaje suyo.
+    return this.read().map(l => ({ ...l, wrote: l.wrote ?? 0, not_wrote: Math.max(0, (l.clicks ?? 0) - (l.wrote ?? 0)), url: `${this.baseUrl()}/wa/${l.slug}` }));
   }
 
   find(slug: string): WhatsappLink | undefined {

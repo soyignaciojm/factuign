@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import LinksStats from './LinksStats';
 import { formatDate, formatDateTime } from '@/lib/utils';
 import {
   Send, Bot, BotOff, Plus, Search, MessageSquare, ChevronLeft,
@@ -866,7 +867,7 @@ export default function WhatsAppPage() {
         {/* Header */}
         <div className="px-4 pt-4 pb-3 border-b border-gray-100 shrink-0">
           <div className="flex items-center justify-between mb-3">
-            <h1 className="font-bold text-gray-900">WhatsApp</h1>
+            <h1 className="font-bold text-gray-900">Chats</h1>
             <div className="flex gap-1">
               <button onClick={() => setView('templates')}
                 className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
@@ -886,6 +887,7 @@ export default function WhatsAppPage() {
             <input value={search} onChange={e => setSearch(e.target.value)}
               className="input pl-8 text-sm py-2" placeholder="Buscar conversación…"/>
           </div>
+          <LinksStats/>
         </div>
 
         {/* Lista */}

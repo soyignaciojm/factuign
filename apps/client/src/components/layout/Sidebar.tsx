@@ -15,7 +15,7 @@ const NAV = [
   { to: '/invoices',       icon: FileText,        label: 'Facturas'     },
   { to: '/quotes',         icon: ClipboardList,   label: 'Presupuestos' },
   { to: '/quotes/reports', icon: Sparkles,        label: 'Informes de reunión'  },
-  { to: '/whatsapp',       icon: MessageSquare,   label: 'WhatsApp'     },
+  { to: '/whatsapp',       icon: MessageSquare,   label: 'Chats'        },
   { to: '/payments',       icon: CreditCard,      label: 'Pagos'        },
 ];
 

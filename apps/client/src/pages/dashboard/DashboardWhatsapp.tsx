@@ -55,7 +55,7 @@ export default function DashboardWhatsapp() {
     <div className="card p-5">
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <MessageSquare size={16} className="text-gray-400"/>
-        <h2 className="font-semibold text-gray-900">WhatsApp</h2>
+        <h2 className="font-semibold text-gray-900">Chats</h2>
         <span className="text-xs text-gray-400">últimos 7 días</span>
         <div className="flex flex-wrap gap-1.5 ml-auto">
           {chips.map(c => (

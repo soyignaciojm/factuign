@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { Plus, Trash2, Loader2, Copy, Check, ExternalLink } from 'lucide-react';
 
 interface WaLink {
-  slug: string; label: string; message: string; clicks: number; views: number; url: string;
+  slug: string; label: string; message: string; clicks: number; views: number; wrote: number; not_wrote: number; url: string;
 }
 
 function errorText(e: any): string {
@@ -30,7 +30,7 @@ function LinkRow({ link }: { link: WaLink }) {
       <div className="flex items-center justify-between gap-3">
         <p className="font-semibold text-sm text-gray-900">{link.label}</p>
         <p className="text-xs text-gray-400 whitespace-nowrap">
-          {link.views} {link.views === 1 ? 'visita' : 'visitas'} · {link.clicks} {link.clicks === 1 ? 'clic' : 'clics'} a WhatsApp
+          {link.views} {link.views === 1 ? 'visita' : 'visitas'} · {link.clicks} {link.clicks === 1 ? 'abrió' : 'abrieron'} WhatsApp · {link.wrote} {link.wrote === 1 ? 'escribió' : 'escribieron'} · <strong className={link.not_wrote ? 'text-amber-700' : ''}>{link.not_wrote} no {link.not_wrote === 1 ? 'escribió' : 'escribieron'}</strong>
         </p>
       </div>
 
