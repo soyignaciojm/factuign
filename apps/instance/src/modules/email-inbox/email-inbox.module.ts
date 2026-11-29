@@ -1,8 +1,9 @@
 import { Module } from '@nestjs/common';
-import { Controller, Get, Post, Put, Body, Param } from '@nestjs/common';
+import { Controller, Get, Post, Put, Body, Param, Query } from '@nestjs/common';
 import { EmailInboxService } from './email-inbox.service';
 import { SupabaseAdminProvider } from '../../config/supabase.provider';
 import { AdminConfigModule } from '../admin-config/admin-config.module';
+import { ClientsModule } from '../clients/clients.module';
 import { AdminConfigService } from '../admin-config/admin-config.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -34,12 +35,34 @@ export class EmailInboxController {
   @Post('sync')
   sync(@Body() body: any) { return this.svc.sync(typeof body?.client_id === 'string' ? body.client_id : undefined); }
 
+  /** Pantalla «Correos»: últimos recibidos o enviados del buzón. */
+  @Get('mailbox')
+  mailbox(@CurrentUser() u: AuthUser, @Query('folder') folder: string, @Query('limit') limit: string) {
+    return this.svc.mailbox(u.tenantId, folder === 'sent' ? 'sent' : 'inbox', Number(limit) || 50);
+  }
+
+  @Get('message')
+  message(@Query('folder') folder: string, @Query('uid') uid: string) {
+    return this.svc.message(folder === 'sent' ? 'sent' : 'inbox', Number(uid) || 0);
+  }
+
+  /** Borrador de respuesta a un correo recibido (lo prepara con lo que se sabe del cliente). */
+  @Post('draft')
+  draft(@CurrentUser() u: AuthUser, @Body() body: any) { return this.svc.buildDraft(u.tenantId, Number(body?.uid) || 0, !!body?.force); }
+
+  @Put('draft')
+  saveDraft(@Body() body: any) { return this.svc.saveDraft(String(body?.key ?? ''), String(body?.text ?? '')); }
+
+  /** Envía la respuesta revisada por el usuario. */
+  @Post('reply') @Roles(UserRole.ADMIN)
+  reply(@Body() body: any) { return this.svc.sendDraft(Number(body?.uid) || 0, String(body?.text ?? '')); }
+
   @Get('client/:id')
   forClient(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.svc.forClient(u.tenantId, id); }
 }
 
 @Module({
-  imports: [AdminConfigModule],
+  imports: [AdminConfigModule, ClientsModule],
   controllers: [EmailInboxController],
   providers: [EmailInboxService, SupabaseAdminProvider],
   exports: [EmailInboxService],

@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import type { Tenant } from '@/types';
 import {
   LayoutDashboard, Users, FolderOpen,
-  FileText, ClipboardList, CreditCard, Settings, LogOut, Sparkles, MessageSquare,
+  FileText, ClipboardList, CreditCard, Settings, LogOut, Sparkles, MessageSquare, Mail,
 } from 'lucide-react';
 
 const NAV = [
@@ -16,6 +16,7 @@ const NAV = [
   { to: '/quotes',         icon: ClipboardList,   label: 'Presupuestos' },
   { to: '/quotes/reports', icon: Sparkles,        label: 'Informes de reunión'  },
   { to: '/whatsapp',       icon: MessageSquare,   label: 'Chats'        },
+  { to: '/emails',         icon: Mail,            label: 'Correos'      },
   { to: '/payments',       icon: CreditCard,      label: 'Pagos'        },
 ];
 

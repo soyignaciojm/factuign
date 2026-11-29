@@ -27,3 +27,4 @@ logs/
 *.db
 .DS_Store
 apps/instance/webchat.json
+apps/instance/email-drafts.json

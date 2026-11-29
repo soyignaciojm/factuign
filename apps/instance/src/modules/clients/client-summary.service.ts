@@ -118,7 +118,7 @@ export class ClientSummaryService {
       const dated = todo.filter(s => isIso(s.due_date)).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
       for (const s of dated.filter(s => daysTo(s.due_date) < 0)) add('project', `«${p.name}»: la fase «${s.name}» va con retraso`, s.due_date, `/projects/${p.id}`, 'late');
       const next = dated.find(s => daysTo(s.due_date) >= 0);
-      if (next) add('project', `«${p.name}»: siguiente fase «${next.name}»`, next.due_date, `/projects/${p.id}`);
+      if (next) add('project', `«${p.name}»: siguiente fase «${String(next.name).trim()}»${next.start_time ? ` (${String(next.start_time).slice(0, 5)}${next.end_time ? `–${String(next.end_time).slice(0, 5)}` : ''})` : ''}`, next.due_date, `/projects/${p.id}`);
       else if (todo.length && !dated.length) add('project', `«${p.name}»: ${todo.length} ${todo.length === 1 ? 'fase pendiente' : 'fases pendientes'} sin fecha`, null, `/projects/${p.id}`, 'info');
       if (isIso(p.end_date)) add('project', `Entrega de «${p.name}»`, p.end_date, `/projects/${p.id}`);
       if (p.status === 'draft') add('project', `«${p.name}» sigue en borrador (sin activar)`, null, `/projects/${p.id}`, 'info');

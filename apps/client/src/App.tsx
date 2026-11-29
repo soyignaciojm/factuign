@@ -19,6 +19,7 @@ import QuotesPage from '@/pages/invoices/QuotesPage';
 import ReportPage from '@/pages/quotes/ReportPage';
 import ReportsListPage from '@/pages/quotes/ReportsListPage';
 import WhatsAppPage from '@/pages/whatsapp/WhatsAppPage';
+import EmailsPage from '@/pages/emails/EmailsPage';
 import PaymentsPage from '@/pages/payments/PaymentsPage';
 import SettingsPage from '@/pages/settings/SettingsPage';
 import PortalInvoicePage from '@/pages/portal/PortalInvoicePage';
@@ -73,6 +74,7 @@ export default function App() {
             <Route path="quotes/report"     element={<ReportPage />} />
             <Route path="quotes/report/:id" element={<ReportPage />} />
             <Route path="whatsapp"   element={<WhatsAppPage />} />
+            <Route path="emails"     element={<EmailsPage />} />
             <Route path="payments/*" element={<PaymentsPage />} />
             <Route path="settings/*" element={<SettingsPage />} />
           </Route>

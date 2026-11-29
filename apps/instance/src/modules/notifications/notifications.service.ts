@@ -493,6 +493,38 @@ export class NotificationsService {
     this.logger.log(`Phone call request email → ${opts.to}`);
   }
 
+  /** Respuesta a un correo, escrita (o revisada) por el usuario. Devuelve el mensaje tal como salió, para archivarlo en Enviados. */
+  async sendReplyEmail(opts: { to: string; subject: string; text: string; inReplyTo?: string; references?: string }): Promise<{ ok: boolean; raw?: Buffer; messageId?: string; error?: string }> {
+    const transporter = this.getTransporter();
+    if (!transporter) return { ok: false, error: 'El correo saliente (SMTP) no está configurado.' };
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const paragraphs = String(opts.text ?? '').trim().split(/\n{2,}/).map(p => `<p style="margin:0 0 14px">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2937;font-size:15px;line-height:1.6">
+<div style="max-width:640px">${paragraphs}
+<div style="margin-top:22px">${photoSignature('')}</div></div></body></html>`;
+    const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+    const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+    const mail: any = {
+      from: { name: process.env.SMTP_FROM_NAME || 'Ignacio Jiménez', address }, to: opts.to, subject: opts.subject, html, text: String(opts.text ?? '').trim(),
+      ...(opts.inReplyTo ? { inReplyTo: opts.inReplyTo, references: [opts.references, opts.inReplyTo].filter(Boolean).join(' ') } : {}),
+    };
+    try {
+      const info: any = await transporter.sendMail(mail);
+      // Copia exacta de lo enviado, para dejarla en la carpeta de enviados del buzón.
+      let raw: Buffer | undefined;
+      try {
+        const MailComposer = require('nodemailer/lib/mail-composer');
+        raw = await new MailComposer({ ...(await this.brand(mail)), messageId: info?.messageId, date: new Date() }).compile().build();
+      } catch { /* sin copia: el correo ya ha salido */ }
+      this.logger.log(`Reply email → ${opts.to}`);
+      return { ok: true, raw, messageId: info?.messageId };
+    } catch (err: any) {
+      this.logger.error(`Reply email to ${opts.to}: ${err.message}`);
+      return { ok: false, error: err.message };
+    }
+  }
+
   /** Aviso de seguridad: el agente ha bloqueado a un contacto, o un cliente no ha conseguido verificar su identidad. */
   async sendSecurityAlertEmail(opts: { to: string; primaryColor?: string; kind: 'blocked' | 'verify_failed'; who: string; phone: string; isClient: boolean; reason: string; detail: string; inboxUrl: string }) {
     if (!this.getTransporter()) return;

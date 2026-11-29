@@ -8,6 +8,6 @@ import { SupabaseAdminProvider } from '../../config/supabase.provider';
 @Module({
   controllers: [ClientsController],
   providers: [ClientsService, ClientSummaryService, SupabaseService, SupabaseAdminProvider],
-  exports: [ClientsService],
+  exports: [ClientsService, ClientSummaryService],
 })
 export class ClientsModule {}
