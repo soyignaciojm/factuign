@@ -133,11 +133,11 @@ body { background: var(--bg); color: var(--text); font-family: var(--font-sans, 
 .input.pl-10 { padding-left: 2.5rem; }
 
 /* ── Fichas a rellenar (ventanas de formulario) en cristal ── */
-.app-shell .fixed.inset-0.z-50 {
+:is(.app-shell,.portal-shell) .fixed.inset-0.z-50 {
   background: color-mix(in srgb, var(--primary) 16%, rgba(15,23,42,.34));
   -webkit-backdrop-filter: blur(7px) saturate(140%); backdrop-filter: blur(7px) saturate(140%);
 }
-.app-shell .fixed.inset-0.z-50 > div {
+:is(.app-shell,.portal-shell) .fixed.inset-0.z-50 > div {
   background: linear-gradient(160deg, rgba(255,255,255,.9), rgba(255,255,255,.76));
   -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
   border: 1px solid rgba(255,255,255,.8); border-radius: 1.375rem;
@@ -145,11 +145,42 @@ body { background: var(--bg); color: var(--text); font-family: var(--font-sans, 
   animation: glass-in .22s cubic-bezier(.2,.9,.3,1.15);
 }
 /* cabeceras y pies fijos dentro de la ficha: translúcidos, no blancos macizos */
-.app-shell .fixed.inset-0.z-50 > div .bg-white { background: rgba(255,255,255,.66); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-.app-shell .fixed.inset-0.z-50 > div .bg-gray-50 { background: rgba(255,255,255,.5); }
-.app-shell .fixed.inset-0.z-50 > div .border-gray-100, .app-shell .fixed.inset-0.z-50 > div .border-gray-200 { border-color: rgba(15,23,42,.08); }
-.app-shell .fixed.inset-0.z-50 .input { background: rgba(255,255,255,.8); box-shadow: inset 0 1px 2px rgba(15,23,42,.04); }
-.app-shell .fixed.inset-0.z-50 .input:focus { background: #fff; }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .app-shell .fixed.inset-0.z-50 > div { background: #fff; } }
+:is(.app-shell,.portal-shell) .fixed.inset-0.z-50 > div .bg-white { background: rgba(255,255,255,.66); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+:is(.app-shell,.portal-shell) .fixed.inset-0.z-50 > div .bg-gray-50 { background: rgba(255,255,255,.5); }
+:is(.app-shell,.portal-shell) .fixed.inset-0.z-50 > div .border-gray-100, :is(.app-shell,.portal-shell) .fixed.inset-0.z-50 > div .border-gray-200 { border-color: rgba(15,23,42,.08); }
+:is(.app-shell,.portal-shell) .fixed.inset-0.z-50 .input { background: rgba(255,255,255,.8); box-shadow: inset 0 1px 2px rgba(15,23,42,.04); }
+:is(.app-shell,.portal-shell) .fixed.inset-0.z-50 .input:focus { background: #fff; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :is(.app-shell,.portal-shell) .fixed.inset-0.z-50 > div { background: #fff; } }
 @keyframes glass-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .app-shell .fixed.inset-0.z-50 > div { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :is(.app-shell,.portal-shell) .fixed.inset-0.z-50 > div { animation: none; } }
+
+/* ── Portal del cliente en cristal (usa el color de marca del negocio) ── */
+.portal-shell {
+  position: relative; isolation: isolate;
+  background:
+    radial-gradient(60rem 40rem at 8% -10%, color-mix(in srgb, var(--primary) 24%, transparent), transparent 60%),
+    radial-gradient(50rem 36rem at 105% 6%, color-mix(in srgb, #38bdf8 20%, transparent), transparent 60%),
+    radial-gradient(46rem 34rem at 60% 115%, color-mix(in srgb, var(--primary) 16%, #f472b6 8%), transparent 62%),
+    #f3f3f9;
+  background-attachment: fixed;
+}
+.portal-shell .portal-bar {
+  background: rgba(255,255,255,.6); border-color: rgba(255,255,255,.7);
+  -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: 0 4px 24px rgba(49,46,129,.06);
+}
+.portal-shell main .bg-white.rounded-2xl {
+  background: rgba(255,255,255,.68);
+  -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
+  border-color: rgba(255,255,255,.8); border-radius: 1.25rem;
+  box-shadow: 0 10px 34px rgba(49,46,129,.08), 0 1px 2px rgba(15,23,42,.04), inset 0 1px 0 rgba(255,255,255,.85);
+}
+/* tarjetas con borde de color propio (aceptar propuesta, pago recibido): se respeta su borde */
+.portal-shell main .bg-white.rounded-2xl.border-2, .portal-shell main .bg-white.rounded-2xl.border-emerald-200 { border-color: revert-layer; }
+.portal-shell main .bg-white.rounded-2xl .bg-gray-50 { background: rgba(255,255,255,.55); }
+.portal-shell main a.rounded-lg.border, .portal-shell main button.rounded-lg.border, .portal-shell .portal-bar a.rounded-lg.border { background: rgba(255,255,255,.6); border-radius: .75rem; }
+.portal-shell > .min-h-screen, .portal-shell .min-h-screen.bg-gray-50 { background: transparent; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .portal-shell main .bg-white.rounded-2xl, .portal-shell .portal-bar { background: rgba(255,255,255,.95); } }
+/* el pie del portal siempre abajo, aunque la página sea corta */
+.portal-shell { display: flex; flex-direction: column; }
+.portal-shell > main { flex: 1; }

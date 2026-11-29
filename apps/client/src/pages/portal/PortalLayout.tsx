@@ -10,8 +10,8 @@ export function PortalLayout({ company, clientId, children }: Props) {
   const primary = company?.primary_color ?? '#7c3aed';
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-100 sticky top-0 z-10">
+    <div className="portal-shell min-h-screen" style={{ ['--primary' as any]: primary }}>
+      <header className="portal-bar border-b sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-6 py-3 flex items-center gap-4">
           {clientId ? (
             <Link to={`/portal/c/${clientId}`} className="flex items-center gap-3 hover:opacity-80 transition-opacity">
@@ -41,7 +41,7 @@ export function PortalLayout({ company, clientId, children }: Props) {
         </div>
       </header>
       <main>{children}</main>
-      <footer className="border-t border-gray-100 bg-white mt-12 py-6 text-center text-xs text-gray-400">
+      <footer className="portal-bar border-t mt-12 py-6 text-center text-xs text-gray-500">
         {company?.footer_text ?? `© ${new Date().getFullYear()} ${company?.name ?? ''}`}
       </footer>
     </div>
