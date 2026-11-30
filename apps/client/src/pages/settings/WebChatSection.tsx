@@ -142,7 +142,7 @@ export default function WebChatSection() {
       <section className="space-y-2">
         <h3 className="text-sm font-semibold text-gray-900">3. Webs donde puede usarse</h3>
         <label className="label" htmlFor="wc-origins">Dominios permitidos, uno por línea</label>
-        <textarea id="wc-origins" rows={3} className="input font-mono text-xs" value={origins} onChange={e => setOrigins(e.target.value)} placeholder={'www.ignaciojm.com\nwww.klevor.io'}/>
+        <textarea id="wc-origins" rows={3} className="input font-mono text-xs" value={origins} onChange={e => setOrigins(e.target.value)} placeholder={'www.tuempresa.com\nwww.tuempresa.com'}/>
         <p className="text-xs text-gray-500">
           {origins.trim()
             ? 'El chat solo se mostrará en estos dominios (y en sus subdominios).'

@@ -3,7 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { api } from '@/lib/api';
 import { applyTheme } from '@/components/layout/ThemeProvider';
-import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy, Check, Bot, ExternalLink, Building2, Printer, Plug, Link2, MessageCircle, CalendarDays, BookOpen, KeyRound, Sparkles, Search, UserPlus, FilePlus2, ClipboardList, Receipt, BarChart3, Mail, PenLine, Euro, RefreshCw, Lock } from 'lucide-react';
+import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy, Check, Bot, ExternalLink, Building2, Printer, Plug, Link2, MessageCircle, CalendarDays, BookOpen, KeyRound, Sparkles, Search, UserPlus, FilePlus2, ClipboardList, Receipt, BarChart3, Mail, PenLine, Euro, RefreshCw, Lock, Briefcase } from 'lucide-react';
+import BusinessSection from './BusinessSection';
 import PdfTemplateSection from './PdfTemplateSection';
 import AiKnowledgeSection from './AiKnowledgeSection';
 import AgentSettingsSection from './AgentSettingsSection';
@@ -543,7 +544,7 @@ function IntegrationsSection() {
               <div><label className="label">Puerto</label><input {...smtpF.register('port')} type="number" className="input" placeholder="465"/></div>
               <div><label className="label">Usuario</label><input {...smtpF.register('user')} className="input"/></div>
               <div><label className="label">Contraseña</label><input {...smtpF.register('pass')} type="password" className="input"/></div>
-              <div className="col-span-2"><label className="label">Remitente</label><input {...smtpF.register('from')} className="input" placeholder="hi@klevor.io"/></div>
+              <div className="col-span-2"><label className="label">Remitente</label><input {...smtpF.register('from')} className="input" placeholder="Empresa <hola@tuempresa.com>"/></div>
             </div>
             <div className="flex items-center gap-2">
               <button type="button" disabled={testing.smtp || saving.smtp}
@@ -785,6 +786,7 @@ function McpSection() {
 
 const TABS = [
   { key: 'company', label: 'Empresa', Icon: Building2 },
+  { key: 'business', label: 'Negocio y agente', Icon: Briefcase },
   { key: 'pdf', label: 'Plantilla PDF', Icon: Printer },
   { key: 'integrations', label: 'Integraciones', Icon: Plug },
   { key: 'agent', label: 'Agente IA WhatsApp', Icon: Bot },
@@ -814,6 +816,7 @@ export default function SettingsPage() {
       </aside>
       <main className="flex-1 overflow-y-auto p-6 space-y-5">
         {tab === 'company'      && <CompanySection/>}
+        {tab === 'business'     && <BusinessSection/>}
         {tab === 'pdf'          && <PdfTemplateSection />}
         {tab === 'integrations' && <IntegrationsSection/>}
         {tab === 'agent'        && <AgentSettingsSection/>}

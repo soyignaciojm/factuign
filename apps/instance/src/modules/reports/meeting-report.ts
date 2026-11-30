@@ -37,7 +37,7 @@ export const MEETING_SCHEMA = obj({
   },
   responsibilities: {
     ...list(obj({
-      participant: { type: 'string', description: 'Quién lo hace: el nombre de pila de la persona de nuestro lado (por ejemplo «Ignacio») o «Cliente» para el lado del cliente.' },
+      participant: { type: 'string', description: 'Quién lo hace: el nombre de pila de la persona de nuestro lado (por ejemplo «Marta») o «Cliente» para el lado del cliente.' },
       tasks: list(obj({
         task: { type: 'string', description: 'Qué tiene que hacer, empezando por un verbo en infinitivo y con el detalle necesario («Enviar el listado de asistentes (nombre y DNI)»). Junta en una sola tarea lo que se entrega a la vez.' },
         due: { type: 'string', description: 'Fecha límite en formato YYYY-MM-DD (calcúlala: «antes del miércoles 2 de diciembre» → ese día). Si es «antes de» una fecha de inicio, el día anterior. Cadena vacía solo si no se dio ningún plazo.' },
@@ -49,7 +49,7 @@ export const MEETING_SCHEMA = obj({
     ...list(obj({
       date: { type: 'string', description: 'Fecha en formato YYYY-MM-DD' },
       what: { type: 'string', description: 'Qué ocurre ese día («Primera sesión de formación», «Sesión online de seguimiento»)' },
-      who: { type: 'string', description: 'Quién participa («Ignacio y equipo»). Cadena vacía si es de todos.' },
+      who: { type: 'string', description: 'Quién participa («Marta y equipo»). Cadena vacía si es de todos.' },
     })),
     description: 'Solo los HITOS con fecha que no son una tarea de nadie: inicio, cada sesión, entregas, seguimiento. No repitas aquí las tareas de responsibilities.',
   },

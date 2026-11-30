@@ -114,7 +114,7 @@ function NewReport() {
 function SendModal({ id, defaultTo, onClose }: { id: string; defaultTo: string; onClose: () => void }) {
   const qc = useQueryClient();
   const [to, setTo] = useState(defaultTo);
-  const [message, setMessage] = useState('Hola,\n\nOs paso el informe de la reunión con los acuerdos, lo que aporta cada uno y las próximas fechas.\n\nUn saludo,\nIgnacio');
+  const [message, setMessage] = useState('Hola,\n\nOs paso el informe de la reunión con los acuerdos, lo que aporta cada uno y las próximas fechas.\n\nUn saludo,');
   const send = useMutation({
     mutationFn: () => api.post(`/reports/meeting/${id}/send`, { to: to.split(/[,;\s]+/).filter(Boolean), message }, { timeout: 90000 }).then(r => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['report', id] }),

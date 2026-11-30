@@ -1,3 +1,7 @@
+import { BadRequestException } from '@nestjs/common';
+import { existsSync } from 'fs';
+import { join } from 'path';
+import { loadBusiness, normalizeBusiness, clearBusinessCache } from '../../common/business-profile';
 import { Injectable, Inject, NotFoundException } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
@@ -19,6 +23,20 @@ export class CompanyService {
       .eq('id', tenantId).select().single();
     if (error || !data) throw new NotFoundException('Tenant not found');
     return data;
+  }
+
+  /** Perfil del negocio. `ready` = false mientras no exista la columna `tenants.business` (migración 032). */
+  async getBusiness(tenantId: string) {
+    const { error } = await this.sb.from('tenants').select('business').eq('id', tenantId).maybeSingle();
+    return { ready: !error, profile: await loadBusiness(this.sb, tenantId), has_photo: existsSync(join(process.cwd(), 'whatsapp-links-photo.jpg')), systeme: !!process.env.SYSTEME_IO_MCP_KEY };
+  }
+
+  async setBusiness(tenantId: string, body: any) {
+    const profile = normalizeBusiness(body);
+    const { error } = await this.sb.from('tenants').update({ business: profile }).eq('id', tenantId);
+    if (error) throw new BadRequestException(/business/.test(error.message) ? 'Falta ejecutar la migración 032 (columna «business») en la base de datos.' : error.message);
+    clearBusinessCache();
+    return this.getBusiness(tenantId);
   }
 
   async getSequences(tenantId: string) {

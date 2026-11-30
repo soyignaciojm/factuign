@@ -1,3 +1,6 @@
+import { BusinessProfile, loadBusiness, normalizeBusiness } from '../../common/business-profile';
+import { existsSync } from 'fs';
+import { join } from 'path';
 import { Injectable, Logger } from '@nestjs/common';
 import { createClient } from '@supabase/supabase-js';
 import { ConfigService } from '@nestjs/config';
@@ -7,13 +10,17 @@ import axios from 'axios';
 import { meetingSteps, shortMeetingDate } from '../reports/meeting-report';
 
 /** Firma con la foto de perfil (la misma de las páginas /wa/, servida en público) para los correos a clientes. */
-function photoSignature(companyName: string): string {
+function photoSignature(companyName: string, signer = '', withPhoto = true): string {
   const base = (process.env.APP_URL ?? '').replace(/\/$/, '');
   const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const photo = base ? `<td style="padding-right:12px;vertical-align:middle"><img src="${base}/wa/foto.jpg" width="52" height="52" alt="Ignacio Jiménez" style="display:block;width:52px;height:52px;border-radius:50%;object-fit:cover"></td>` : '';
-  return `<table cellpadding="0" cellspacing="0" style="margin-top:4px"><tr>${photo}<td style="vertical-align:middle">
-    <p style="margin:0;color:#111827;font-size:14px;font-weight:600">Ignacio Jiménez</p>
-    ${companyName ? `<p style="margin:2px 0 0;color:#9ca3af;font-size:13px">${esc(companyName)}</p>` : ''}
+  // Sin persona que firme, firma la empresa (y no se repite debajo).
+  const name = signer || companyName;
+  const sub = signer ? companyName : '';
+  const photo = base && withPhoto && existsSync(join(process.cwd(), 'whatsapp-links-photo.jpg'))
+    ? `<td style="padding-right:12px;vertical-align:middle"><img src="${base}/wa/foto.jpg" width="52" height="52" alt="${esc(name)}" style="display:block;width:52px;height:52px;border-radius:50%;object-fit:cover"></td>` : '';
+  return `<table data-firma="1" cellpadding="0" cellspacing="0" style="margin-top:4px"><tr>${photo}<td style="vertical-align:middle">
+    <p style="margin:0;color:#111827;font-size:14px;font-weight:600">${esc(name)}</p>
+    ${sub ? `<p style="margin:2px 0 0;color:#9ca3af;font-size:13px">${esc(sub)}</p>` : ''}
   </td></tr></table>`;
 }
 
@@ -46,6 +53,30 @@ export class NotificationsService {
     this.logger.log(`SMTP transporter inicializado: ${host}:${port} (secure=${port === 465})`);
   }
 
+  private bizCache: { value: BusinessProfile & { company: string }; at: number } | null = null;
+  /** Perfil del negocio (quién firma, foto sí o no). Se consulta como mucho cada minuto. */
+  private async business(): Promise<BusinessProfile & { company: string }> {
+    if (this.bizCache && Date.now() - this.bizCache.at < 60000) return this.bizCache.value;
+    let value = { ...normalizeBusiness(null), company: '' };
+    try {
+      const url = process.env.SUPABASE_URL || this.config.get<string>('SUPABASE_URL');
+      const key = process.env.SUPABASE_SERVICE_KEY || this.config.get<string>('SUPABASE_SERVICE_KEY');
+      if (url && key) value = await loadBusiness(createClient(url, key));
+    } catch { /* valores por defecto */ }
+    this.bizCache = { value, at: Date.now() };
+    return value;
+  }
+  /** Firma de los correos con los datos del negocio. */
+  private async signature(company = ''): Promise<string> {
+    const b = await this.business();
+    return photoSignature(company || b.company, b.signer_name, b.show_photo);
+  }
+  /** Nombre visible del remitente: quien firma, o la empresa. */
+  private async senderName(): Promise<string> {
+    const b = await this.business();
+    return process.env.SMTP_FROM_NAME || b.signer_name || b.company || 'Avisos';
+  }
+
   private brandColor: { value: string; at: number } | null = null;
   /** Color principal de la empresa (Ajustes). Se consulta como mucho cada 10 minutos. */
   private async getBrandColor(): Promise<string | null> {
@@ -68,19 +99,21 @@ export class NotificationsService {
     // 1) Un solo color: el de la empresa sustituye al color por defecto de las plantillas.
     const color = await this.getBrandColor();
     if (color) html = html.replace(/#6366f1/gi, color);
+    const biz = await this.business();
+    const sign = (company: string) => photoSignature(company || biz.company, biz.signer_name, biz.show_photo);
     // 2) Firma con foto si la plantilla no la trae, colocada donde va la firma (no como bloque suelto al final).
-    if (!html.includes('/wa/foto.jpg')) {
+    if (!html.includes('/wa/foto.jpg') && !html.includes('data-firma')) {
       const textSignature = /<p[^>]*>\s*Un saludo,\s*<br\s*\/?>\s*<strong[^>]*>([^<]*)<\/strong>\s*<\/p>/i;
       const lastCell = /<\/td>\s*<\/tr>\s*<\/table>\s*<\/body>/i;
       const rule = '<hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">';
       if (textSignature.test(html)) {
         // Plantillas con «Un saludo, Empresa»: la firma de texto se cambia por la firma con foto.
-        html = html.replace(textSignature, (_m: string, company: string) => photoSignature(company.trim()));
+        html = html.replace(textSignature, (_m: string, company: string) => sign(company.trim()));
       } else if (lastCell.test(html)) {
         // Plantillas de una sola tarjeta: la firma va dentro de la tarjeta, al final del texto.
-        html = html.replace(lastCell, (m: string) => `${rule}${photoSignature('')}${m}`);
+        html = html.replace(lastCell, (m: string) => `${rule}${sign('')}${m}`);
       } else if (/<\/body>/i.test(html)) {
-        html = html.replace(/<\/body>/i, `<div style="max-width:600px;margin:0 auto;padding:0 28px 24px">${rule}${photoSignature('')}</div></body>`);
+        html = html.replace(/<\/body>/i, `<div style="max-width:600px;margin:0 auto;padding:0 28px 24px">${rule}${sign('')}</div></body>`);
       }
     }
     // La foto va como imagen enlazada (/wa/foto.jpg), igual que en el correo de acceso al curso.
@@ -349,12 +382,12 @@ export class NotificationsService {
   <p style="margin:0 0 18px;color:#6b7280;font-size:13px">O copia este enlace: ${esc(opts.meetLink)}</p>` : '<p style="margin:0 0 18px">Te enviaremos el enlace para conectarte antes de la reunión.</p>'}
   <p style="margin:0;color:#6b7280;font-size:13px">Si necesitas cambiar la hora, responde a este correo o escríbeme por WhatsApp.</p>
   <hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">
-  ${photoSignature(opts.companyName)}
+  ${await this.signature(opts.companyName)}
 </td></tr></table></body></html>`;
     const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
     const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
     try {
-      await transporter.sendMail({ from: { name: 'Ignacio Jiménez', address }, to: opts.to, subject: `${head} · ${opts.when}`, html });
+      await transporter.sendMail({ from: { name: await this.senderName(), address }, to: opts.to, subject: `${head} · ${opts.when}`, html });
       this.logger.log(`Call email (${opts.kind}) → ${opts.to}`);
       return true;
     } catch (err: any) {
@@ -380,7 +413,7 @@ export class NotificationsService {
   <a href="${esc(opts.inboxUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a>
   <p style="margin:20px 0 0;color:#9ca3af;font-size:12px">El agente sigue activo en esa conversación. ${esc(opts.companyName)}</p>
 </td></tr></table></body></html>`;
-    await this.send(opts.to, `WhatsApp: dudas con lo que plantea ${opts.who}`, html, [], 'Ignacio Jiménez');
+    await this.send(opts.to, `WhatsApp: dudas con lo que plantea ${opts.who}`, html);
     this.logger.log(`Handoff email → ${opts.to}`);
   }
 
@@ -402,9 +435,9 @@ export class NotificationsService {
   <p style="margin:0 0 12px;color:#6b7280;font-size:13px">Si el botón no funciona, copia esta dirección en tu navegador:<br><a href="${esc(opts.courseUrl)}" style="color:${color}">${esc(opts.courseUrl)}</a></p>` : ''}
   <p style="margin:0 0 12px">Entras con este mismo correo. Si es tu primera vez, recibirás aparte otro mensaje de la plataforma con tu contraseña; si no lo ves, mira en la carpeta de correo no deseado.</p>
   <p style="margin:0 0 4px">Si tienes cualquier problema para entrar, responde a este correo.</p>
-  ${photoSignature(opts.companyName)}
+  ${await this.signature(opts.companyName)}
 </td></tr></table></body></html>`;
-    await this.send(opts.to, `Ya tienes acceso a ${opts.course}`, html, [], 'Ignacio Jiménez');
+    await this.send(opts.to, `Ya tienes acceso a ${opts.course}`, html);
     this.logger.log(`Course access email → ${opts.to}`);
   }
 
@@ -432,9 +465,9 @@ export class NotificationsService {
   <p style="margin:0 0 12px;color:#6b7280;font-size:13px">Si el botón no funciona, copia esta dirección en tu navegador:<br><a href="${esc(opts.link)}" style="color:${color}">${esc(opts.link)}</a></p>` : ''}
   <p style="margin:0 0 4px">Si te surge cualquier imprevisto, responde a este correo o escríbeme por WhatsApp.</p>
   <hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">
-  ${photoSignature(opts.companyName)}
+  ${await this.signature(opts.companyName)}
 </td></tr></table></body></html>`;
-    await this.send(opts.to, `${opts.kind === '2h' ? 'En 2 horas' : 'Recordatorio'}: ${opts.training} empieza ${opts.when}`, html, [], 'Ignacio Jiménez');
+    await this.send(opts.to, `${opts.kind === '2h' ? 'En 2 horas' : 'Recordatorio'}: ${opts.training} empieza ${opts.when}`, html);
     this.logger.log(`Training reminder (${opts.kind}) → ${opts.to}`);
   }
 
@@ -464,7 +497,7 @@ export class NotificationsService {
     <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Enlace enviado</td><td style="padding:5px 0;word-break:break-all">${esc(opts.link) || '—'}</td></tr>
     <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Seguimiento</td><td style="padding:5px 0">${esc(when(opts.followupAt))}</td></tr>
   </table>`;
-    await this.send(opts.to, `Sin respuesta al seguimiento: ${opts.who}`, this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · seguimiento', `${esc(opts.who)} no ha contestado`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+    await this.send(opts.to, `Sin respuesta al seguimiento: ${opts.who}`, this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · seguimiento', `${esc(opts.who)} no ha contestado`, body, esc(opts.inboxUrl)));
     this.logger.log(`Followup no-reply email → ${opts.to}`);
   }
 
@@ -489,7 +522,7 @@ export class NotificationsService {
   </table>${others}
   <p style="margin:16px 0 0;color:#6b7280;font-size:12px">Cuando le hayas llamado, márcalo en la conversación («Ya le he llamado») y dejará de salir como pendiente.</p>`;
     await this.send(opts.to, `Llamar por teléfono: ${opts.who}${opts.when ? ` (${opts.when})` : ''}`,
-      this.agentNotice(color, 'WhatsApp · llamada pendiente', `Llamar a ${esc(opts.who)}`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+      this.agentNotice(color, 'WhatsApp · llamada pendiente', `Llamar a ${esc(opts.who)}`, body, esc(opts.inboxUrl)));
     this.logger.log(`Phone call request email → ${opts.to}`);
   }
 
@@ -502,11 +535,11 @@ export class NotificationsService {
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2937;font-size:15px;line-height:1.6">
 <div style="max-width:640px">${paragraphs}
-<div style="margin-top:22px">${photoSignature('')}</div></div></body></html>`;
+<div style="margin-top:22px">${await this.signature()}</div></div></body></html>`;
     const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
     const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
     const mail: any = {
-      from: { name: process.env.SMTP_FROM_NAME || 'Ignacio Jiménez', address }, to: opts.to, subject: opts.subject, html, text: String(opts.text ?? '').trim(),
+      from: { name: await this.senderName(), address }, to: opts.to, subject: opts.subject, html, text: String(opts.text ?? '').trim(),
       ...(opts.inReplyTo ? { inReplyTo: opts.inReplyTo, references: [opts.references, opts.inReplyTo].filter(Boolean).join(' ') } : {}),
     };
     try {
@@ -551,7 +584,7 @@ export class NotificationsService {
   ${body}
   <p style="margin:18px 0 0"><a href="${esc(opts.appUrl)}/clients" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Ver clientes</a></p>
 </td></tr></table></body></html>`;
-    await this.send(opts.to, n ? `NO CONTACTO: ${n} ${n === 1 ? 'cliente no responde' : 'clientes no responden'}` : 'NO CONTACTO: ninguno esta semana', html, [], 'Ignacio Jiménez');
+    await this.send(opts.to, n ? `NO CONTACTO: ${n} ${n === 1 ? 'cliente no responde' : 'clientes no responden'}` : 'NO CONTACTO: ninguno esta semana', html);
     this.logger.log(`No-contact weekly email → ${opts.to} (${n})`);
   }
 
@@ -567,7 +600,7 @@ export class NotificationsService {
   ${opts.detail ? `<blockquote style="margin:0 0 6px;padding:12px 16px;background:#f9fafb;border-left:3px solid #dc2626;border-radius:6px;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">${esc(opts.detail)}</blockquote>` : ''}
   <p style="margin:8px 0 0;color:#6b7280">${esc(opts.who)} · ${esc(opts.phone)} · ${opts.isClient ? 'es cliente' : 'no es cliente'}</p>`;
     await this.send(opts.to, blocked ? `Contacto bloqueado en WhatsApp: ${opts.who}` : `No se ha podido verificar a ${opts.who}`,
-      this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · seguridad', blocked ? `He bloqueado a ${esc(opts.who)}` : `${esc(opts.who)} no ha podido verificarse`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+      this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · seguridad', blocked ? `He bloqueado a ${esc(opts.who)}` : `${esc(opts.who)} no ha podido verificarse`, body, esc(opts.inboxUrl)));
     this.logger.log(`Security alert (${opts.kind}) → ${opts.to}`);
   }
 
@@ -579,7 +612,7 @@ export class NotificationsService {
   <p style="margin:0 0 6px"><strong>Motivo:</strong> ${esc(opts.reason)}</p>
   <blockquote style="margin:0 0 6px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${opts.primaryColor ?? '#6366f1'};border-radius:6px;white-space:pre-wrap">${esc(opts.detail)}</blockquote>
   <p style="margin:8px 0 0;color:#6b7280">${esc(opts.who)} · ${esc(opts.phone)}</p>`;
-    await this.send(opts.to, `No le interesa (${opts.reason.toLowerCase()}): ${opts.who}`, this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · motivo', `Por qué no le interesa a ${esc(opts.who)}`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+    await this.send(opts.to, `No le interesa (${opts.reason.toLowerCase()}): ${opts.who}`, this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · motivo', `Por qué no le interesa a ${esc(opts.who)}`, body, esc(opts.inboxUrl)));
     this.logger.log(`No-interest email → ${opts.to}`);
   }
 
@@ -599,7 +632,7 @@ export class NotificationsService {
   <p style="margin:0 0 18px;color:#6b7280">Teléfono: ${esc(opts.phone)}</p>
   <a href="${esc(opts.projectUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Ver la formación</a>
 </td></tr></table></body></html>`;
-    await this.send(opts.to, `Inscripción: ${opts.who} → ${opts.training}`, html, [], 'Ignacio Jiménez');
+    await this.send(opts.to, `Inscripción: ${opts.who} → ${opts.training}`, html);
     this.logger.log(`Enrollment email → ${opts.to}`);
   }
 
@@ -645,7 +678,7 @@ export class NotificationsService {
     <p style="margin:0;color:#9ca3af;font-size:13px">${esc(opts.companyName)}</p>
   </td></tr>
 </table></td></tr></table></body></html>`;
-    await this.send(opts.to, opts.pending ? `Nuevo lead por WhatsApp: ${opts.name} (pendiente de convertir)` : `Cliente de WhatsApp: ${opts.name} → ${opts.pipeline}${opts.systemeOk ? ' (enviado a Systeme.io)' : ' (NO enviado a Systeme.io)'}`, html, [], 'Ignacio Jiménez');
+    await this.send(opts.to, opts.pending ? `Nuevo lead por WhatsApp: ${opts.name} (pendiente de convertir)` : `Cliente de WhatsApp: ${opts.name} → ${opts.pipeline}${opts.systemeOk ? ' (enviado a Systeme.io)' : ' (NO enviado a Systeme.io)'}`, html);
     this.logger.log(`New lead email → ${opts.to}`);
   }
 
@@ -677,7 +710,7 @@ export class NotificationsService {
     const subject = late
       ? `Proyectos: ${late} ${late === 1 ? 'entrega con retraso' : 'entregas con retraso'}${opts.items.length > late ? ` y ${opts.items.length - late} próximas` : ''}`
       : `Proyectos: ${opts.items.length} ${opts.items.length === 1 ? 'entrega próxima' : 'entregas próximas'}`;
-    await this.send(opts.to, subject, html, [], 'Ignacio Jiménez');
+    await this.send(opts.to, subject, html);
     this.logger.log(`Project deadlines email → ${opts.to} (${opts.items.length})`);
   }
 
@@ -710,14 +743,14 @@ export class NotificationsService {
   ${agreed ? h('Lo que hemos acordado') + `<ul style="margin:0;padding-left:18px">${agreed}</ul>` : ''}
   ${steps ? h('Próximos pasos') + `<table cellpadding="0" cellspacing="0" width="100%" style="font-size:14px"><tr style="text-align:left;color:#6b7280;font-size:11px;text-transform:uppercase"><th style="padding:0 8px 6px 0">#</th><th style="padding:0 8px 6px">Qué</th><th style="padding:0 8px 6px">Quién</th><th style="padding:0 0 6px 8px">Antes del</th></tr>${steps}</table>` : ''}
   <p style="margin:24px 0 12px;color:#9ca3af;font-size:12px">${opts.pdf ? 'El informe completo va adjunto en PDF.' : ''}</p>
-  ${photoSignature('')}
+  ${await this.signature()}
 </td></tr></table></body></html>`;
     const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
     const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
     const slug = String(r.title || 'reunion').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'reunion';
     try {
       await transporter.sendMail({
-        from: { name: 'Ignacio Jiménez', address }, to: opts.to, subject: `Informe de reunión: ${r.title ?? ''}`.trim(), html,
+        from: { name: await this.senderName(), address }, to: opts.to, subject: `Informe de reunión: ${r.title ?? ''}`.trim(), html,
         attachments: opts.pdf ? [{ filename: `informe-${slug}.pdf`, content: opts.pdf, contentType: 'application/pdf' }] : [],
       });
       this.logger.log(`Meeting report email → ${opts.to.length} destinatarios`);
@@ -814,7 +847,7 @@ export class NotificationsService {
       // Con nombre visible, el buzón muestra ese nombre en lugar de la parte local de la dirección («hi»).
       const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
       // Siempre con nombre visible: sin él, el remitente sale como «hi» y Gmail lo trata peor.
-      const name = fromName || process.env.SMTP_FROM_NAME || 'Ignacio Jiménez';
+      const name = fromName || await this.senderName();
       await transporter.sendMail({ from: { name, address }, to, subject, html, attachments });
     } catch (err: any) {
       this.logger.error(`Email to ${to}: ${err.message}`);

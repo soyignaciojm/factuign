@@ -13,22 +13,22 @@ export const TRAINING_TEMPLATES = {
   invoice: {
     name: 'formacion_factura', language: 'es_ES', category: 'UTILITY',
     bodyText: 'Hola {{1}}, ya tienes reservada tu plaza en {{2}}. Aquí puedes ver tu factura y hacer el pago: {{3}} Cualquier duda, escríbeme por aquí.',
-    example: ['Laura', 'Claude para directivos', 'https://factuign.ignaciojm.cloud/portal/c/abc/invoice/def'],
+    example: ['Laura', 'Curso de ventas', 'https://factuign.ignaciojm.cloud/portal/c/abc/invoice/def'],
   },
   access: {
     name: 'formacion_acceso', language: 'es_ES', category: 'UTILITY',
     bodyText: 'Hola {{1}}, hemos recibido tu pago de {{2}}. Ya tienes acceso al curso, entra desde aquí: {{3}} Entras con el mismo correo con el que te apuntaste.',
-    example: ['Laura', 'Claude para directivos', 'https://www.klevor.io/school/course/claude'],
+    example: ['Laura', 'Curso de ventas', 'https://www.example.com/curso'],
   },
   paid: {
     name: 'formacion_pago', language: 'es_ES', category: 'UTILITY',
     bodyText: 'Hola {{1}}, hemos recibido tu pago de {{2}}. Tu plaza queda confirmada, nos vemos en la formación.',
-    example: ['Laura', 'Claude para directivos'],
+    example: ['Laura', 'Curso de ventas'],
   },
   reminder: {
     name: 'formacion_recordatorio', language: 'es_ES', category: 'UTILITY',
     bodyText: 'Hola {{1}}, te recuerdo que {{2}} empieza {{3}}. {{4}} Si tienes cualquier duda, escríbeme por aquí.',
-    example: ['Laura', 'Claude para directivos', 'mañana, jueves 10 de diciembre, a las 16:00', 'Lugar: Academia MACU, Málaga.'],
+    example: ['Laura', 'Curso de ventas', 'mañana, jueves 10 de diciembre, a las 16:00', 'Lugar: Centro de negocios, Málaga.'],
   },
 };
 

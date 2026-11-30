@@ -21,7 +21,7 @@ export interface WebchatConfig {
 const FILE = join(process.cwd(), 'webchat.json');
 const DEFAULTS: WebchatConfig = {
   enabled: false,
-  title: 'Ignacio Jiménez',
+  title: 'Atención al cliente',
   subtitle: '',
   welcome: 'Hola 👋 ¿En qué te puedo ayudar?',
   placeholder: 'Escribe tu mensaje…',
