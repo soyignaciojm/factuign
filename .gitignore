@@ -28,3 +28,6 @@ logs/
 .DS_Store
 apps/instance/webchat.json
 apps/instance/email-drafts.json
+
+# enlaces a dependencias de otra carpeta
+node_modules
