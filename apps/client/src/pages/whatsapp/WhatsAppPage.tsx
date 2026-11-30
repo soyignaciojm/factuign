@@ -852,7 +852,7 @@ export default function WhatsAppPage() {
 
   if (view === 'templates') {
     return (
-      <div className="flex h-full">
+      <div className="glass-pane flex">
         <div className="w-full max-w-md border-r border-gray-100 h-full">
           <TemplateManager onBack={() => setView('inbox')}/>
         </div>
@@ -861,7 +861,7 @@ export default function WhatsAppPage() {
   }
 
   return (
-    <div className="flex h-full bg-white">
+    <div className="glass-pane flex">
       {/* ── Columna izquierda: lista conversaciones ── */}
       <div className={`flex flex-col border-r border-gray-100 shrink-0 ${activeConv ? 'hidden md:flex w-80' : 'flex w-full md:w-80'}`}>
         {/* Header */}

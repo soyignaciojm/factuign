@@ -194,3 +194,27 @@ body { background: var(--bg); color: var(--text); font-family: var(--font-sans, 
 }
 .app-shell .subnav-title { color: rgba(255,255,255,.4); font-size: .625rem; font-weight: 600; text-transform: uppercase; letter-spacing: .12em; padding: .625rem .75rem .75rem; }
 .app-shell .subnav .sidebar-link, .app-shell .subnav .sidebar-link-active { font-family: inherit; line-height: 1.25; }
+
+/* ── Pantallas de dos columnas (Chats, Correos): un solo panel de cristal flotante ── */
+.app-shell .glass-pane {
+  position: relative; isolation: isolate; overflow: hidden;
+  margin: .75rem; height: calc(100% - 1.5rem); border-radius: 1.375rem;
+  border: 1px solid rgba(255,255,255,.75);
+  box-shadow: 0 10px 34px rgba(49,46,129,.08), 0 1px 2px rgba(15,23,42,.04), inset 0 1px 0 rgba(255,255,255,.85);
+}
+/* el desenfoque va en una capa aparte: si fuera en el panel, las ventanas emergentes de dentro quedarían recortadas */
+.app-shell .glass-pane::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(255,255,255,.58);
+  -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .app-shell .glass-pane::before { background: rgba(255,255,255,.94); } }
+.app-shell .glass-pane .bg-white { background: rgba(255,255,255,.42); }
+.app-shell .glass-pane .bg-gray-50, .app-shell .glass-pane [class*="bg-gray-50/"] { background: rgba(255,255,255,.3); }
+.app-shell .glass-pane .border-gray-100, .app-shell .glass-pane .border-gray-50, .app-shell .glass-pane .border-gray-200 { border-color: rgba(15,23,42,.07); }
+/* burbujas de mensaje y tarjetas con contenido: casi opacas para leer bien */
+.app-shell .glass-pane .rounded-2xl.bg-white, .app-shell .glass-pane .rounded-xl.bg-white { background: rgba(255,255,255,.9); box-shadow: 0 2px 8px rgba(49,46,129,.06); }
+.app-shell .glass-pane .rounded-2xl[class*="bg-[var(--primary)]"] { box-shadow: 0 4px 14px color-mix(in srgb, var(--primary) 30%, transparent); }
+.app-shell .glass-pane [class*="hover:bg-gray-50"]:hover { background: rgba(255,255,255,.5); }
+.app-shell .glass-pane [class*="bg-[var(--primary-light)]"] { background: color-mix(in srgb, var(--primary) 14%, rgba(255,255,255,.6)); }
+.input.pl-7 { padding-left: 1.75rem; }
+.input.pl-8 { padding-left: 2rem; }
