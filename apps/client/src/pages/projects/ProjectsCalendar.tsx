@@ -176,11 +176,16 @@ export default function ProjectsCalendar() {
                     {week.map(t => {
                       const inMonth = new Date(t).getUTCMonth() === cursor.m;
                       const phases = phasesByDay.get(isoOf(t)) ?? [];
-                      const shown = phases.slice(0, 4);
                       const gAll = googleByDay.get(isoOf(t)) ?? [];
-                      // Las videollamadas van primero: nunca quedan escondidas en el «+N de Google».
-                      const gEvents = [...gAll.filter(e => e.call), ...gAll.filter(e => !e.call)];
-                      const gShown = gEvents.slice(0, Math.max(3, gAll.filter(e => e.call).length));
+                      // Todo lo del día en una sola lista por hora: sesiones, videollamadas y Google mezclados. Lo que no tiene hora va al final.
+                      type Entry = { time: string; f?: (typeof phases)[number]; e?: GEvent };
+                      const entries: Entry[] = [
+                        ...phases.map(f => ({ time: f.start || '', f })),
+                        ...gAll.map(e => ({ time: e.all_day ? '' : e.start_time, e })),
+                      ].sort((x, y) => (x.time || '99:99').localeCompare(y.time || '99:99'));
+                      // Se ven 6 como mucho, pero una videollamada nunca queda escondida en el «+N más».
+                      const visible = entries.filter((x, i) => i < 6 || x.e?.call);
+                      const hidden = entries.filter(x => !visible.includes(x));
                       const googleClash = phases.some(f => !f.done && hitsGoogle(isoOf(t), f.start, f.end));
                       return (
                         <div key={t} className={`border-r border-gray-50 last:border-r-0 px-1.5 pt-1.5 pb-1.5 min-w-0 ${inMonth ? '' : 'bg-gray-50/60'}`}
@@ -192,7 +197,10 @@ export default function ProjectsCalendar() {
                           {/* Hueco que ocupan las barras de esta semana */}
                           <div style={{ height: rows.length * 26 + (rows.length ? 6 : 0) }}/>
                           <div className="space-y-1">
-                            {shown.map((f, i) => (
+                            {visible.map((x, i) => {
+                              if (x.f) {
+                                const f = x.f;
+                                return (
                               <button key={i} type="button" onClick={() => navigate(`/projects/${f.project.id}`)}
                                 title={`${f.project.name}${f.project.client?.name ? ` · ${f.project.client.name}` : ''}\n${f.name}${f.start ? ` · ${f.start}${f.end ? `–${f.end}` : ''}` : ' · sin hora'}${f.done ? ' (hecha)' : ''}${f.clash ? '\nSe pisa con otra sesión' : ''}`}
                                 className={`block w-full text-left text-[11px] leading-tight rounded px-1.5 py-1 border-l-[3px] hover:brightness-95 ${f.done ? 'opacity-60 line-through' : ''} ${f.clash ? 'ring-2 ring-red-400' : ''}`}
@@ -202,13 +210,9 @@ export default function ProjectsCalendar() {
                                   {f.start ? <span className="font-mono font-semibold text-gray-800">{f.start}{f.end ? `–${f.end}` : ''} </span> : null}{f.name}
                                 </span>
                               </button>
-                            ))}
-                            {phases.length > shown.length && (
-                              <p className="text-[11px] text-gray-400 px-1" title={phases.slice(shown.length).map(f => `${f.project.name} · ${f.name}`).join('\n')}>
-                                +{phases.length - shown.length} más
-                              </p>
-                            )}
-                            {gShown.map(e => {
+                                );
+                              }
+                              const e = x.e!;
                               const cls = e.call
                                 ? "block w-full text-left text-[11px] leading-tight rounded px-1.5 py-1 border border-emerald-200 bg-emerald-50 text-emerald-800 truncate hover:bg-emerald-100"
                                 : "block w-full text-left text-[11px] leading-tight rounded px-1.5 py-1 border border-gray-200 bg-white text-gray-700 truncate hover:bg-gray-50";
@@ -226,9 +230,9 @@ export default function ProjectsCalendar() {
                                 ? <a key={`g-${e.id}`} href={e.link} target="_blank" rel="noopener noreferrer" title={tip} className={cls}>{body}</a>
                                 : <div key={`g-${e.id}`} title={tip} className={cls}>{body}</div>;
                             })}
-                            {gEvents.length > gShown.length && (
-                              <p className="text-[11px] text-gray-400 px-1" title={gEvents.slice(gShown.length).map(e => `${e.all_day ? 'Todo el día' : e.start_time} ${e.title}`).join('\n')}>
-                                +{gEvents.length - gShown.length} de Google
+                            {hidden.length > 0 && (
+                              <p className="text-[11px] text-gray-400 px-1" title={hidden.map(x => x.f ? `${x.f.start || 'Sin hora'} ${x.f.project.name} · ${x.f.name}` : `${x.e!.all_day ? 'Todo el día' : x.e!.start_time} ${x.e!.title}`).join('\n')}>
+                                +{hidden.length} más
                               </p>
                             )}
                             {googleClash && !phases.some(f => f.clash) && (
