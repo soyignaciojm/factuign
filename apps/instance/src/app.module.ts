@@ -22,6 +22,7 @@ import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
 import { SystemeModule } from './modules/systeme/systeme.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { TasksModule } from './modules/tasks/tasks.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
 import { EmailInboxModule } from './modules/email-inbox/email-inbox.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { AdminConfigModule } from './modules/admin-config/admin-config.module';
@@ -67,6 +68,7 @@ import { TokenQueryMiddleware } from './common/token-query.middleware';
     SystemeModule,
     DashboardModule,
     TasksModule,
+    TicketsModule,
     EmailInboxModule,
     NotificationsModule,
     AdminConfigModule,
