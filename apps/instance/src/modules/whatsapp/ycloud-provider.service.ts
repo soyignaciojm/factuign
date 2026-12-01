@@ -76,6 +76,21 @@ export class YCloudProviderService {
     });
   }
 
+  /**
+   * Plantilla completa: variables del cuerpo, cabecera con imagen/vídeo/documento y botones de respuesta rápida.
+   * Es la que usan las campañas; las otras dos se mantienen para el resto del programa.
+   */
+  async sendTemplateFull(to: string, templateName: string, opts: { params?: string[]; header?: { type: 'image' | 'video' | 'document'; link: string }; payloads?: string[]; language?: string }, from = this.fromNumber) {
+    const components: any[] = [];
+    if (opts.header?.link) components.push({ type: 'header', parameters: [{ type: opts.header.type, [opts.header.type]: { link: opts.header.link } }] });
+    if (opts.params?.length) components.push({ type: 'body', parameters: opts.params.map(p => ({ type: 'text', text: p })) });
+    (opts.payloads ?? []).forEach((payload, i) => components.push({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload }] }));
+    return this.postMessage({
+      from, to, type: 'template',
+      template: { name: templateName, language: { code: opts.language ?? 'es_ES', policy: 'deterministic' }, components },
+    });
+  }
+
   async sendTemplate(to: string, templateName: string, params: string[], language = 'es_ES', from = this.fromNumber) {
     const components = params.length > 0 ? [{
       type: 'body',
@@ -89,10 +104,12 @@ export class YCloudProviderService {
   }
 
   /** Envía un mensaje multimedia (imagen/audio/documento) por URL o media_id ya subido a YCloud. */
-  async sendMedia(to: string, type: 'image' | 'audio' | 'document', mediaUrlOrId: string, caption?: string, from = this.fromNumber) {
+  async sendMedia(to: string, type: 'image' | 'audio' | 'document' | 'video', mediaUrlOrId: string, caption?: string, from = this.fromNumber) {
     const isUrl = /^https?:\/\//.test(mediaUrlOrId);
     const mediaPayload: Record<string, unknown> = isUrl ? { link: mediaUrlOrId } : { id: mediaUrlOrId };
     if (caption && type !== 'audio') mediaPayload.caption = caption;
+    // Un audio en OGG/Opus se envía como nota de voz (con la onda), no como archivo adjunto.
+    if (type === 'audio' && isUrl && /\.(ogg|opus)(\?|$)/i.test(mediaUrlOrId)) mediaPayload.voice = true;
 
     return this.postMessage({ from, to, type, [type]: mediaPayload });
   }

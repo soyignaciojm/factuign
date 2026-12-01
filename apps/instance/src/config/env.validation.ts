@@ -5,6 +5,8 @@ export const envSchema = z.object({
   SUPABASE_ANON_KEY: z.string().min(1),
   SUPABASE_SERVICE_KEY: z.string().min(1),
   JWT_SECRET: z.string().min(32),
+  // Zona horaria con la que se programan los envíos de las campañas.
+  BUSINESS_TZ: z.string().optional(),
   JWT_EXPIRY: z.string().default('15m'),
   JWT_REFRESH_EXPIRY: z.string().default('7d'),
   STRIPE_SECRET_KEY: z.string().default(''),

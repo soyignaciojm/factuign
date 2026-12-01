@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import LinksStats from './LinksStats';
+import { ChatTabs } from './CampaignsPage';
 import { formatDate, formatDateTime } from '@/lib/utils';
 import {
   Send, Bot, BotOff, Plus, Search, MessageSquare, ChevronLeft,
@@ -882,6 +883,7 @@ export default function WhatsAppPage() {
               </button>
             </div>
           </div>
+          <div className="mb-3"><ChatTabs current="chats"/></div>
           <div className="relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/>
             <input value={search} onChange={e => setSearch(e.target.value)}

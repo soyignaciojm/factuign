@@ -99,7 +99,7 @@ export class SystemeMcpService {
    * Da de alta (o reutiliza) el contacto en Systeme.io y le pone la etiqueta configurada.
    * No lanza: devuelve el motivo si algo falla, para no romper el flujo que lo llama.
    */
-  async pushContact(c: { name?: string; email: string; phone?: string; tags?: string[] }): Promise<{ ok: boolean; contactId?: number; created?: boolean; missingTags?: string[]; error?: string }> {
+  async pushContact(c: { name?: string; email: string; phone?: string; tags?: string[]; noLeadTag?: boolean }): Promise<{ ok: boolean; contactId?: number; created?: boolean; missingTags?: string[]; error?: string }> {
     const key = this.key();
     if (!key) return { ok: false, error: 'sin MCP key' };
     if (!c.email) return { ok: false, error: 'sin email' };
@@ -123,7 +123,7 @@ export class SystemeMcpService {
       if (!contactId) return { ok: false, error: 'Systeme.io no devolvió el id del contacto' };
 
       // Etiqueta general (Ajustes) + etiqueta del pipeline asignado.
-      const wanted = [...new Set([this.leadTag, ...(c.tags ?? [])].map(t => (t ?? '').trim()).filter(Boolean))];
+      const wanted = [...new Set([c.noLeadTag ? '' : this.leadTag, ...(c.tags ?? [])].map(t => (t ?? '').trim()).filter(Boolean))];
       const missingTags: string[] = [];
       for (const tagName of wanted) {
         try {
