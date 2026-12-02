@@ -165,7 +165,7 @@ export default function EmailsPage() {
   const fromClients = (data?.messages ?? []).filter(m => m.client).length;
 
   return (
-    <div className="h-full flex">
+    <div className="glass-pane flex">
       <div className={`w-full lg:w-[420px] shrink-0 border-r border-gray-100 flex flex-col bg-white ${open ? 'hidden lg:flex' : 'flex'}`}>
         <div className="p-4 border-b border-gray-100">
           <div className="flex items-center justify-between gap-2 mb-3">

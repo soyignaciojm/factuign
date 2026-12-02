@@ -17,11 +17,13 @@ import { ClientsModule } from '../clients/clients.module';
 import { GoogleCalendarModule } from '../google-calendar/google-calendar.module';
 import { AgentFollowupsModule } from '../agent-followups/agent-followups.module';
 import { InvoicesModule } from '../invoices/invoices.module';
+import { CampaignsService } from './campaigns.service';
+import { CampaignsController, CampaignsHookController } from './campaigns.controller';
 
 @Module({
   imports: [PdfModule, AiKnowledgeModule, ClientsModule, SystemeModule, InvoicesModule, forwardRef(() => GoogleCalendarModule), forwardRef(() => AgentFollowupsModule)],
-  controllers: [WhatsappController, WhatsappInboxController, WhatsappLinksController, WhatsappLinksPublicController, WebchatAdminController, WebchatPublicController],
-  providers: [WhatsappService, WhatsappInboxService, YCloudProviderService, WhatsappLinksService, WebchatService, SupabaseService, SupabaseAdminProvider],
-  exports: [WhatsappService, WhatsappInboxService, YCloudProviderService],
+  controllers: [WhatsappController, WhatsappInboxController, WhatsappLinksController, WhatsappLinksPublicController, WebchatAdminController, WebchatPublicController, CampaignsController, CampaignsHookController],
+  providers: [WhatsappService, WhatsappInboxService, YCloudProviderService, WhatsappLinksService, WebchatService, CampaignsService, SupabaseService, SupabaseAdminProvider],
+  exports: [WhatsappService, WhatsappInboxService, YCloudProviderService, CampaignsService],
 })
 export class WhatsappModule {}

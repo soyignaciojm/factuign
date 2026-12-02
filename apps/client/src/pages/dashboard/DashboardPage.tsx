@@ -1,5 +1,6 @@
 import DashboardAgenda from './DashboardAgenda';
 import DashboardWhatsapp from './DashboardWhatsapp';
+import DashboardTickets from './DashboardTickets';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatCurrency, formatDate, statusBadgeClass, STATUS_LABELS } from '@/lib/utils';
@@ -57,6 +58,8 @@ export default function DashboardPage() {
         <KPICard label="Tasa conversión" icon={Percent} color="var(--color-info, #6366f1)"
           value={`${(stats?.conversion_rate ?? 0).toFixed(1)}%`} />
       </div>
+
+      <DashboardTickets/>
 
       <DashboardAgenda/>
 

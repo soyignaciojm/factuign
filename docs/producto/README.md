@@ -4,7 +4,7 @@ Esta rama convierte la instalación de Ignacio en un programa que sirve a cualqu
 **No se despliega en la instalación de Ignacio** (que sigue en `main`) hasta que él lo decida.
 
 ## Hecho — fase 1, parte 1: identidad y reglas del agente
-- `apps/instance/src/common/business-profile.ts`: **perfil del negocio** (`tenants.business`, migración `032_tenant_business.sql`).
+- `apps/instance/src/common/business-profile.ts`: **perfil del negocio** (`tenants.business`, migración `034_tenant_business.sql`).
   Campos: quién firma (`signer_name`, `signer_role`, `show_photo`), qué no explica gratis el agente (`no_teach`),
   casos de videollamada (`call_cases`), llamada por teléfono (`phone_call`), embudos (`pipelines`, `default_pipeline`).
   Sin columna o vacío → valores por defecto genéricos.

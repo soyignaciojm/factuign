@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { api } from '@/lib/api';
+import { ClientTickets } from './ClientTickets';
 import { ClientCalls, ClientEmails, ClientMeetingReports, ClientNotes, ClientProjects, ClientTrainings } from './ClientExtras';
 import ClientSummary from './ClientSummary';
 import { formatDate, formatCurrency, statusBadgeClass, STATUS_LABELS } from '@/lib/utils';
@@ -556,6 +557,7 @@ export default function ClientDetailPage() {
           <ClientEmails clientId={client.id}/>
           <ClientCalls clientId={client.id}/>
           <ClientTrainings clientId={client.id}/>
+          <ClientTickets clientId={client.id}/>
           <ClientProjects clientId={client.id}/>
           <ClientMeetingReports clientId={client.id}/>
           <ClientNotes client={client}/>

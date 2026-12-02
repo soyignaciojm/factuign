@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { LifeBuoy } from 'lucide-react';
 import { PortalLayout } from './PortalLayout';
+import { PortalProjects, PortalTickets, type PortalProject, type PortalTicket } from './PortalExtras';
 
 async function apiFetch(path: string) {
   const res = await fetch(`/v1${path}`);
@@ -31,16 +33,29 @@ export default function PortalClientPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState<string | null>(null);
   const [filter, setFilter]   = useState<'all' | 'pending' | 'paid'>('all');
-  const [section, setSection] = useState<'invoices' | 'quotes'>('invoices');
+  const [params] = useSearchParams();
+  const [section, setSection] = useState<'project' | 'invoices' | 'quotes' | 'tickets'>(params.get('s') === 'tickets' ? 'tickets' : 'invoices');
+  const [projects, setProjects] = useState<PortalProject[]>([]);
+  const [tickets, setTickets]   = useState<PortalTicket[]>([]);
+  const [ticketsReady, setTicketsReady] = useState(false);
 
   useEffect(() => {
     if (!clientId) return;
     Promise.all([
       apiFetch(`/portal/c/${clientId}`),
       apiFetch(`/portal/c/${clientId}/quotes`).catch(() => ({ quotes: [] })),
-    ]).then(([inv, qt]) => {
+      apiFetch(`/portal/c/${clientId}/projects`).catch(() => ({ projects: [] })),
+      apiFetch(`/portal/c/${clientId}/tickets`).catch(() => ({ ready: false, tickets: [] })),
+    ]).then(([inv, qt, pr, tk]) => {
+      const un = (x: any) => x?.data ?? x;
       setData(inv);
       setQuotes(qt.quotes ?? []);
+      const list: PortalProject[] = un(pr)?.projects ?? [];
+      setProjects(list);
+      setTickets(un(tk)?.tickets ?? []);
+      setTicketsReady(un(tk)?.ready === true);
+      // Quien tiene un proyecto en marcha entra viendo su estado.
+      if (list.length && params.get('s') !== 'tickets') setSection('project');
     }).catch(() => setError('No se pudo cargar el portal. Comprueba el enlace.'))
       .finally(() => setLoading(false));
   }, [clientId]);
@@ -103,7 +118,7 @@ export default function PortalClientPage() {
         {/* Bienvenida */}
         <div className="mb-8">
           <h1 className="text-2xl font-bold text-gray-900">Hola, {client.name}</h1>
-          <p className="text-gray-500 text-sm mt-1">Aquí puedes ver y descargar todas tus facturas.</p>
+          <p className="text-gray-500 text-sm mt-1">{projects.length ? 'Aquí puedes seguir tu proyecto, ver tus facturas y escribirnos.' : 'Aquí puedes ver y descargar todas tus facturas.'}</p>
         </div>
 
         {/* KPIs */}
@@ -123,7 +138,13 @@ export default function PortalClientPage() {
         </div>
 
         {/* Selector de sección */}
-        <div className="flex gap-1 mb-6 bg-gray-100 rounded-xl p-1 w-fit">
+        <div className="flex flex-wrap gap-1 mb-6 bg-gray-100 rounded-xl p-1 w-fit">
+          {projects.length > 0 && (
+            <button onClick={() => setSection('project')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${section === 'project' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
+              {projects.length > 1 ? 'Proyectos' : 'Proyecto'}
+            </button>
+          )}
           <button onClick={() => setSection('invoices')}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${section === 'invoices' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
             Facturas
@@ -132,7 +153,20 @@ export default function PortalClientPage() {
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${section === 'quotes' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
             Presupuestos {quotes.length > 0 && <span className="ml-1 bg-blue-100 text-blue-700 text-xs px-1.5 py-0.5 rounded-full">{quotes.length}</span>}
           </button>
+          {ticketsReady && (
+            <button onClick={() => setSection('tickets')} aria-pressed={section === 'tickets'}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold text-white transition-opacity hover:opacity-90 ${section === 'tickets' ? 'shadow ring-2 ring-white' : ''}`}
+              style={{ background: primary }}>
+              <LifeBuoy size={15} aria-hidden="true"/> Soporte {tickets.some(t => t.status === 'answered') && <span className="ml-0.5 bg-white/25 text-white text-xs px-1.5 py-0.5 rounded-full">{tickets.filter(t => t.status === 'answered').length}</span>}
+            </button>
+          )}
         </div>
+
+        {section === 'project' && <PortalProjects projects={projects}/>}
+        {section === 'tickets' && ticketsReady && (
+          <PortalTickets clientId={clientId!} tickets={tickets} projects={projects} primary={primary}
+            onChange={t => setTickets(list => [t, ...list.filter(x => x.id !== t.id)])}/>
+        )}
 
         {/* ── PRESUPUESTOS ── */}
         {section === 'quotes' && (
