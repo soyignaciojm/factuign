@@ -81,7 +81,14 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
     return String(process.env[key] ?? this.config.get<string>(key) ?? '');
   }
   private required(): boolean { return this.cfg('LICENSE_REQUIRED') === 'true'; }
-  private publicKey(): string { return this.cfg('LICENSE_PUBLIC_KEY').replace(/\\n/g, '\n'); }
+  /** Admite la clave en PEM (con los saltos como \n) o el PEM entero en base64, que no da problemas en un .env. */
+  private publicKey(): string {
+    const raw = this.cfg('LICENSE_PUBLIC_KEY').trim();
+    if (!raw) return '';
+    if (raw.includes('BEGIN')) return raw.replace(/\\n/g, '\n');
+    const pem = Buffer.from(raw, 'base64').toString('utf8');
+    return pem.includes('BEGIN') ? pem : '';
+  }
   private statePath(): string {
     return resolve(process.cwd(), this.cfg('LICENSE_STATE_FILE') || '.license-state.json');
   }

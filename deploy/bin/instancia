@@ -1,0 +1,403 @@
+#!/usr/bin/env bash
+# =====================================================================
+# instancia — gestiona las instalaciones de clientes de este servidor.
+#
+#   instancia crear <slug>            crea la instalación (datos en la solicitud, ver abajo)
+#   instancia estado <slug>           estado de una instalación (JSON)
+#   instancia listar                  todas las instalaciones (JSON)
+#   instancia capacidad               ocupación del servidor (JSON)
+#   instancia reiniciar <slug>        reinicia el programa (vuelve a comprobar la licencia)
+#   instancia parar <slug>            para la instalación entera; los datos se conservan
+#   instancia arrancar <slug>         la vuelve a arrancar
+#   instancia licencia <slug>         pone la licencia que hay en la solicitud y reinicia
+#   instancia enlace <slug> <tipo>    enlace de acceso del titular (recovery | magiclink)
+#   instancia copia <slug>            copia de seguridad (base de datos y ficheros)
+#   instancia borrar <slug> <slug>    BORRA TODO lo de la instalación (hay que repetir el nombre)
+#
+# Debe ejecutarse como root. Los datos libres (correo, empresa, licencia) no viajan como
+# argumentos: se leen de /var/lib/factuprov/solicitudes/<slug>.json (o <slug>.licencia).
+# Para crear una instalación a mano:
+#   instancia solicitud <slug> <correo> "<nombre>" "<empresa>" [fichero-licencia]
+#   instancia crear <slug>
+# =====================================================================
+set -euo pipefail
+umask 077
+
+CONF=/etc/factuign/base.conf
+[ -r "$CONF" ] || { echo "Falta $CONF: ejecuta antes deploy/instalar-base.sh" >&2; exit 2; }
+# shellcheck disable=SC1090
+. "$CONF"
+
+RAIZ=/srv/factuign
+INST="$RAIZ/instances"
+COPIAS="$RAIZ/copias"
+PLANT=/opt/factuign/plantillas
+SOLIC=/var/lib/factuprov/solicitudes
+LOGDIR=/var/log/factuign
+CANDADO=/run/lock/factuign-instancia.lock
+VHOSTS=/etc/nginx/sites-enabled
+RESERVADOS=" www api app admin prov mail smtp imap ftp ns ns1 ns2 status prueba test demo root soporte support static cdn "
+
+die()  { echo "ERROR: $*" >&2; exit 1; }
+log()  { printf '%s %s\n' "$(date -Is)" "$*" >> "$LOGDIR/instancias.log"; }
+need() { command -v "$1" >/dev/null || die "falta el programa $1"; }
+
+[ "$(id -u)" = 0 ] || die "hay que ejecutarlo como root"
+for c in docker jq openssl curl flock nginx; do need "$c"; done
+mkdir -p "$INST" "$COPIAS" "$LOGDIR" "$SOLIC"
+
+valida_slug() {
+  [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]{2,30}$ ]] || die "nombre de instalación no válido"
+  [[ "$1" != *- && "$1" != *--* ]] || die "nombre de instalación no válido"
+}
+dir_de() { echo "$INST/$1"; }
+existe()  { [ -f "$(dir_de "$1")/.env" ]; }
+dc()      { local s=$1; shift; docker compose --project-directory "$(dir_de "$s")" -f "$(dir_de "$s")/compose.yml" "$@"; }
+# Lee una variable del .env de la instalación sin ejecutarlo.
+var()     { sed -n "s/^$2=//p" "$(dir_de "$1")/.env" | head -1; }
+
+# ── Estado ────────────────────────────────────────────────────────────
+estado_set() { # slug status paso [error]
+  local f; f="$(dir_de "$1")/estado.json"
+  local prev='{}'; [ -f "$f" ] && prev=$(cat "$f")
+  jq -n --argjson prev "$prev" --arg st "$2" --arg paso "$3" --arg err "${4:-}" --arg now "$(date -Is)" \
+    '$prev + {status:$st, step:$paso, error:(if $err=="" then null else $err end), updated_at:$now}' > "$f.tmp"
+  mv "$f.tmp" "$f"; chmod 600 "$f"
+}
+
+contenedores() { docker ps -a --filter "label=com.docker.compose.project=fi-$1" --format '{{.Names}}|{{.State}}' 2>/dev/null || true; }
+
+cmd_estado() {
+  valida_slug "$1"
+  local d; d=$(dir_de "$1")
+  [ -f "$d/estado.json" ] || { jq -n --arg s "$1" '{slug:$s, status:"missing"}'; return 0; }
+  local run=0 tot=0 l
+  while IFS= read -r l; do [ -n "$l" ] || continue; tot=$((tot+1)); [[ "$l" == *"|running" ]] && run=$((run+1)); done < <(contenedores "$1")
+  local disk; disk=$(du -sm "$d" 2>/dev/null | cut -f1)
+  jq --argjson run "$run" --argjson tot "$tot" --argjson disk "${disk:-0}" \
+    '. + {containers_running:$run, containers_total:$tot, disk_mb:$disk}' "$d/estado.json"
+}
+
+cmd_listar() {
+  local out='[]' d s
+  for d in "$INST"/*/; do
+    [ -f "$d/estado.json" ] || continue
+    s=$(basename "$d")
+    out=$(jq --argjson e "$(cmd_estado "$s")" '. + [$e]' <<<"$out")
+  done
+  echo "$out"
+}
+
+cuenta() { find "$INST" -mindepth 2 -maxdepth 2 -name .env 2>/dev/null | wc -l; }
+
+cmd_capacidad() {
+  local n mem disk
+  n=$(cuenta)
+  mem=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+  disk=$(df -Pm "$RAIZ" | awk 'NR==2 {print $4}')
+  jq -n --argjson n "$n" --argjson max "${MAX_INSTANCES:-15}" --argjson mem "$mem" --argjson disk "$disk" \
+    --argjson minmem "${MIN_MEM_MB:-1200}" --argjson mindisk "${MIN_DISK_MB:-5000}" \
+    '{instances:$n, max_instances:$max, mem_available_mb:$mem, disk_free_mb:$disk,
+      can_create:($n < $max and $mem >= $minmem and $disk >= $mindisk)}'
+}
+
+# ── Utilidades de creación ────────────────────────────────────────────
+aleatorio() { openssl rand -base64 "$1" | tr -dc 'A-Za-z0-9' | head -c "$2"; }
+b64url()    { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+# Clave de acceso de Supabase: un JWT HS256 con el rol dentro, firmado con el secreto de la instalación.
+jwt_rol() { # rol secreto
+  local h p now exp
+  now=$(date +%s); exp=$((now + 10*365*24*3600))
+  h=$(printf '{"alg":"HS256","typ":"JWT"}' | b64url)
+  p=$(printf '{"role":"%s","iss":"supabase","iat":%s,"exp":%s}' "$1" "$now" "$exp" | b64url)
+  printf '%s.%s.%s' "$h" "$p" "$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -hmac "$2" -binary | b64url)"
+}
+
+puertos_libres() { # devuelve "app gw"
+  local usados p
+  usados=$(cat "$INST"/*/.env 2>/dev/null | sed -n 's/^PORT_\(APP\|GW\)=//p' | sort -n | tr '\n' ' ')
+  for ((p=${PORT_BASE:-21000}; p<${PORT_BASE:-21000}+2000; p+=2)); do
+    if [[ " $usados " != *" $p "* ]] && ! ss -Hltn "sport = :$p" 2>/dev/null | grep -q . \
+       && ! ss -Hltn "sport = :$((p+1))" 2>/dev/null | grep -q .; then
+      echo "$p $((p+1))"; return 0
+    fi
+  done
+  die "no quedan puertos libres"
+}
+
+espera() { # descripción segundos comando…
+  local que=$1 seg=$2 i; shift 2
+  for ((i=0; i<seg; i+=3)); do "$@" >/dev/null 2>&1 && return 0; sleep 3; done
+  die "tiempo agotado esperando: $que"
+}
+
+psql_db() { dc "$1" exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q "${@:2}"; }
+
+paso_hecho() { [ -f "$(dir_de "$1")/.pasos/$2" ]; }
+paso_ok()    { mkdir -p "$(dir_de "$1")/.pasos"; : > "$(dir_de "$1")/.pasos/$2"; }
+
+escribe_vhost() { # slug
+  local s=$1 host cert key
+  host="$s.$DOMINIO"
+  if [ "${CERT_MODE:-comodin}" = comodin ]; then
+    cert="/etc/letsencrypt/live/$DOMINIO/fullchain.pem"; key="/etc/letsencrypt/live/$DOMINIO/privkey.pem"
+  else
+    # Certificado propio del subdominio: el servidor por defecto del puerto 80 atiende el reto.
+    [ -f "/etc/letsencrypt/live/$host/fullchain.pem" ] || \
+      certbot certonly --webroot -w /var/www/letsencrypt -d "$host" --non-interactive --agree-tos -m "$LE_EMAIL" --keep-until-expiring >> "$LOGDIR/instancias.log" 2>&1 \
+      || die "no se ha podido obtener el certificado de $host"
+    cert="/etc/letsencrypt/live/$host/fullchain.pem"; key="/etc/letsencrypt/live/$host/privkey.pem"
+  fi
+  [ -f "$cert" ] || die "no existe el certificado $cert"
+  local f="$VHOSTS/fi-$s.conf"
+  sed -e "s|__SLUG__|$s|g" -e "s|__HOST__|$host|g" -e "s|__CERT__|$cert|g" -e "s|__KEY__|$key|g" \
+      -e "s|__PORT_APP__|$(var "$s" PORT_APP)|g" -e "s|__PORT_GW__|$(var "$s" PORT_GW)|g" "$PLANT/vhost.conf" > "$f.nuevo"
+  chmod 644 "$f.nuevo"; mv "$f.nuevo" "$f"
+  if ! nginx -t >> "$LOGDIR/instancias.log" 2>&1; then
+    mv "$f" "$LOGDIR/fi-$s.conf.rechazado"
+    die "la configuración de nginx no es válida; se ha retirado la de $s"
+  fi
+  systemctl reload nginx
+}
+
+# ── Solicitud (alta a mano) ───────────────────────────────────────────
+cmd_solicitud() { # slug correo nombre empresa [fichero-licencia]
+  valida_slug "$1"
+  local lic=""; [ -n "${5:-}" ] && lic=$(tr -d ' \n\r' < "$5")
+  jq -n --arg email "$2" --arg name "$3" --arg company "$4" --arg lic "$lic" \
+    '{email:$email, name:$name, company:$company, license_key:$lic}' > "$SOLIC/$1.json"
+  echo "Solicitud guardada. Ahora: instancia crear $1"
+}
+
+# ── Crear ─────────────────────────────────────────────────────────────
+cmd_crear() {
+  local s=$1; valida_slug "$s"
+  [[ "$RESERVADOS" != *" $s "* ]] || die "ese nombre está reservado"
+  local sol="$SOLIC/$s.json"
+  [ -f "$sol" ] || die "no hay solicitud para $s"
+  local email name company lic
+  email=$(jq -r '.email // ""' "$sol" | tr '[:upper:]' '[:lower:]')
+  name=$(jq -r '.name // ""' "$sol"); company=$(jq -r '.company // ""' "$sol"); lic=$(jq -r '.license_key // ""' "$sol")
+  [[ "$email" =~ ^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "correo no válido"
+  [ -z "$lic" ] || [[ "$lic" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]] || die "licencia con formato no válido"
+  [ -n "$company" ] || company=$name
+  [ -n "$company" ] || die "falta el nombre de la empresa"
+
+  exec 9>"$CANDADO"; flock 9   # las altas van de una en una
+
+  local d; d=$(dir_de "$s")
+  if ! existe "$s"; then
+    [ "$(cmd_capacidad | jq -r .can_create)" = true ] || die "sin capacidad: el servidor está lleno"
+    mkdir -p "$d"/{db/data,storage,data,.pasos}
+    local pa pg; read -r pa pg < <(puertos_libres)
+    local jwt; jwt=$(aleatorio 64 48)
+    # El identificador de la instalación es el que lleva la licencia; sin licencia se genera uno.
+    local inst_id=""
+    if [ -n "$lic" ]; then
+      local cuerpo; cuerpo=$(cut -d. -f2 <<<"$lic" | tr '_-' '/+')
+      while [ $(( ${#cuerpo} % 4 )) -ne 0 ]; do cuerpo="$cuerpo="; done
+      inst_id=$(base64 -d <<<"$cuerpo" 2>/dev/null | jq -r '.instance_id // empty' 2>/dev/null || true)
+    fi
+    [[ "$inst_id" =~ ^[A-Za-z0-9-]{8,64}$ ]] || inst_id=$(cat /proc/sys/kernel/random/uuid)
+    cat > "$d/.env" <<ENV
+SLUG=$s
+PUBLIC_URL=https://$s.$DOMINIO
+PORT_APP=$pa
+PORT_GW=$pg
+INSTANCE_ID=$inst_id
+POSTGRES_PASSWORD=$(aleatorio 48 32)
+SUPA_JWT_SECRET=$jwt
+ANON_KEY=$(jwt_rol anon "$jwt")
+SERVICE_KEY=$(jwt_rol service_role "$jwt")
+APP_JWT_SECRET=$(aleatorio 64 48)
+MCP_API_KEY=$(aleatorio 48 40)
+S3_KEY_ID=$(aleatorio 32 32)
+S3_KEY_SECRET=$(aleatorio 64 64)
+LICENSE_KEY=$lic
+LICENSE_PUBLIC_KEY=$(base64 -w0 "$LICENSE_PUBLIC_KEY_FILE")
+CONTROL_PLANE_URL=$CONTROL_PLANE_URL
+PROVIDER_NAME=$PROVIDER_NAME
+PROVIDER_EMAIL=$PROVIDER_EMAIL
+IMG_APP=$IMG_APP
+IMG_POSTGRES=$IMG_POSTGRES
+IMG_GOTRUE=$IMG_GOTRUE
+IMG_POSTGREST=$IMG_POSTGREST
+IMG_STORAGE=$IMG_STORAGE
+IMG_NGINX=$IMG_NGINX
+ENV
+    chmod 600 "$d/.env"
+    cp "$PLANT/compose.yml" "$d/compose.yml"
+    cp "$PLANT/gw.conf" "$d/gw.conf"
+    cp "$PLANT/db-roles.sql" "$d/db/roles.sql"; cp "$PLANT/db-jwt.sql" "$d/db/jwt.sql"
+    chmod 644 "$d/gw.conf" "$d/db/roles.sql" "$d/db/jwt.sql"
+    chmod 711 "$d" "$d/db"
+    : > "$d/data/.env"; chown -R 10001:10001 "$d/data"; chmod 700 "$d/data"
+    jq -n --arg s "$s" --arg email "$email" --arg name "$name" --arg company "$company" --arg id "$inst_id" \
+      --arg url "https://$s.$DOMINIO" --argjson pa "$pa" --argjson pg "$pg" --arg now "$(date -Is)" \
+      '{slug:$s, email:$email, name:$name, company:$company, instance_id:$id, url:$url, port_app:$pa, port_gw:$pg, created_at:$now}' > "$d/estado.json"
+    log "crear $s: carpeta y claves generadas (puertos $pa/$pg)"
+  fi
+
+  PASO=inicio
+  trap 'estado_set "$s" failed "$PASO" "fallo en el paso $PASO (ver $LOGDIR/instancias.log)"; log "crear $s: FALLO en $PASO"' ERR
+
+  PASO=base_de_datos; estado_set "$s" provisioning "$PASO"
+  dc "$s" up -d db >> "$LOGDIR/instancias.log" 2>&1
+  espera "base de datos" 180 dc "$s" exec -T db pg_isready -U postgres -h localhost
+
+  PASO=servicios; estado_set "$s" provisioning "$PASO"
+  dc "$s" up -d auth storage >> "$LOGDIR/instancias.log" 2>&1
+  # Los servicios de sesiones y ficheros crean sus tablas al arrancar: se espera a que existan.
+  espera "tablas de sesiones y ficheros" 240 psql_db "$s" -c "SELECT 1 FROM auth.users LIMIT 1; SELECT 1 FROM storage.buckets LIMIT 1;"
+
+  PASO=esquema; estado_set "$s" provisioning "$PASO"
+  if ! paso_hecho "$s" esquema; then
+    psql_db "$s" -f - < /opt/factuign/db/factuign-instalacion.sql >> "$LOGDIR/instancias.log" 2>&1
+    paso_ok "$s" esquema
+  fi
+
+  PASO=api; estado_set "$s" provisioning "$PASO"
+  dc "$s" up -d rest gw >> "$LOGDIR/instancias.log" 2>&1
+  dc "$s" restart rest >> "$LOGDIR/instancias.log" 2>&1
+  local gw sk; gw="http://127.0.0.1:$(var "$s" PORT_GW)"; sk=$(var "$s" SERVICE_KEY)
+  espera "API de datos" 120 curl -fsS -o /dev/null -H "apikey: $sk" -H "Authorization: Bearer $sk" "$gw/rest/v1/tenants?select=id&limit=1"
+  espera "servicio de sesiones" 120 curl -fsS -o /dev/null "$gw/auth/v1/health"
+
+  PASO=negocio; estado_set "$s" provisioning "$PASO"
+  if ! paso_hecho "$s" negocio; then
+    dc "$s" run --rm --no-deps -T -e SUPABASE_URL=http://gw:8000 -e SUPABASE_SERVICE_KEY="$sk" app \
+      node /app/apps/instance/scripts/create-tenant.js --email "$email" --name "$name" --company "$company" >> "$LOGDIR/instancias.log" 2>&1
+    paso_ok "$s" negocio
+  fi
+
+  PASO=programa; estado_set "$s" provisioning "$PASO"
+  dc "$s" up -d app >> "$LOGDIR/instancias.log" 2>&1
+  espera "programa" 180 curl -fsS -o /dev/null "http://127.0.0.1:$(var "$s" PORT_APP)/v1/health"
+
+  PASO=direccion; estado_set "$s" provisioning "$PASO"
+  escribe_vhost "$s"
+
+  trap - ERR
+  estado_set "$s" ready listo
+  mv "$sol" "$sol.hecha"
+  log "crear $s: lista en https://$s.$DOMINIO"
+  cmd_estado "$s"
+}
+
+# ── Operaciones sobre una instalación existente ───────────────────────
+exige() { valida_slug "$1"; existe "$1" || die "la instalación $1 no existe"; }
+
+cmd_reiniciar() { exige "$1"; dc "$1" up -d --force-recreate --no-deps app >> "$LOGDIR/instancias.log" 2>&1; log "reiniciar $1"; cmd_estado "$1"; }
+cmd_parar()     { exige "$1"; dc "$1" stop >> "$LOGDIR/instancias.log" 2>&1; estado_set "$1" stopped parada; log "parar $1"; cmd_estado "$1"; }
+cmd_arrancar()  { exige "$1"; dc "$1" up -d >> "$LOGDIR/instancias.log" 2>&1; estado_set "$1" ready listo; log "arrancar $1"; cmd_estado "$1"; }
+
+cmd_licencia() {
+  exige "$1"
+  local f="$SOLIC/$1.licencia" lic
+  [ -f "$f" ] || die "no hay licencia pendiente para $1"
+  lic=$(tr -d ' \n\r' < "$f")
+  [[ "$lic" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]] || die "licencia con formato no válido"
+  local env; env="$(dir_de "$1")/.env"
+  grep -v '^LICENSE_KEY=' "$env" > "$env.nuevo"; echo "LICENSE_KEY=$lic" >> "$env.nuevo"
+  chmod 600 "$env.nuevo"; mv "$env.nuevo" "$env"
+  mv "$f" "$f.aplicada"
+  # Se aparta el estado guardado para que no pese una revocación anterior.
+  local st; st="$(dir_de "$1")/data/.license-state.json"
+  [ -f "$st" ] && mv "$st" "$st.anterior"
+  dc "$1" up -d --force-recreate --no-deps app >> "$LOGDIR/instancias.log" 2>&1
+  log "licencia $1: actualizada"
+  cmd_estado "$1"
+}
+
+cmd_enlace() {
+  exige "$1"
+  local tipo=${2:-recovery}; [[ "$tipo" == recovery || "$tipo" == magiclink ]] || die "tipo de enlace no válido"
+  local sk email url destino resp
+  sk=$(var "$1" SERVICE_KEY); email=$(jq -r .email "$(dir_de "$1")/estado.json"); url=$(var "$1" PUBLIC_URL)
+  destino="$url/"; [ "$tipo" = recovery ] && destino="$url/reset-password"
+  resp=$(curl -fsS -X POST "http://127.0.0.1:$(var "$1" PORT_GW)/auth/v1/admin/generate_link" \
+    -H "apikey: $sk" -H "Authorization: Bearer $sk" -H 'Content-Type: application/json' \
+    -d "$(jq -n --arg t "$tipo" --arg e "$email" --arg r "$destino" '{type:$t, email:$e, redirect_to:$r}')") || die "no se ha podido generar el enlace"
+  log "enlace $1: $tipo"
+  jq --arg t "$tipo" '{url:(.action_link // .properties.action_link), type:$t}' <<<"$resp"
+}
+
+cmd_copia() {
+  exige "$1"
+  local d dest; d=$(dir_de "$1"); dest="$COPIAS/$1/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$dest"
+  dc "$1" exec -T db pg_dump -U postgres -d postgres --no-owner -Fc > "$dest/base.dump"
+  tar -C "$d" -czf "$dest/ficheros.tar.gz" storage data
+  cp "$d/.env" "$dest/env"; chmod -R go-rwx "$dest"
+  log "copia $1: $dest"
+  jq -n --arg p "$dest" --argjson mb "$(du -sm "$dest" | cut -f1)" '{path:$p, size_mb:$mb}'
+}
+
+# Borra una carpeta solo si cuelga de donde debe y el nombre no está vacío.
+borra_carpeta() { # base nombre
+  local base=${1:?} nombre=${2:?}
+  [[ "$nombre" =~ ^[a-z0-9][a-z0-9-]{2,30}$ ]] || die "nombre inesperado al borrar"
+  [[ "$base" == "$INST" || "$base" == "$COPIAS" ]] || die "ruta inesperada al borrar"
+  [ -d "${base:?}/${nombre:?}" ] || return 0
+  rm -rf --one-file-system -- "${base:?}/${nombre:?}"
+}
+
+cmd_borrar() {
+  local s=$1; valida_slug "$s"
+  [ "${2:-}" = "$s" ] || die "para borrar hay que repetir el nombre de la instalación"
+  local d; d=$(dir_de "$s")
+  [ -d "$d" ] || die "la instalación $s no existe"
+  exec 9>"$CANDADO"; flock 9
+  log "borrar $s: inicio"
+  local email=""; [ -f "$d/estado.json" ] && email=$(jq -r '.email // ""' "$d/estado.json")
+
+  if [ -f "$d/compose.yml" ] && [ -f "$d/.env" ]; then
+    dc "$s" down -v --remove-orphans --timeout 20 >> "$LOGDIR/instancias.log" 2>&1 || true
+  fi
+  # Por si quedara algo suelto con la etiqueta de este proyecto.
+  docker ps -aq --filter "label=com.docker.compose.project=fi-$s" | xargs -r docker rm -f >> "$LOGDIR/instancias.log" 2>&1 || true
+  docker volume ls -q --filter "label=com.docker.compose.project=fi-$s" | xargs -r docker volume rm -f >> "$LOGDIR/instancias.log" 2>&1 || true
+  docker network ls -q --filter "label=com.docker.compose.project=fi-$s" | xargs -r docker network rm >> "$LOGDIR/instancias.log" 2>&1 || true
+
+  [ -f "${VHOSTS:?}/fi-${s:?}.conf" ] && unlink "${VHOSTS:?}/fi-${s:?}.conf"
+  nginx -t >> "$LOGDIR/instancias.log" 2>&1 && systemctl reload nginx
+  if [ "${CERT_MODE:-comodin}" != comodin ] && [ -d "/etc/letsencrypt/live/$s.$DOMINIO" ]; then
+    certbot delete --cert-name "$s.$DOMINIO" --non-interactive >> "$LOGDIR/instancias.log" 2>&1 || true
+  fi
+
+  borra_carpeta "$INST" "$s"
+  borra_carpeta "$COPIAS" "$s"
+  local resto
+  for resto in "${SOLIC:?}/${s:?}.json" "${SOLIC:?}/${s:?}.json.hecha" "${SOLIC:?}/${s:?}.licencia" "${SOLIC:?}/${s:?}.licencia.aplicada"; do
+    [ -f "$resto" ] && unlink "$resto"
+  done
+
+  # Comprobación: no debe quedar nada.
+  local c v n ok=true queda=false
+  c=$(docker ps -aq --filter "label=com.docker.compose.project=fi-$s" | wc -l)
+  v=$(docker volume ls -q --filter "label=com.docker.compose.project=fi-$s" | wc -l)
+  n=$(docker network ls -q --filter "label=com.docker.compose.project=fi-$s" | wc -l)
+  [ -e "$d" ] && queda=true
+  { [ "$c" = 0 ] && [ "$v" = 0 ] && [ "$n" = 0 ] && [ "$queda" = false ] && [ ! -e "$COPIAS/$s" ] && [ ! -e "$VHOSTS/fi-$s.conf" ]; } || ok=false
+  printf '%s borrado %s titular=%s contenedores=%s volumenes=%s redes=%s carpeta_queda=%s correcto=%s\n' \
+    "$(date -Is)" "$s" "$email" "$c" "$v" "$n" "$queda" "$ok" >> "$LOGDIR/borrados.log"
+  jq -n --arg s "$s" --argjson c "$c" --argjson v "$v" --argjson n "$n" --argjson ok "$ok" --argjson dir "$queda" --arg now "$(date -Is)" \
+    '{slug:$s, deleted:$ok, containers_left:$c, volumes_left:$v, networks_left:$n, directory_left:$dir, at:$now}'
+  [ "$ok" = true ] || exit 1
+}
+
+case "${1:-}" in
+  solicitud) shift; [ $# -ge 4 ] || die "uso: instancia solicitud <slug> <correo> <nombre> <empresa> [fichero-licencia]"; cmd_solicitud "$@";;
+  crear)     [ $# = 2 ] || die "uso: instancia crear <slug>"; cmd_crear "$2";;
+  estado)    [ $# = 2 ] || die "uso: instancia estado <slug>"; cmd_estado "$2";;
+  listar)    cmd_listar;;
+  capacidad) cmd_capacidad;;
+  reiniciar) [ $# = 2 ] || die "uso: instancia reiniciar <slug>"; cmd_reiniciar "$2";;
+  parar)     [ $# = 2 ] || die "uso: instancia parar <slug>"; cmd_parar "$2";;
+  arrancar)  [ $# = 2 ] || die "uso: instancia arrancar <slug>"; cmd_arrancar "$2";;
+  licencia)  [ $# = 2 ] || die "uso: instancia licencia <slug>"; cmd_licencia "$2";;
+  enlace)    [ $# -ge 2 ] || die "uso: instancia enlace <slug> [recovery|magiclink]"; cmd_enlace "$2" "${3:-recovery}";;
+  copia)     [ $# = 2 ] || die "uso: instancia copia <slug>"; cmd_copia "$2";;
+  borrar)    [ $# = 3 ] || die "uso: instancia borrar <slug> <slug>"; cmd_borrar "$2" "$3";;
+  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 64;;
+esac
