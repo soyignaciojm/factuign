@@ -5,6 +5,7 @@ import AppLayout from '@/components/layout/AppLayout';
 import PrivateRoute from '@/components/layout/PrivateRoute';
 import ThemeProvider from '@/components/layout/ThemeProvider';
 import LicenseBlockedPage from '@/pages/license/LicenseBlockedPage';
+import { useLicense } from '@/lib/license';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import LoginPage from '@/pages/auth/LoginPage';
@@ -33,12 +34,7 @@ const queryClient = new QueryClient({
 
 
 function LicenseCheck({ children }: { children: React.ReactNode }) {
-  const { data } = useQuery({
-    queryKey: ['license-status'],
-    queryFn: () => api.get('/license/status').then(r => r.data).catch(() => ({ status: 'unconfigured' })),
-    staleTime: 60 * 60 * 1000, // re-check hourly
-    retry: false,
-  });
+  const { data } = useLicense();
   if (data?.status === 'expired') return <LicenseBlockedPage />;
   return <>{children}</>;
 }

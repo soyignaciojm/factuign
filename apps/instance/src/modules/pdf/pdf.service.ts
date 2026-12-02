@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
+import { publicStorageUrl } from '../../common/public-url';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
@@ -33,7 +34,7 @@ export class PdfService {
     if (error) throw new Error(`Storage upload failed: ${error.message}`);
 
     const { data } = await this.sb.storage.from('invoices').createSignedUrl(path, 60 * 60 * 24 * 7); // 7 days
-    const url = data?.signedUrl ?? '';
+    const url = publicStorageUrl(data?.signedUrl);
 
     await this.sb.from('invoices').update({ pdf_url: url, pdf_storage_path: path })
       .eq('id', invoice.id);
@@ -44,7 +45,7 @@ export class PdfService {
 
   async getSignedUrl(storagePath: string, expiresIn = 3600): Promise<string> {
     const { data } = await this.sb.storage.from('invoices').createSignedUrl(storagePath, expiresIn);
-    return data?.signedUrl ?? '';
+    return publicStorageUrl(data?.signedUrl);
   }
 
   private async renderPdf(html: string): Promise<Buffer> {

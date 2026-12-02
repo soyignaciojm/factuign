@@ -1,4 +1,5 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { publicStorageUrl } from '../../common/public-url';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import Stripe from 'stripe';
@@ -374,7 +375,7 @@ export class PortalService {
     const path = `${(quote as any).tenant_id}/${quoteId}-report.pdf`;
     await this.client.storage.from('invoices').upload(path, buffer, { contentType: 'application/pdf', upsert: true });
     const { data } = await this.client.storage.from('invoices').createSignedUrl(path, 60 * 60 * 24 * 7);
-    return { url: data?.signedUrl ?? '' };
+    return { url: publicStorageUrl(data?.signedUrl) };
   }
 
   async getQuotePdfUrl(clientId: string, quoteId: string) {

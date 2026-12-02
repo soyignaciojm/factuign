@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger, OnModuleInit, BadRequestException, NotFoundException } from '@nestjs/common';
+import { publicStorageUrl } from '../../common/public-url';
 import { LicenseService } from '../license/license.service';
 import { Cron } from '@nestjs/schedule';
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -266,7 +267,7 @@ export class CampaignsService implements OnModuleInit {
     const path = `${tenantId}/${Date.now()}-${randomBytes(4).toString('hex')}.${ext}`;
     const { error } = await this.sb.storage.from('wa-media').upload(path, body, { contentType: mime, upsert: false });
     if (error) throw new BadRequestException(`No se ha podido guardar el archivo: ${error.message}`);
-    return { url: this.sb.storage.from('wa-media').getPublicUrl(path).data.publicUrl, mime, size: body.length, name: filename };
+    return { url: publicStorageUrl(this.sb.storage.from('wa-media').getPublicUrl(path).data.publicUrl), mime, size: body.length, name: filename };
   }
 
   /* ── Entrada en una campaña ────────────────────────────── */

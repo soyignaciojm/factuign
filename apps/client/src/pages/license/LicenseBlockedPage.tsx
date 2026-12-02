@@ -1,57 +1,83 @@
-import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { useState } from 'react';
+import { CalendarX, CreditCard, ShieldAlert, Loader2, LogOut } from 'lucide-react';
+import { useLicense, longDate, openCheckout } from '@/lib/license';
+import { supabase } from '@/lib/supabase';
 
+/** Pantalla que sustituye a la aplicación cuando la licencia no está en vigor. */
 export default function LicenseBlockedPage() {
-  const { data } = useQuery({
-    queryKey: ['license-status'],
-    queryFn: () => api.get('/license/status').then(r => r.data).catch(() => null),
-    retry: false,
-  });
+  const { data } = useLicense();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const reason = data?.reason ?? 'suspended';
+  const trialEnded = reason === 'trial_ended';
+  const canPay = trialEnded || reason === 'payment';
+  const Icon = trialEnded ? CalendarX : reason === 'payment' ? CreditCard : ShieldAlert;
+
+  const title = trialEnded ? 'Tu prueba ha terminado'
+    : reason === 'payment' ? 'Pago pendiente'
+    : 'Acceso suspendido';
+
+  const pay = async () => {
+    setBusy(true); setError(null);
+    const msg = await openCheckout();
+    if (msg) { setError(msg); setBusy(false); }
+  };
+
+  const provider = data?.provider;
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6"
-      style={{ background: 'linear-gradient(135deg, var(--sidebar-from), var(--sidebar-to))' }}>
-      <div style={{
-        background: 'white', borderRadius: '1.5rem', padding: '3rem',
-        maxWidth: 480, width: '100%', textAlign: 'center',
-        boxShadow: '0 25px 60px rgba(0,0,0,0.3)'
-      }}>
-        <div style={{
-          width: 64, height: 64, borderRadius: '50%',
-          background: 'var(--primary-light)', margin: '0 auto 1.5rem',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: 28
-        }}>⚠️</div>
+    <div className="license-blocked">
+      <div className="license-blocked-card">
+        <div className="license-blocked-icon"><Icon className="w-7 h-7" aria-hidden /></div>
+        <h1>{title}</h1>
 
-        <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#111827', marginBottom: '0.75rem' }}>
-          Suscripción vencida
-        </h1>
-        <p style={{ color: '#6b7280', lineHeight: 1.6, marginBottom: '2rem', fontSize: '0.9rem' }}>
-          El acceso a <strong>factuIGN</strong> está temporalmente suspendido porque
-          la suscripción no se ha renovado. Tus datos están seguros y no se han eliminado.
-        </p>
-
-        {data?.valid_until && (
-          <p style={{
-            fontSize: '0.8rem', color: '#9ca3af',
-            background: '#f9fafb', padding: '0.75rem 1rem', borderRadius: '0.75rem',
-            marginBottom: '1.5rem'
-          }}>
-            Licencia expiró: {new Date(data.valid_until).toLocaleDateString('es-ES', {
-              day: '2-digit', month: 'long', year: 'numeric'
-            })}
+        {trialEnded && (
+          <>
+            <p>
+              El periodo de prueba terminó el <strong>{longDate(data?.valid_until)}</strong>.
+              Contrata ahora para seguir donde lo dejaste.
+            </p>
+            <p className="license-blocked-warning">
+              Si no contratas, el <strong>{longDate(data?.delete_after)}</strong> se borrarán todos tus datos
+              (clientes, facturas, conversaciones y archivos) y no se podrán recuperar.
+            </p>
+          </>
+        )}
+        {reason === 'payment' && (
+          <p>
+            No hemos podido cobrar la última cuota y el acceso queda en pausa.
+            Tus datos se conservan: en cuanto se regularice el pago vuelves a entrar con todo como estaba.
+          </p>
+        )}
+        {!trialEnded && reason !== 'payment' && (
+          <p>
+            El acceso a esta cuenta está suspendido. Tus datos se conservan.
+            Escríbenos y lo revisamos contigo.
           </p>
         )}
 
-        <a href="https://factuign.com/renovar" target="_blank" rel="noreferrer"
-          className="btn-primary"
-          style={{ display: 'inline-flex', justifyContent: 'center', width: '100%', padding: '0.875rem' }}>
-          Renovar suscripción
-        </a>
-        <p style={{ marginTop: '1.5rem', fontSize: '0.8rem', color: '#9ca3af' }}>
-          ¿Necesitas ayuda?{' '}
-          <a href="mailto:soy@ignaciojm.com" style={{ color: 'var(--primary)' }}>soy@ignaciojm.com</a>
-        </p>
+        {error && <p className="license-blocked-error">{error}</p>}
+
+        {canPay && (
+          <button type="button" onClick={pay} disabled={busy} className="btn-primary license-blocked-btn">
+            {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
+            {trialEnded ? 'Contratar' : 'Actualizar pago'}
+          </button>
+        )}
+
+        {provider?.email && (
+          <p className="license-blocked-help">
+            ¿Necesitas ayuda? Escribe a{' '}
+            <a href={`mailto:${provider.email}`}>{provider.email}</a>
+            {provider.name ? ` (${provider.name})` : ''}
+          </p>
+        )}
+
+        <button type="button" className="license-blocked-out"
+          onClick={() => supabase.auth.signOut().then(() => { window.location.href = '/login'; })}>
+          <LogOut className="w-3.5 h-3.5" aria-hidden /> Cerrar sesión
+        </button>
       </div>
     </div>
   );
