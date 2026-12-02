@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger, forwardRef } from '@nestjs/common';
+import { LicenseService } from '../license/license.service';
 import { Cron } from '@nestjs/schedule';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
@@ -285,6 +286,7 @@ export class AppointmentsService {
    */
   @Cron('*/5 * * * *')
   async sendReminders(): Promise<void> {
+    if (LicenseService.blocked()) return;
     const now = Date.now();
     const { data: due } = await this.sb.from('appointments')
       .select('*').eq('status', 'confirmed')

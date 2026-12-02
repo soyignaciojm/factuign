@@ -1,4 +1,5 @@
 import { loadBusiness, signerFirst } from '../../common/business-profile';
+import { LicenseService } from '../license/license.service';
 import { Injectable, Inject, Logger, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
@@ -109,6 +110,7 @@ export class EmailInboxService {
 
   @Cron('0 */10 * * * *')
   async cron() {
+    if (LicenseService.blocked()) return;
     if (this.env('IMAP_SYNC') === 'off') return;
     await this.sync().catch((e: any) => this.logger.warn(`sync: ${e.message}`));
   }

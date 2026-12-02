@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger, forwardRef } from '@nestjs/common';
+import { LicenseService } from '../license/license.service';
 import { Cron } from '@nestjs/schedule';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
@@ -80,6 +81,7 @@ export class AgentFollowupsService {
   /** Drain cada minuto: envía las plantillas de seguimiento vencidas (claim-then-process). */
   @Cron('0 * * * * *')
   async drain(): Promise<void> {
+    if (LicenseService.blocked()) return;
     const { data: due } = await this.sb.from('agent_followup_tasks')
       .select('id, tenant_id, client_id, template_name')
       .eq('status', 'pending').lte('run_at', new Date().toISOString())

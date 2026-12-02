@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { LicenseService } from '../license/license.service';
 import { Cron } from '@nestjs/schedule';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SupabaseService } from '../../common/supabase.service';
@@ -280,6 +281,7 @@ export class ProjectsService {
   /** Cada mañana a las 08:00 (hora peninsular): un único correo con lo que vence pronto o va con retraso. */
   @Cron('0 0 8 * * *', { timeZone: 'Europe/Madrid' })
   async sendDeadlineReminders() {
+    if (LicenseService.blocked()) return;
     try {
       const items = await this.upcomingDeadlines();
       if (!items.length) return;

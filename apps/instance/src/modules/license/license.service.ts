@@ -1,103 +1,246 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createVerify } from 'crypto';
+import { existsSync, readFileSync, writeFileSync, renameSync } from 'fs';
+import { resolve } from 'path';
 import axios from 'axios';
 
 export type LicenseStatus = 'valid' | 'grace' | 'expired' | 'unconfigured';
+export type LicenseKind = 'trial' | 'subscription';
+/** Por qué está bloqueada: sirve para enseñar el mensaje correcto al cliente. */
+export type LicenseReason = 'trial_ended' | 'payment' | 'suspended' | 'invalid' | 'unconfigured' | null;
 
-interface LicensePayload {
-  instance_id: string;
-  tenant_name: string;
+export interface LicensePayload {
+  instance_id:  string;
+  tenant_name:  string;
   plan:         string;
+  kind?:        LicenseKind;
   valid_until:  string; // ISO
   issued_at:    string;
+  /** Solo en prueba: cuándo se borran los datos si no se contrata. */
+  delete_after?: string;
 }
 
+interface LicenseState {
+  /** Última comprobación en línea correcta (ISO). Sobrevive a los reinicios. */
+  last_check?: string;
+  /** Licencia renovada recibida del servidor de licencias; manda sobre la del .env si es más nueva. */
+  license_key?: string;
+  /** El servidor de licencias la ha dado por revocada o suspendida. */
+  revoked?: boolean;
+  remote_reason?: string;
+  delete_after?: string;
+}
+
+export interface LicenseView {
+  status: LicenseStatus;
+  reason: LicenseReason;
+  kind: LicenseKind | null;
+  plan: string | null;
+  tenant: string | null;
+  valid_until: string | null;
+  days_left: number | null;
+  delete_after: string | null;
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
 @Injectable()
-export class LicenseService implements OnModuleInit {
-  private readonly logger  = new Logger(LicenseService.name);
-  private status: LicenseStatus = 'unconfigured';
-  private payload: LicensePayload | null = null;
-  private lastCheck: Date | null = null;
+export class LicenseService implements OnModuleInit, OnModuleDestroy {
+  private static current: LicenseService | null = null;
+  /** Para las tareas programadas: una instalación bloqueada no debe seguir trabajando por detrás. */
+  static blocked(): boolean { return LicenseService.current?.isBlocked() ?? false; }
+
+  private readonly logger = new Logger(LicenseService.name);
+  private state: LicenseState = {};
   private checkInterval: ReturnType<typeof setInterval> | null = null;
+  /** Firma ya comprobada de cada licencia vista, para no repetir la operación en cada petición. */
+  private readonly decoded = new Map<string, LicensePayload | null>();
 
-  constructor(private config: ConfigService) {}
-
-  async onModuleInit() {
-    await this.checkLicense();
-
-    const intervalH = this.config.get<number>('LICENSE_CHECK_INTERVAL_H', 24);
-    this.checkInterval = setInterval(
-      () => this.checkLicense(),
-      intervalH * 60 * 60 * 1000,
-    );
+  constructor(private config: ConfigService) {
+    LicenseService.current = this;
   }
 
-  /** Verifica la licencia: primero localmente (JWT RS256), luego contra el control-plane */
+  async onModuleInit() {
+    this.loadState();
+    await this.checkLicense();
+    const intervalH = Number(this.config.get('LICENSE_CHECK_INTERVAL_H', 24)) || 24;
+    this.checkInterval = setInterval(() => { void this.checkLicense(); }, intervalH * HOUR);
+    this.checkInterval.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.checkInterval) clearInterval(this.checkInterval);
+    if (LicenseService.current === this) LicenseService.current = null;
+  }
+
+  // ── Configuración ─────────────────────────────────────────
+
+  private cfg(key: string): string {
+    return String(process.env[key] ?? this.config.get<string>(key) ?? '');
+  }
+  private required(): boolean { return this.cfg('LICENSE_REQUIRED') === 'true'; }
+  private publicKey(): string { return this.cfg('LICENSE_PUBLIC_KEY').replace(/\\n/g, '\n'); }
+  private statePath(): string {
+    return resolve(process.cwd(), this.cfg('LICENSE_STATE_FILE') || '.license-state.json');
+  }
+
+  private loadState() {
+    try {
+      const p = this.statePath();
+      if (existsSync(p)) this.state = JSON.parse(readFileSync(p, 'utf8')) ?? {};
+    } catch (err: any) {
+      this.logger.warn(`No se ha podido leer el estado de la licencia: ${err.message}`);
+      this.state = {};
+    }
+  }
+
+  private saveState() {
+    try {
+      const p = this.statePath();
+      const tmp = `${p}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.state), { mode: 0o600 });
+      renameSync(tmp, p);
+    } catch (err: any) {
+      this.logger.warn(`No se ha podido guardar el estado de la licencia: ${err.message}`);
+    }
+  }
+
+  // ── Licencia en uso ───────────────────────────────────────
+
+  /** Comprueba firma e instalación. Devuelve null si la licencia no es nuestra o no es para esta instalación. */
+  private decode(token: string): LicensePayload | null {
+    if (!token) return null;
+    if (this.decoded.has(token)) return this.decoded.get(token)!;
+    let payload = this.verifyJwt(token, this.publicKey());
+    const instanceId = this.cfg('INSTANCE_ID');
+    if (payload && instanceId && payload.instance_id !== instanceId) {
+      this.logger.error('La licencia es de otra instalación');
+      payload = null;
+    }
+    if (payload && Number.isNaN(Date.parse(payload.valid_until))) payload = null;
+    this.decoded.set(token, payload);
+    if (this.decoded.size > 20) this.decoded.delete(this.decoded.keys().next().value!);
+    return payload;
+  }
+
+  /** La licencia vigente: la del .env o la renovada que haya llegado después, la que caduque más tarde. */
+  private active(): { key: string; payload: LicensePayload | null } {
+    const envKey = this.cfg('LICENSE_KEY');
+    const envPayload = this.decode(envKey);
+    const savedKey = this.state.license_key ?? '';
+    const savedPayload = savedKey ? this.decode(savedKey) : null;
+    if (savedPayload && (!envPayload || Date.parse(savedPayload.valid_until) >= Date.parse(envPayload.valid_until))) {
+      return { key: savedKey, payload: savedPayload };
+    }
+    return { key: envKey, payload: envPayload };
+  }
+
+  /** Estado en este instante. Se calcula en cada llamada: la caducidad no espera a la siguiente comprobación. */
+  view(now = Date.now()): LicenseView {
+    const base: LicenseView = {
+      status: 'unconfigured', reason: null, kind: null, plan: null, tenant: null,
+      valid_until: null, days_left: null, delete_after: null,
+    };
+
+    const hasKey = !!(this.cfg('LICENSE_KEY') || this.state.license_key);
+    if (!hasKey || !this.publicKey()) {
+      return this.required() ? { ...base, status: 'expired', reason: 'unconfigured' } : base;
+    }
+
+    const { payload } = this.active();
+    if (!payload) return { ...base, status: 'expired', reason: 'invalid' };
+
+    const kind: LicenseKind = payload.kind === 'trial' ? 'trial' : 'subscription';
+    const until = Date.parse(payload.valid_until);
+    const filled: LicenseView = {
+      ...base,
+      kind,
+      plan: payload.plan ?? null,
+      tenant: payload.tenant_name ?? null,
+      valid_until: payload.valid_until,
+      days_left: Math.max(0, Math.ceil((until - now) / DAY)),
+      delete_after: kind === 'trial' ? (this.state.delete_after ?? payload.delete_after ?? payload.valid_until) : null,
+    };
+
+    if (this.state.revoked) {
+      const reason: LicenseReason = this.state.remote_reason === 'payment' ? 'payment'
+        : kind === 'trial' && until <= now ? 'trial_ended' : 'suspended';
+      return { ...filled, status: 'expired', reason };
+    }
+
+    if (until > now) return { ...filled, status: 'valid' };
+
+    // Caducada. Una prueba termina sin margen; una suscripción tiene unas horas por si falla la renovación.
+    if (kind === 'trial') return { ...filled, status: 'expired', reason: 'trial_ended' };
+    const graceH = Number(this.config.get('LICENSE_GRACE_PERIOD_H', 72)) || 0;
+    const last = this.state.last_check ? Date.parse(this.state.last_check) : NaN;
+    const inGrace = !Number.isNaN(last) && now - until < graceH * HOUR;
+    return inGrace ? { ...filled, status: 'grace' } : { ...filled, status: 'expired', reason: 'payment' };
+  }
+
+  getStatus(): LicenseStatus { return this.view().status; }
+  getPayload(): LicensePayload | null { return this.active().payload; }
+  getKey(): string { return this.active().key; }
+  isBlocked(): boolean { return this.view().status === 'expired'; }
+
+  // ── Comprobación en línea ─────────────────────────────────
+
+  /** Pregunta al servidor de licencias. Si no hay red, se sigue con lo que ya se sabe. */
   async checkLicense(): Promise<LicenseStatus> {
-    const licenseKey  = this.config.get<string>('LICENSE_KEY', '');
-    const publicKey   = this.config.get<string>('LICENSE_PUBLIC_KEY', '').replace(/\\n/g, '\n');
-    const cpUrl       = this.config.get<string>('CONTROL_PLANE_URL', '');
-    const graceH      = this.config.get<number>('LICENSE_GRACE_PERIOD_H', 72);
+    const cpUrl = this.cfg('CONTROL_PLANE_URL').replace(/\/+$/, '');
+    const { key, payload } = this.active();
 
-    if (!licenseKey || !publicKey) {
-      this.status = 'unconfigured';
-      this.logger.warn('License not configured — running in unconfigured mode');
-      return this.status;
-    }
-
-    // 1. Verificar firma RS256 localmente (funciona sin conexión)
-    const decoded = this.verifyJwt(licenseKey, publicKey);
-    if (!decoded) {
-      this.logger.error('License signature invalid');
-      this.status = 'expired';
-      return this.status;
-    }
-    this.payload = decoded;
-
-    // 2. Comprobar fecha de expiración
-    const validUntil = new Date(decoded.valid_until);
-    const now        = new Date();
-    const diffH      = (validUntil.getTime() - now.getTime()) / (1000 * 60 * 60);
-
-    if (diffH <= 0) {
-      // Vencida — verificar si estamos en periodo de gracia (última verificación online exitosa)
-      const graceCutoff = this.lastCheck
-        ? new Date(this.lastCheck.getTime() + graceH * 60 * 60 * 1000)
-        : null;
-      this.status = (graceCutoff && now < graceCutoff) ? 'grace' : 'expired';
-      this.logger.warn(`License expired (${diffH.toFixed(1)}h) — status: ${this.status}`);
-      return this.status;
-    }
-
-    // 3. Verificación online opcional (no falla si no hay conexión)
-    if (cpUrl) {
+    if (cpUrl && key && payload) {
       try {
         const res = await axios.post(
           `${cpUrl}/api/licenses/verify`,
-          { license_key: licenseKey },
-          { timeout: 8000, headers: { 'X-Instance-Id': decoded.instance_id } },
+          { license_key: key },
+          { timeout: 8000, headers: { 'X-Instance-Id': payload.instance_id } },
         );
-        if (res.data?.status === 'revoked') {
-          this.status = 'expired';
-          this.logger.error('License revoked by control-plane');
-          return this.status;
+        const data = res.data ?? {};
+        this.state.last_check = new Date().toISOString();
+        this.state.revoked = data.status === 'revoked';
+        this.state.remote_reason = this.state.revoked ? String(data.reason ?? '') : undefined;
+        if (typeof data.delete_after === 'string' || data.delete_after === null) {
+          this.state.delete_after = data.delete_after ?? undefined;
         }
-        this.lastCheck = new Date(); // Actualizar última verificación exitosa
+        // Licencia renovada (por ejemplo, tras cobrar la cuota): se adopta si es nuestra y para esta instalación.
+        if (typeof data.license_key === 'string' && data.license_key !== key && this.decode(data.license_key)) {
+          this.state.license_key = data.license_key;
+          this.logger.log('Licencia renovada recibida del servidor de licencias');
+        }
+        this.saveState();
       } catch {
-        // Sin conexión al control-plane — seguir con verificación local
-        this.logger.warn('Control-plane unreachable — using local license check');
+        this.logger.warn('Servidor de licencias inaccesible: se usa la comprobación local');
       }
     }
 
-    this.status = 'valid';
-    this.logger.log(`License valid until ${decoded.valid_until} (plan: ${decoded.plan})`);
-    return this.status;
+    const v = this.view();
+    if (v.status === 'valid') this.logger.log(`Licencia válida hasta ${v.valid_until} (${v.kind})`);
+    else if (v.status !== 'unconfigured') this.logger.warn(`Licencia: ${v.status}${v.reason ? ` (${v.reason})` : ''}`);
+    else this.logger.warn('Licencia sin configurar: la instalación funciona sin comprobarla');
+    return v.status;
   }
 
-  getStatus(): LicenseStatus  { return this.status; }
-  getPayload(): LicensePayload | null { return this.payload; }
-  isBlocked(): boolean        { return this.status === 'expired'; }
+  /** Pide al servidor de licencias la dirección de pago para contratar o regularizar. */
+  async checkoutUrl(): Promise<string | null> {
+    const cpUrl = this.cfg('CONTROL_PLANE_URL').replace(/\/+$/, '');
+    const { key, payload } = this.active();
+    if (!cpUrl || !key || !payload) return null;
+    try {
+      const res = await axios.post(
+        `${cpUrl}/api/licenses/checkout`,
+        { license_key: key },
+        { timeout: 15000, headers: { 'X-Instance-Id': payload.instance_id } },
+      );
+      return typeof res.data?.url === 'string' ? res.data.url : null;
+    } catch (err: any) {
+      this.logger.warn(`No se ha podido obtener el enlace de pago: ${err.message}`);
+      return null;
+    }
+  }
 
   /** Verifica firma RS256 y extrae el payload del JWT */
   private verifyJwt(token: string, publicKeyPem: string): LicensePayload | null {
@@ -106,12 +249,12 @@ export class LicenseService implements OnModuleInit {
       if (parts.length !== 3) return null;
 
       const [header, payload, signature] = parts;
-      const data = `${header}.${payload}`;
-      const sig  = Buffer.from(signature, 'base64url');
+      const head = JSON.parse(Buffer.from(header, 'base64url').toString());
+      if (head?.alg !== 'RS256') return null;
 
       const verify = createVerify('RSA-SHA256');
-      verify.update(data);
-      if (!verify.verify(publicKeyPem, sig)) return null;
+      verify.update(`${header}.${payload}`);
+      if (!verify.verify(publicKeyPem, Buffer.from(signature, 'base64url'))) return null;
 
       return JSON.parse(Buffer.from(payload, 'base64url').toString());
     } catch {

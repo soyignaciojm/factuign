@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger, OnModuleInit, BadRequestException, NotFoundException } from '@nestjs/common';
+import { LicenseService } from '../license/license.service';
 import { Cron } from '@nestjs/schedule';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { randomBytes, createHash } from 'crypto';
@@ -400,6 +401,7 @@ export class CampaignsService implements OnModuleInit {
   private running = false;
   @Cron('20 * * * * *')
   async run(): Promise<void> {
+    if (LicenseService.blocked()) return;
     if (this.running || !(await this.hasTables())) return;
     this.running = true;
     try {
@@ -536,6 +538,7 @@ export class CampaignsService implements OnModuleInit {
   /** Cada 5 minutos: mira en WhatsApp si las plantillas pendientes ya están aprobadas o rechazadas. */
   @Cron('40 */5 * * * *')
   async refreshTemplates(): Promise<void> {
+    if (LicenseService.blocked()) return;
     if (!(await this.hasTables())) return;
     const { data } = await this.sb.from('wa_campaigns').select('id, steps');
     const pending = ((data ?? []) as any[]).filter(c => (c.steps ?? []).some((s: CampaignStep) => s.tpl && !['APPROVED', 'REJECTED', 'ERROR'].includes(s.tpl.status)));

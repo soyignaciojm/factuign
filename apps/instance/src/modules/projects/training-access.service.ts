@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
+import { LicenseService } from '../license/license.service';
 import { Cron } from '@nestjs/schedule';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
@@ -57,6 +58,7 @@ export class TrainingAccessService {
 
   @Cron('*/2 * * * *')
   async cron() {
+    if (LicenseService.blocked()) return;
     if (this.running) return;
     this.running = true;
     try { await this.grantPending(); }

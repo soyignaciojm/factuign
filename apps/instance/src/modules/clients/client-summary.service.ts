@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { LicenseService } from '../license/license.service';
 import { Cron } from '@nestjs/schedule';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -94,6 +95,7 @@ export class ClientSummaryService {
   /** Cada lunes a las 8:30: correo con los clientes que siguen sin dar señales. Si no hay ninguno, no se envía nada. */
   @Cron('0 30 8 * * 1', { timeZone: 'Europe/Madrid' })
   async weeklyNoContact(force = false): Promise<{ sent: boolean; clients: number }> {
+    if (LicenseService.blocked()) return { sent: false, clients: 0 };
     try {
       const { data: tenant } = await this.sb.from('tenants').select('id, email, primary_color').limit(1).maybeSingle();
       if (!tenant) return { sent: false, clients: 0 };

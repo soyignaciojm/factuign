@@ -38,7 +38,18 @@ export const envSchema = z.object({
   APP_URL: z.string().default('http://localhost:4000'),
   LICENSE_KEY:            z.string().default(''),
   LICENSE_PUBLIC_KEY:     z.string().default(''),
-  CONTROL_PLANE_URL:      z.string().default('https://cp.factuign.com'),
+  // Servidor de licencias (la instalación de quien vende el programa). Vacío = sin comprobación en línea.
+  CONTROL_PLANE_URL:      z.string().default(''),
+  // 'true' en las instalaciones de clientes: sin licencia válida la aplicación queda bloqueada.
+  LICENSE_REQUIRED:       z.string().default('false'),
+  INSTANCE_ID:            z.string().default(''),
+  LICENSE_STATE_FILE:     z.string().default(''),
+  PROVIDER_NAME:          z.string().default(''),
+  PROVIDER_EMAIL:         z.string().default(''),
+  // Dirección pública de Supabase cuando el servidor lo alcanza por una red interna.
+  SUPABASE_PUBLIC_URL:    z.string().default(''),
+  PDF_ENGINE_PATH:        z.string().default(''),
+  ENV_FILE:               z.string().default(''),
   LICENSE_CHECK_INTERVAL_H: z.coerce.number().default(24),
   LICENSE_GRACE_PERIOD_H:   z.coerce.number().default(72),
   OPENAI_API_KEY: z.string().default(''),
