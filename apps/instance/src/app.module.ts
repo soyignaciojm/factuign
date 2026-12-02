@@ -35,6 +35,7 @@ import { GoogleCalendarModule } from './modules/google-calendar/google-calendar.
 import { AgentFollowupsModule } from './modules/agent-followups/agent-followups.module';
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { PublicApiModule } from './modules/public-api/public-api.module';
+import { SaasModule } from './modules/saas/saas.module';
 
 import { TokenQueryMiddleware } from './common/token-query.middleware';
 
@@ -81,6 +82,7 @@ import { TokenQueryMiddleware } from './common/token-query.middleware';
     AgentFollowupsModule,
     ApiKeysModule,
     PublicApiModule,
+    SaasModule,
   ],
   providers: [SupabaseClientProvider, SupabaseAdminProvider],
   exports: [SupabaseClientProvider, SupabaseAdminProvider],

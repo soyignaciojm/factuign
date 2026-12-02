@@ -51,6 +51,20 @@ export const envSchema = z.object({
   GOOGLE_OAUTH_CLIENT_ID: z.string().default(''),
   GOOGLE_OAUTH_CLIENT_SECRET: z.string().default(''),
   GOOGLE_OAUTH_REDIRECT_URI: z.string().default(''),
+  // Licencias de clientes (pruebas de 14 días en instalaciones independientes). Vacío = desactivado.
+  LICENSE_PRIVATE_KEY: z.string().default(''),
+  SAAS_PROV_URL: z.string().default(''),
+  SAAS_PROV_SECRET: z.string().default(''),
+  SAAS_INSTANCE_DOMAIN: z.string().default(''),
+  SAAS_OWNER_TENANT_ID: z.string().default(''),
+  SAAS_FORM_ORIGINS: z.string().default(''),
+  SAAS_TERMS_URL: z.string().default(''),
+  SAAS_NOTIFY_EMAIL: z.string().default(''),
+  SAAS_TRIAL_DAYS: z.string().default(''),
+  SAAS_GRACE_DAYS: z.string().default(''),
+  SAAS_MAX_SIGNUPS_DAY: z.string().default(''),
+  SAAS_STRIPE_PRICE_ID: z.string().default(''),
+  SAAS_STRIPE_WEBHOOK_SECRET: z.string().default(''),
 }); 
 
 export type EnvConfig = z.infer<typeof envSchema>;

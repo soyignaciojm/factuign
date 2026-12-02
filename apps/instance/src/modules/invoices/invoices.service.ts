@@ -86,7 +86,7 @@ export class InvoicesService {
     return this.sb.findOne('invoices', id, tenantId, '*, client:clients(*), project:projects(*)');
   }
 
-  async create(tenantId: string, dto: CreateInvoiceDto) {
+  async create(tenantId: string, dto: CreateInvoiceDto, opts: { skipPaymentLink?: boolean } = {}) {
     const taxRate   = dto.tax_rate ?? 0;   // sin IVA salvo que el documento lo pida
     const discount  = dto.discount_amount ?? 0;
     const currency  = dto.currency ?? 'EUR';
@@ -101,7 +101,7 @@ export class InvoicesService {
     });
 
     // Auto-crear payment link en Stripe solo para facturas
-    if (dto.type === 'invoice') {
+    if (dto.type === 'invoice' && !opts.skipPaymentLink) {
       const payment_link = await this.createStripePaymentLink({ ...invoice, invoice_number }, currency, tenantId);
       if (payment_link) {
         await this.client.from('invoices').update({ payment_link }).eq('id', invoice.id);

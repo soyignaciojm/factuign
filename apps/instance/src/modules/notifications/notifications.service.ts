@@ -827,6 +827,40 @@ export class NotificationsService {
     );
   }
 
+  /**
+   * Correos de las instalaciones de clientes (alta, bienvenida, avisos de la prueba, borrado, cobro).
+   * Devuelve si el correo salió: el borrado de una prueba depende de que el aviso previo se haya enviado.
+   */
+  async sendSaasEmail(opts: { to: string; subject: string; kicker: string; title: string; paragraphs: string[]; button?: { label: string; url: string }; note?: string; tone?: 'normal' | 'warning' }): Promise<boolean> {
+    const transporter = this.getTransporter();
+    if (!transporter) { this.logger.warn(`SMTP no disponible — correo de instalación no enviado a ${opts.to}`); return false; }
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.tone === 'warning' ? '#b91c1c' : '#6366f1';
+    // Los párrafos admiten <strong>; el resto se escapa.
+    const para = (p: string) => esc(p).replace(/&lt;(\/?)strong&gt;/g, '<$1strong>');
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">${esc(opts.kicker)}</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(opts.title)}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.6">
+  ${opts.paragraphs.map(p => `<p style="margin:0 0 12px">${para(p)}</p>`).join('\n  ')}
+  ${opts.button ? `<p style="margin:18px 0 6px"><a href="${esc(opts.button.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px">${esc(opts.button.label)}</a></p>
+  <p style="margin:0 0 12px;color:#9ca3af;font-size:12px;word-break:break-all">Si el botón no funciona, copia esta dirección: ${esc(opts.button.url)}</p>` : ''}
+  ${opts.note ? `<p style="margin:16px 0 0;color:#6b7280;font-size:12px">${para(opts.note)}</p>` : ''}
+</td></tr></table></body></html>`;
+    const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+    try {
+      const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+      await transporter.sendMail({ from: { name: process.env.SMTP_FROM_NAME || 'Ignacio Jiménez', address }, to: opts.to, subject: opts.subject, html });
+      this.logger.log(`Instalación: «${opts.subject}» → ${opts.to}`);
+      return true;
+    } catch (err: any) {
+      this.logger.error(`Correo de instalación a ${opts.to}: ${err.message}`);
+      return false;
+    }
+  }
+
   private async send(to: string, subject: string, html: string, attachments: Attachment[] = [], fromName?: string) {
     const transporter = this.getTransporter();
     if (!transporter) {
