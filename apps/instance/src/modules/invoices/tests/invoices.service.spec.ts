@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { InvoicesService } from '../invoices.service';
 import { SupabaseService } from '../../../common/supabase.service';
 import { SUPABASE_ADMIN } from '../../../config/supabase.provider';
+import { NotificationsService } from '../../notifications/notifications.service';
 
 // ── Mocks ────────────────────────────────────────────────────
 const mockSupabaseService = {
@@ -36,6 +37,7 @@ describe('InvoicesService', () => {
         { provide: SupabaseService,  useValue: mockSupabaseService },
         { provide: SUPABASE_ADMIN,   useValue: mockClient },
         { provide: ConfigService,    useValue: { get: jest.fn() } },
+        { provide: NotificationsService, useValue: {} },
       ],
     }).compile();
 

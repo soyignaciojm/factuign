@@ -2,6 +2,7 @@ import { Injectable, Inject, Logger, BadRequestException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { google } from 'googleapis';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 
 /**
@@ -42,18 +43,43 @@ export class GoogleOAuthService {
     return new google.auth.OAuth2(clientId, clientSecret, this.redirectUri);
   }
 
-  /** URL de consentimiento para que el negocio autorice su calendario. `state` = tenantId. */
+  /** Clave con la que se firma el `state`: así nadie puede enlazar su calendario a un negocio ajeno. */
+  private stateKey(): string {
+    return this.config.get<string>('JWT_SECRET') || process.env.JWT_SECRET || '';
+  }
+
+  /** `state` = negocio + caducidad + firma. Válido 15 minutos. */
+  signState(tenantId: string, now = Date.now()): string {
+    const exp = Math.floor(now / 1000) + 900;
+    const sig = createHmac('sha256', this.stateKey()).update(`${tenantId}.${exp}`).digest('base64url');
+    return `${tenantId}.${exp}.${sig}`;
+  }
+
+  /** Devuelve el negocio si el `state` es nuestro y no ha caducado; si no, lanza error. */
+  verifyState(state: string, now = Date.now()): string {
+    const [tenantId, exp, sig] = String(state || '').split('.');
+    const key = this.stateKey();
+    if (!tenantId || !exp || !sig || !key) throw new BadRequestException('Enlace de conexión no válido');
+    const good = createHmac('sha256', key).update(`${tenantId}.${exp}`).digest();
+    const got = Buffer.from(sig, 'base64url');
+    if (got.length !== good.length || !timingSafeEqual(got, good)) throw new BadRequestException('Enlace de conexión no válido');
+    if (Number(exp) * 1000 < now) throw new BadRequestException('El enlace de conexión ha caducado; vuelve a pulsar Conectar');
+    return tenantId;
+  }
+
+  /** URL de consentimiento para que el negocio autorice su calendario. */
   getAuthUrl(tenantId: string): string {
     return this.baseClient().generateAuthUrl({
       access_type: 'offline',
       prompt: 'consent',
       scope: GoogleOAuthService.SCOPES,
-      state: tenantId,
+      state: this.signState(tenantId),
     });
   }
 
   /** Intercambia el código por tokens y persiste el refresh_token + email en el tenant. */
-  async handleCallback(code: string, tenantId: string): Promise<void> {
+  async handleCallback(code: string, state: string): Promise<void> {
+    const tenantId = this.verifyState(state);
     const client = this.baseClient();
     const { tokens } = await client.getToken(code);
     if (!tokens.refresh_token) {

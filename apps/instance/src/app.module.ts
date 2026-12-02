@@ -40,7 +40,7 @@ import { TokenQueryMiddleware } from './common/token-query.middleware';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv, envFilePath: '.env' }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv, envFilePath: process.env.ENV_FILE || '.env' }),
     ScheduleModule.forRoot(),
     LoggerModule.forRoot({
       pinoHttp: {
