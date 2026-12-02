@@ -23,6 +23,7 @@ import WaCampaignsPage from '@/pages/whatsapp/CampaignsPage';
 import EmailsPage from '@/pages/emails/EmailsPage';
 import PaymentsPage from '@/pages/payments/PaymentsPage';
 import SettingsPage from '@/pages/settings/SettingsPage';
+import SaasPage from '@/pages/saas/SaasPage';
 import PortalInvoicePage from '@/pages/portal/PortalInvoicePage';
 import PortalClientPage from '@/pages/portal/PortalClientPage';
 import PortalQuotePage from '@/pages/portal/PortalQuotePage';
@@ -78,6 +79,7 @@ export default function App() {
             <Route path="whatsapp/campanas" element={<WaCampaignsPage />} />
             <Route path="emails"     element={<EmailsPage />} />
             <Route path="payments/*" element={<PaymentsPage />} />
+            <Route path="licencias"  element={<SaasPage />} />
             <Route path="settings/*" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
