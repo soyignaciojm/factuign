@@ -16,17 +16,17 @@ export class WebhooksService {
 
   /** Valida firma y procesa webhook de Stripe */
   async handleStripe(rawBody: Buffer, signature: string, tenantId: string): Promise<void> {
-    const secret = this.config.get<string>('STRIPE_WEBHOOK_SECRET');
-    if (!secret) {
-      this.logger.warn('STRIPE_WEBHOOK_SECRET not set — skipping signature verification');
+    // Sin secreto no se puede comprobar que el aviso viene de Stripe: se rechaza.
+    const secret = process.env.STRIPE_WEBHOOK_SECRET || this.config.get<string>('STRIPE_WEBHOOK_SECRET');
+    if (!secret || !signature) {
+      this.logger.warn('Webhook de Stripe rechazado: falta STRIPE_WEBHOOK_SECRET o la firma');
+      throw new Error('Webhook secret not configured');
     }
 
     let event: Stripe.Event;
     try {
-      const stripe = new Stripe(this.config.get<string>('STRIPE_SECRET_KEY') ?? '', { apiVersion: '2026-05-27.dahlia' });
-      event = secret
-        ? stripe.webhooks.constructEvent(rawBody, signature, secret)
-        : JSON.parse(rawBody.toString());
+      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || this.config.get<string>('STRIPE_SECRET_KEY') || 'sk_unset', { apiVersion: '2026-05-27.dahlia' });
+      event = stripe.webhooks.constructEvent(rawBody, signature, secret);
     } catch (err: any) {
       this.logger.error(`Stripe webhook signature failed: ${err.message}`);
       throw new Error('Invalid signature');

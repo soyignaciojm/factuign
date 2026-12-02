@@ -4,14 +4,15 @@ import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import axios from 'axios';
-import { writeFileSync, readFileSync, existsSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync, readFileSync, existsSync, renameSync } from 'fs';
+import { join, resolve } from 'path';
+import { applyEnvVars } from './env-file.util';
 
 /** Guarda/lee configuración sensible en tabla config_secrets (JSON encriptado en Supabase) */
 @Injectable()
 export class AdminConfigService {
   private readonly logger = new Logger(AdminConfigService.name);
-  private readonly envPath = join(process.cwd(), '.env');
+  private readonly envPath = resolve(process.cwd(), process.env.ENV_FILE || '.env');
   private readonly pdfTemplatePath = join(process.cwd(), 'pdf-template.html');
 
   constructor(
@@ -65,29 +66,22 @@ export class AdminConfigService {
     };
   }
 
-  /** Actualiza variables de entorno en el archivo .env en caliente */
+  /**
+   * Actualiza variables de entorno en el archivo .env en caliente.
+   * Solo admite las variables de EDITABLE_ENV_KEYS; el resto las fija quien instala.
+   */
   async updateEnvVars(vars: Record<string, string>): Promise<void> {
-    if (!existsSync(this.envPath)) {
-      this.logger.warn('.env file not found, creating...');
-      writeFileSync(this.envPath, '');
-    }
+    const current = existsSync(this.envPath) ? readFileSync(this.envPath, 'utf8') : '';
+    const { content, applied } = applyEnvVars(current, vars);
+    if (!Object.keys(applied).length) return;
 
-    let content = readFileSync(this.envPath, 'utf8');
+    // Escritura atómica: un corte a mitad no deja el fichero a medias.
+    const tmp = `${this.envPath}.${process.pid}.tmp`;
+    writeFileSync(tmp, content, { mode: 0o600 });
+    renameSync(tmp, this.envPath);
 
-    for (const [key, value] of Object.entries(vars)) {
-      if (!value) continue;
-      const regex = new RegExp(`^${key}=.*$`, 'm');
-      if (regex.test(content)) {
-        content = content.replace(regex, `${key}=${value}`);
-      } else {
-        content += `\n${key}=${value}`;
-      }
-      // Actualizar en ConfigService (runtime, sin reiniciar)
-      process.env[key] = value;
-    }
-
-    writeFileSync(this.envPath, content.trim() + '\n');
-    this.logger.log(`Updated env vars: ${Object.keys(vars).join(', ')}`);
+    for (const [key, value] of Object.entries(applied)) process.env[key] = value;
+    this.logger.log(`Updated env vars: ${Object.keys(applied).join(', ')}`);
   }
 
   async saveStripeConfig(dto: any) {

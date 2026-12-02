@@ -1,9 +1,11 @@
 import { Controller, Get, Post, Query, Body, Req, Res, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
-import { randomUUID } from 'crypto';
+import { randomUUID, timingSafeEqual } from 'crypto';
 import { McpService } from './mcp.service';
 import { Public } from '../auth/decorators/public.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { UserRole } from '../auth/types';
 
 @Controller('mcp')
 export class McpController {
@@ -17,12 +19,16 @@ export class McpController {
   ) {}
 
   private isValidKey(key: string | undefined): boolean {
-    const expected = this.config.get<string>('MCP_API_KEY');
-    if (!expected) return true; // sin clave configurada → acceso libre (solo en localhost)
-    return key === expected;
+    // Sin clave configurada no se abre el acceso: el servidor MCP queda cerrado.
+    const expected = process.env.MCP_API_KEY || this.config.get<string>('MCP_API_KEY');
+    if (!expected || !key) return false;
+    const a = Buffer.from(String(key));
+    const b = Buffer.from(expected);
+    return a.length === b.length && timingSafeEqual(a, b);
   }
 
   /** GET /v1/mcp/config — devuelve la URL SSE y la API key (solo para admins logueados) */
+  @Roles(UserRole.ADMIN)
   @Get('config')
   getConfig(@Res() res: Response) {
     const baseUrl = this.config.get('APP_URL', 'https://factuign.ignaciojm.cloud');

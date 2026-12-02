@@ -4,6 +4,7 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { LoginDto } from './dto/login.dto';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AuthUser } from './types';
 
 @Injectable()
 export class AuthService {
@@ -25,6 +26,8 @@ export class AuthService {
       password: dto.password,
     });
     if (error) throw new UnauthorizedException(error.message);
+    const { data: row } = await this.supabaseAdmin
+      .from('users').select('role').eq('id', data.user!.id).maybeSingle();
     return {
       access_token: data.session!.access_token,
       refresh_token: data.session!.refresh_token,
@@ -32,7 +35,7 @@ export class AuthService {
       user: {
         id: data.user!.id,
         email: data.user!.email,
-        role: data.user!.user_metadata?.role ?? 'user',
+        role: row?.role ?? 'viewer',
       },
     };
   }
@@ -75,13 +78,8 @@ export class AuthService {
     return { ok: true };
   }
 
-  async getMe(token: string) {
-    const supabase = createClient(
-      this.config.get('SUPABASE_URL')!,
-      this.config.get('SUPABASE_ANON_KEY')!,
-    );
-    const { data: { user }, error } = await supabase.auth.getUser(token);
-    if (error || !user) throw new UnauthorizedException();
-    return { id: user.id, email: user.email, role: user.user_metadata?.role ?? 'user' };
+  /** El rol y el negocio salen de la tabla `users` (los resuelve el guard), no del token. */
+  getMe(user: AuthUser) {
+    return { id: user.id, email: user.email, role: user.role, tenantId: user.tenantId };
   }
 }
