@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { pdfEnginePath } from '../../common/pdf-engine';
 import { execFileSync } from 'child_process';
 import { writeFileSync, readFileSync, unlinkSync, existsSync } from 'fs';
 import { join } from 'path';
@@ -313,14 +314,14 @@ ${nextStepsHtml ? `
 
   private async renderPdf(html: string): Promise<Buffer> {
     // Usar script externo que funciona desde cualquier entorno (evita problema snap en PM2)
-    const engineScript = '/home/ignaciojm/pdf-engine.js';
+    const engineScript = pdfEnginePath();
     const tmpId = `pdf-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const tmpHtml = `/tmp/${tmpId}.html`;
     const tmpPdf  = `/tmp/${tmpId}.pdf`;
 
     try {
       writeFileSync(tmpHtml, html, 'utf8');
-      execFileSync('node', [engineScript, tmpHtml, tmpPdf], { timeout: 30000 });
+      execFileSync(process.execPath, [engineScript, tmpHtml, tmpPdf], { timeout: 30000 });
       const pdf = readFileSync(tmpPdf);
       this.logger.log(`Executive report PDF generated (${pdf.length} bytes)`);
       return pdf;

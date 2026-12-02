@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
+import { pdfEnginePath } from '../../common/pdf-engine';
 import { publicStorageUrl } from '../../common/public-url';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -56,7 +57,7 @@ export class PdfService {
     const tmpPdf  = `/tmp/${tmpId}.pdf`;
     try {
       writeFileSync(tmpHtml, html, 'utf8');
-      execFileSync('node', ['/home/ignaciojm/pdf-engine.js', tmpHtml, tmpPdf], { timeout: 30000 });
+      execFileSync(process.execPath, [pdfEnginePath(), tmpHtml, tmpPdf], { timeout: 30000 });
       const pdf = readFileSync(tmpPdf);
       return pdf;
     } catch (err: any) {
