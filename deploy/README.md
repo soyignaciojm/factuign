@@ -21,8 +21,9 @@ cliente ──> https://<cliente>.DOMINIO ──> nginx ──> pila docker «fi
 ## Antes de empezar
 
 1. **DNS**: un registro comodín `*.app.tudominio.com → A → IP del VPS nuevo`.
-2. **Puertos 80 y 443** libres o en manos de nginx. Si el Supabase que ya tienes en ese VPS
-   ocupa alguno, hay que moverlo antes; el instalador se detiene y lo dice.
+2. **Puertos 80 y 443** libres, en manos de nginx o en manos de un Traefik en Docker (por
+   ejemplo, el de Dokploy; ver «Servidor con Traefik» más abajo). Si los ocupa otra cosa, hay
+   que moverla antes; el instalador se detiene y lo dice.
 3. **Clave pública de licencias**: en tu factuIGN, `node scripts/generate-license-keys.js`
    genera el par. La privada se queda en tu factuIGN (`LICENSE_PRIVATE_KEY`); la pública es
    la que pide el instalador.
@@ -43,6 +44,37 @@ restos) y dice qué tres valores poner en el `.env` de tu factuIGN.
 
 Certificados: `subdominio` (por defecto) pide uno por cliente al crearlo y no necesita nada;
 `comodin` usa uno solo, pero el DNS tiene que estar en Cloudflare.
+
+## Servidor con Traefik (Dokploy)
+
+Si los puertos 80 y 443 ya los atiende un contenedor de Traefik, el instalador lo detecta solo
+y trabaja detrás de él. No instala nginx ni certbot, no reinicia Traefik ni Docker y no toca
+ningún servicio que ya exista. Lo único que hace con Traefik:
+
+- crea una red docker propia, `fi-proxy` (`10.210.0.0/24`), y conecta Traefik a ella en
+  caliente. No usa la red de Dokploy, para que las instalaciones de clientes no puedan ver
+  los demás servicios del servidor;
+- añade **un** fichero, `factuign-prov.yml`, a la carpeta de configuración dinámica de Traefik
+  (`/etc/dokploy/traefik/dynamic`): publica el provisionador en `https://prov.DOMINIO` solo
+  para la IP de tu factuIGN.
+
+Cada instalación lleva un contenedor más, `web`, que es lo único que Traefik alcanza: deja
+pasar el programa, el inicio de sesión y las descargas con enlace firmado; la base de datos
+no se publica. Los certificados los pide Traefik, uno por cliente (con el resolvedor
+`letsencrypt`; se cambia con `TRAEFIK_RESOLVER`). Let's Encrypt limita los certificados
+nuevos por dominio y semana: no es problema con altas normales, sí lo sería creando y
+borrando decenas de instalaciones seguidas.
+
+Si una actualización de Dokploy vuelve a crear el contenedor de Traefik, este pierde la
+conexión a `fi-proxy`; un temporizador (`factuign-proxy.timer`) la repone en dos minutos.
+A mano: `instancia proxy`.
+
+Para deshacerlo todo: borrar las instalaciones, `systemctl disable --now
+factuign-provisionador factuign-proxy.timer`, quitar `factuign-prov.yml` de la carpeta de
+Traefik, y `docker network disconnect fi-proxy dokploy-traefik` + `docker network rm fi-proxy`.
+
+En un servidor compartido con otros servicios la memoria manda: el máximo por defecto baja
+a 8 instalaciones (cada una gasta unos 0,7 GB).
 
 ## Uso a mano
 

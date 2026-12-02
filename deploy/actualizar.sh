@@ -55,7 +55,10 @@ for d in "$INST"/*/; do
   echo "== $s"
   anterior=$(sed -n 's/^IMG_APP=//p' "$d/.env" | head -1)
   puerto=$(sed -n 's/^PORT_APP=//p' "$d/.env" | head -1)
-  dc() { docker compose --project-directory "$d" -f "$d/compose.yml" "$@"; }
+  dc() {
+    if [ -f "$d/compose.proxy.yml" ]; then docker compose --project-directory "$d" -f "$d/compose.yml" -f "$d/compose.proxy.yml" "$@"
+    else docker compose --project-directory "$d" -f "$d/compose.yml" "$@"; fi
+  }
 
   "$OPT/bin/instancia" copia "$s" >/dev/null || die "$s: no se ha podido hacer la copia de seguridad; no se toca"
   echo "   copia de seguridad hecha"
@@ -64,6 +67,11 @@ for d in "$INST"/*/; do
     || die "$s: ha fallado la actualización de la base de datos (ver $LOG); el programa sigue en la versión anterior"
   cp -p "$d/compose.yml" "$d/compose.yml.anterior"; cp -p "$d/gw.conf" "$d/gw.conf.anterior"
   cp "$OPT/plantillas/compose.yml" "$d/compose.yml"; cp "$OPT/plantillas/gw.conf" "$d/gw.conf"; chmod 644 "$d/gw.conf"
+  if [ "${PROXY_MODE:-nginx}" = traefik ]; then
+    # La parte que da la cara a internet no se vuelve atrás: no cambia con la versión del programa.
+    cp "$OPT/plantillas/compose.traefik.yml" "$d/compose.proxy.yml"; cp "$OPT/plantillas/web.conf" "$d/web.conf"; chmod 644 "$d/web.conf"
+    "$OPT/bin/instancia" proxy
+  fi
   pon_imagen "$d/.env" "$NUEVA"
   dc up -d >> "$LOG" 2>&1 || true
   if sana "$puerto"; then

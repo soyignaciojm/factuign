@@ -10,10 +10,18 @@
 # servicio que recibe las órdenes de factuIGN (provisionador) y una prueba completa.
 # No toca ningún otro servicio que ya esté en el servidor (por ejemplo, otro Supabase).
 #
+# Si los puertos 80 y 443 ya los atiende un Traefik en Docker (por ejemplo, el de Dokploy),
+# lo detecta y trabaja detrás de él: no instala nginx ni certbot, y de Traefik solo hace dos
+# cosas: conectarlo a una red nueva (sin reiniciarlo) y añadir UN fichero a su carpeta de
+# configuración dinámica. Los certificados los pide Traefik.
+#
 # Todas las preguntas se pueden contestar por adelantado con variables de entorno:
 #   DOMINIO, CERT_MODE (subdominio|comodin), LE_EMAIL, MAIN_IP, CONTROL_PLANE_URL,
 #   MAX_INSTANCES, PROVIDER_NAME, PROVIDER_EMAIL, CLAVE_PUBLICA (ruta al .pem),
 #   CLOUDFLARE_TOKEN (solo con CERT_MODE=comodin), AUTOPRUEBA (si|no)
+# Con Traefik, además (todas tienen valor por defecto):
+#   TRAEFIK_CONTAINER, TRAEFIK_RESOLVER (letsencrypt), TRAEFIK_DYNAMIC (carpeta de ficheros
+#   dinámicos), PROXY_NET (fi-proxy), PROXY_SUBNET (10.210.0.0/24), PROXY_GATEWAY (10.210.0.1)
 # =====================================================================
 set -euo pipefail
 umask 022
@@ -70,30 +78,60 @@ DISK_MB=$(df -Pm / | awk 'NR==2 {print $4}')
 [ "$DISK_MB" -ge 20000 ] || die "hacen falta al menos 20 GB libres en disco (hay $DISK_MB MB)"
 ok "memoria: $MEM_MB MB · disco libre: $DISK_MB MB"
 
-# Los puertos 80 y 443 tienen que estar libres o en manos de nginx.
+# Los puertos 80 y 443 tienen que estar libres, en manos de nginx o en manos de un Traefik en Docker.
+PROXY_MODE=nginx
+traefik_en_puerto() { # puerto → nombre del contenedor Traefik que lo publica, si lo hay
+  command -v docker >/dev/null || return 0
+  docker ps --filter "publish=$1" --format '{{.Names}} {{.Image}}' 2>/dev/null | awk 'tolower($2) ~ /traefik/ {print $1; exit}'
+}
 for p in 80 443; do
   quien=$(ss -Hltnp "sport = :$p" 2>/dev/null | grep -o 'users:(("[^"]*' | head -1 | sed 's/.*"//' || true)
   if [ -n "$quien" ] && [ "$quien" != nginx ]; then
-    die "el puerto $p lo ocupa «$quien». Las instalaciones necesitan que nginx atienda los puertos 80 y 443. Si es la pasarela de otro servicio (por ejemplo Supabase), muévela a otro puerto y ponla detrás de nginx antes de seguir."
+    t=$(traefik_en_puerto "$p")
+    [ -n "$t" ] || die "el puerto $p lo ocupa «$quien». Las instalaciones necesitan que los puertos 80 y 443 los atienda nginx o un Traefik en Docker. Si es la pasarela de otro servicio (por ejemplo Supabase), muévela a otro puerto antes de seguir."
+    [ -z "${TRAEFIK_CONTAINER:-}" ] || [ "$TRAEFIK_CONTAINER" = "$t" ] || [ "$p" = 80 ] || die "los puertos 80 y 443 los publican contenedores distintos ($TRAEFIK_CONTAINER y $t)"
+    TRAEFIK_CONTAINER=$t; PROXY_MODE=traefik
   fi
 done
-ok "puertos 80 y 443 disponibles para nginx"
+if [ "$PROXY_MODE" = traefik ]; then
+  [ "$(traefik_en_puerto 80)" = "$TRAEFIK_CONTAINER" ] && [ "$(traefik_en_puerto 443)" = "$TRAEFIK_CONTAINER" ] \
+    || die "Traefik ($TRAEFIK_CONTAINER) tiene que atender los dos puertos, 80 y 443"
+  TRAEFIK_RESOLVER=${TRAEFIK_RESOLVER:-letsencrypt}
+  PROXY_NET=${PROXY_NET:-fi-proxy}; PROXY_SUBNET=${PROXY_SUBNET:-10.210.0.0/24}; PROXY_GATEWAY=${PROXY_GATEWAY:-10.210.0.1}
+  if [ -z "${TRAEFIK_DYNAMIC:-}" ]; then
+    # La carpeta del servidor que Traefik lee como configuración dinámica.
+    TRAEFIK_DYNAMIC=$(docker inspect "$TRAEFIK_CONTAINER" --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' | grep -m1 '/dynamic$' || true)
+    [ -n "$TRAEFIK_DYNAMIC" ] || TRAEFIK_DYNAMIC=/etc/dokploy/traefik/dynamic
+  fi
+  [ -d "$TRAEFIK_DYNAMIC" ] || die "no encuentro la carpeta de configuración dinámica de Traefik ($TRAEFIK_DYNAMIC). Indícala con TRAEFIK_DYNAMIC=/ruta"
+  CERT_MODE=subdominio
+  ok "los puertos 80 y 443 los atiende Traefik ($TRAEFIK_CONTAINER): se trabaja detrás de él, sin nginx ni certbot"
+else
+  ok "puertos 80 y 443 disponibles para nginx"
+fi
 
 # ── 2. Datos ─────────────────────────────────────────────────────────
 titulo "2. Datos de la instalación"
 echo "   Cada cliente tendrá una dirección del tipo  https://<cliente>.DOMINIO"
 pregunta DOMINIO "Dominio de las instalaciones (ej.: app.midominio.com)"
 [[ "$DOMINIO" =~ ^[a-z0-9]([a-z0-9-]*\.)+[a-z]{2,}$ ]] || die "dominio no válido: $DOMINIO"
-echo "   Certificados: «subdominio» pide uno por cliente (no necesita nada más);"
-echo "   «comodin» usa uno solo para todos, pero exige que el DNS esté en Cloudflare."
-pregunta CERT_MODE "Modo de certificado (subdominio|comodin)" subdominio
-[[ "$CERT_MODE" == subdominio || "$CERT_MODE" == comodin ]] || die "modo de certificado no válido"
-pregunta LE_EMAIL "Correo para los avisos de Let's Encrypt"
+if [ "$PROXY_MODE" = traefik ]; then
+  echo "   Certificados: los pide Traefik, uno por cliente (resolvedor «$TRAEFIK_RESOLVER»)."
+  LE_EMAIL=${LE_EMAIL:-no-se-usa@$DOMINIO}
+else
+  echo "   Certificados: «subdominio» pide uno por cliente (no necesita nada más);"
+  echo "   «comodin» usa uno solo para todos, pero exige que el DNS esté en Cloudflare."
+  pregunta CERT_MODE "Modo de certificado (subdominio|comodin)" subdominio
+  [[ "$CERT_MODE" == subdominio || "$CERT_MODE" == comodin ]] || die "modo de certificado no válido"
+  pregunta LE_EMAIL "Correo para los avisos de Let's Encrypt"
+fi
 pregunta CONTROL_PLANE_URL "Dirección de tu factuIGN (el que gestiona las licencias)" "https://factuign.ignaciojm.cloud"
 CONTROL_PLANE_URL=${CONTROL_PLANE_URL%/}
 pregunta MAIN_IP "IP pública del servidor de tu factuIGN (solo esa IP podrá dar órdenes)"
 [[ "$MAIN_IP" =~ ^[0-9a-fA-F:.]+$ ]] || die "IP no válida"
-pregunta MAX_INSTANCES "Número máximo de instalaciones de clientes" 15
+# Cada instalación gasta unos 0,7 GB. En un servidor compartido con otros servicios, menos sitio.
+MAX_DEF=15; [ "$PROXY_MODE" = traefik ] && MAX_DEF=8
+pregunta MAX_INSTANCES "Número máximo de instalaciones de clientes" "$MAX_DEF"
 [[ "$MAX_INSTANCES" =~ ^[0-9]+$ ]] || die "el máximo debe ser un número"
 pregunta PROVIDER_NAME "Tu nombre comercial (se enseña al cliente como contacto)"
 pregunta PROVIDER_EMAIL "Tu correo de contacto para los clientes"
@@ -119,8 +157,13 @@ ok "clave pública de licencias correcta"
 titulo "3. Programas necesarios"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq nginx certbot jq curl openssl ca-certificates iproute2 util-linux sudo nodejs >/dev/null
-ok "nginx, certbot, jq y node instalados"
+if [ "$PROXY_MODE" = traefik ]; then
+  apt-get install -y -qq jq curl openssl ca-certificates iproute2 util-linux sudo nodejs >/dev/null
+  ok "jq y node instalados (nginx y certbot no hacen falta con Traefik)"
+else
+  apt-get install -y -qq nginx certbot jq curl openssl ca-certificates iproute2 util-linux sudo nodejs >/dev/null
+  ok "nginx, certbot, jq y node instalados"
+fi
 
 DOCKER_NUEVO=no
 if ! command -v docker >/dev/null; then
@@ -165,7 +208,7 @@ install -d -m 700 -o root -g root /srv/factuign /srv/factuign/instances /srv/fac
 chmod 711 /srv/factuign /srv/factuign/instances
 install -d -m 750 -o root -g root /var/log/factuign
 install -d -m 750 -o factuprov -g factuprov /var/lib/factuprov /var/lib/factuprov/solicitudes
-install -d -m 755 /var/www/letsencrypt /var/www/factuign
+[ "$PROXY_MODE" = traefik ] || install -d -m 755 /var/www/letsencrypt /var/www/factuign
 
 install -m 755 -o root -g root "$AQUI/bin/instancia" "$OPT/bin/instancia"
 install -m 644 -o root -g root "$AQUI"/plantillas/* "$OPT/plantillas/"
@@ -174,7 +217,7 @@ install -m 644 -o root -g root "$AQUI/provisionador/server.js" "$OPT/provisionad
 ln -sfn "$OPT/bin/instancia" /usr/local/sbin/instancia
 ok "guion «instancia», plantillas y esquema copiados a $OPT"
 
-cat > /var/www/factuign/__parada.html <<'HTML'
+[ "$PROXY_MODE" = traefik ] || cat > /var/www/factuign/__parada.html <<'HTML'
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Instalación no disponible</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:linear-gradient(135deg,#0f172a,#1e293b);color:#e2e8f0}
@@ -206,6 +249,10 @@ titulo "6. Configuración"
     printf '%s=%q\n' "$v" "${!v}"
   done
   printf 'PORT_BASE=%q\nMIN_MEM_MB=%q\nMIN_DISK_MB=%q\nREPO=%q\n' "${PORT_BASE:-21000}" "${MIN_MEM_MB:-1200}" "${MIN_DISK_MB:-5000}" "$REPO"
+  printf 'PROXY_MODE=%q\n' "$PROXY_MODE"
+  if [ "$PROXY_MODE" = traefik ]; then
+    for v in TRAEFIK_CONTAINER TRAEFIK_RESOLVER TRAEFIK_DYNAMIC PROXY_NET PROXY_SUBNET PROXY_GATEWAY; do printf '%s=%q\n' "$v" "${!v}"; done
+  fi
 } > "$CONF.nuevo"
 chmod 644 "$CONF.nuevo"; mv "$CONF.nuevo" "$CONF"
 ok "$CONF"
@@ -214,6 +261,16 @@ SECRETO="$ETC/provisionador.env"
 if [ ! -s "$SECRETO" ]; then
   ( umask 077; printf 'PROV_SECRET=%s\nPROV_PORT=4900\n' "$(openssl rand -hex 32)" > "$SECRETO" )
 fi
+# Dónde escucha: solo en este servidor, o (con Traefik) en la puerta de la red por la que Traefik llega a él.
+ESCUCHA=127.0.0.1
+if [ "$PROXY_MODE" = traefik ]; then
+  "$OPT/bin/instancia" proxy || die "no se ha podido crear la red $PROXY_NET ($PROXY_SUBNET) o conectar Traefik a ella. Si ese rango ya se usa en el servidor, elige otro con PROXY_SUBNET y PROXY_GATEWAY."
+  ok "red $PROXY_NET creada y Traefik conectado a ella (sin reiniciarlo)"
+  ESCUCHA=$PROXY_GATEWAY
+fi
+grep -v '^PROV_HOST=' "$SECRETO" > "$SECRETO.nuevo" || true
+printf 'PROV_HOST=%s\n' "$ESCUCHA" >> "$SECRETO.nuevo"
+chmod 600 "$SECRETO.nuevo"; mv "$SECRETO.nuevo" "$SECRETO"
 chmod 600 "$SECRETO"; chown root:root "$SECRETO"
 
 # El provisionador no tiene permisos propios: solo puede lanzar, como root, este único guion.
@@ -245,11 +302,39 @@ systemctl daemon-reload
 systemctl enable -q factuign-provisionador
 systemctl restart factuign-provisionador
 sleep 1
-curl -fsS -o /dev/null http://127.0.0.1:4900/health || die "el provisionador no arranca (journalctl -u factuign-provisionador)"
-ok "provisionador en marcha (solo escucha en este servidor)"
+curl -fsS -o /dev/null "http://$ESCUCHA:4900/health" || die "el provisionador no arranca (journalctl -u factuign-provisionador)"
+ok "provisionador en marcha (escucha en $ESCUCHA, no en internet)"
 
-# ── 7. nginx y certificados ──────────────────────────────────────────
-titulo "7. nginx y certificado"
+if [ "$PROXY_MODE" = traefik ]; then
+  # Si alguien vuelve a crear el contenedor de Traefik (una actualización de Dokploy), pierde la
+  # conexión a la red de las instalaciones. Esto la repone sola en un par de minutos.
+  cat > /etc/systemd/system/factuign-proxy.service <<UNIT
+[Unit]
+Description=factuIGN - mantiene Traefik conectado a la red de las instalaciones
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=$OPT/bin/instancia proxy
+UNIT
+  cat > /etc/systemd/system/factuign-proxy.timer <<'UNIT'
+[Unit]
+Description=factuIGN - comprueba la conexión de Traefik cada 2 minutos
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable -q --now factuign-proxy.timer
+  ok "comprobación automática de la conexión de Traefik cada 2 minutos"
+fi
+
+# ── 7. Salida a internet y certificados ──────────────────────────────
+titulo "7. Salida a internet y certificado"
 PROV_HOST="prov.$DOMINIO"
 IP_AQUI=$(curl -fsS -4 --max-time 8 https://api.ipify.org 2>/dev/null || true)
 IP_DNS=$(getent ahostsv4 "$PROV_HOST" | awk 'NR==1 {print $1}' || true)
@@ -258,6 +343,54 @@ if [ -z "$IP_DNS" ]; then
 fi
 [ -z "$IP_AQUI" ] || [ "$IP_DNS" = "$IP_AQUI" ] || aviso "$PROV_HOST apunta a $IP_DNS y este servidor parece ser $IP_AQUI: si el certificado falla, revisa el registro DNS *.$DOMINIO"
 
+if [ "$PROXY_MODE" = traefik ]; then
+  # Un único fichero en la carpeta de Traefik. Solo publica el provisionador, y solo para la IP de factuIGN.
+  F="$TRAEFIK_DYNAMIC/factuign-prov.yml"
+  cat > "$F.nuevo" <<YAML
+# factuIGN: órdenes al provisionador de instalaciones. Generado por instalar-base.sh.
+# Solo entra la IP de factuIGN, y además cada orden va firmada.
+http:
+  routers:
+    factuign-prov:
+      rule: "Host(\`$PROV_HOST\`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - factuign-prov-ip
+      service: factuign-prov
+      tls:
+        certResolver: $TRAEFIK_RESOLVER
+  middlewares:
+    factuign-prov-ip:
+      ipAllowList:
+        sourceRange:
+          - "$MAIN_IP"
+  services:
+    factuign-prov:
+      loadBalancer:
+        servers:
+          - url: "http://$PROXY_GATEWAY:4900"
+YAML
+  chmod 644 "$F.nuevo"; mv "$F.nuevo" "$F"
+  ok "Traefik: añadido $F (https://$PROV_HOST solo admite a $MAIN_IP)"
+
+  if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+    ufw allow in on fi-proxy0 to "$PROXY_GATEWAY" port 4900 proto tcp >/dev/null
+    ok "cortafuegos: Traefik puede llegar al provisionador (solo desde la red $PROXY_NET)"
+  fi
+
+  # Traefik pide el certificado la primera vez que ve la dirección. Desde aquí debe responder
+  # «prohibido» (403): hay certificado, la ruta existe y esta máquina no es la IP autorizada.
+  echo "   esperando a que Traefik obtenga el certificado de $PROV_HOST (hasta 2 minutos)..."
+  c=000
+  for ((i=0; i<120; i+=5)); do
+    c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --resolve "$PROV_HOST:443:127.0.0.1" "https://$PROV_HOST/health" || true)
+    [[ "$c" == 403 || "$c" == 200 ]] && break
+    sleep 5
+  done
+  if [[ "$c" == 403 || "$c" == 200 ]]; then ok "certificado emitido y ruta activa (respuesta $c)"
+  else aviso "https://$PROV_HOST todavía no responde con certificado válido (respuesta ${c:-ninguna}). Mira el registro de Traefik: docker logs --tail 50 $TRAEFIK_CONTAINER"; fi
+else
 V=/etc/nginx/sites-enabled
 [ -d "$V" ] || die "no existe $V (nginx no usa la disposición habitual de Ubuntu)"
 grep -q 'sites-enabled' /etc/nginx/nginx.conf || die "nginx.conf no carga $V"
@@ -344,6 +477,7 @@ if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
 else
   aviso "no hay cortafuegos activo (ufw). Las instalaciones solo abren puertos en 127.0.0.1, pero conviene activarlo dejando 22, 80 y 443."
 fi
+fi # fin de la parte de nginx
 
 # ── 8. Prueba completa ───────────────────────────────────────────────
 pregunta AUTOPRUEBA "¿Hacer ahora una prueba completa (crea una instalación, la comprueba y la borra)? (si|no)" si
@@ -358,6 +492,13 @@ if [ "$AUTOPRUEBA" = si ]; then
   fi
   ok "instalación de prueba creada"
   fallo=0
+  if [ "$PROXY_MODE" = traefik ]; then
+    echo "   esperando al certificado de $P.$DOMINIO (hasta 3 minutos)..."
+    for ((i=0; i<180; i+=5)); do
+      [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "https://$P.$DOMINIO/v1/health" || true)" = 200 ] && break
+      sleep 5
+    done
+  fi
   comprueba() { # texto código-esperado dirección
     local c; c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$3" || true)
     if [ "$c" = "$2" ]; then ok "$1"; else aviso "$1 → esperaba $2 y responde $c"; fallo=1; fi
@@ -379,6 +520,7 @@ fi
 titulo "Hecho"
 cat <<FIN
    Este servidor ya puede alojar instalaciones en  https://<cliente>.$DOMINIO  (máximo $MAX_INSTANCES).
+   Salida a internet: $PROXY_MODE.
 
    Ahora, en tu factuIGN (fichero .env), pon estos valores y reinícialo:
 

@@ -6,6 +6,7 @@
 #   instancia estado <slug>           estado de una instalación (JSON)
 #   instancia listar                  todas las instalaciones (JSON)
 #   instancia capacidad               ocupación del servidor (JSON)
+#   instancia proxy                   (solo con Traefik) comprueba que Traefik sigue conectado a la red de las instalaciones
 #   instancia reiniciar <slug>        reinicia el programa (vuelve a comprobar la licencia)
 #   instancia parar <slug>            para la instalación entera; los datos se conservan
 #   instancia arrancar <slug>         la vuelve a arrancar
@@ -43,7 +44,11 @@ log()  { printf '%s %s\n' "$(date -Is)" "$*" >> "$LOGDIR/instancias.log"; }
 need() { command -v "$1" >/dev/null || die "falta el programa $1"; }
 
 [ "$(id -u)" = 0 ] || die "hay que ejecutarlo como root"
-for c in docker jq openssl curl flock nginx; do need "$c"; done
+# Dos formas de salir a internet: nginx de este servidor (por defecto) o un Traefik que ya esté en los puertos 80 y 443.
+PROXY_MODE=${PROXY_MODE:-nginx}
+PROXY_NET=${PROXY_NET:-fi-proxy}
+for c in docker jq openssl curl flock; do need "$c"; done
+[ "$PROXY_MODE" = traefik ] || need nginx
 mkdir -p "$INST" "$COPIAS" "$LOGDIR" "$SOLIC"
 
 valida_slug() {
@@ -52,7 +57,9 @@ valida_slug() {
 }
 dir_de() { echo "$INST/$1"; }
 existe()  { [ -f "$(dir_de "$1")/.env" ]; }
-dc()      { local s=$1; shift; docker compose --project-directory "$(dir_de "$s")" -f "$(dir_de "$s")/compose.yml" "$@"; }
+dc()      { local s=$1 d; d=$(dir_de "$s"); shift
+            if [ -f "$d/compose.proxy.yml" ]; then docker compose --project-directory "$d" -f "$d/compose.yml" -f "$d/compose.proxy.yml" "$@"
+            else docker compose --project-directory "$d" -f "$d/compose.yml" "$@"; fi; }
 # Lee una variable del .env de la instalación sin ejecutarlo.
 var()     { sed -n "s/^$2=//p" "$(dir_de "$1")/.env" | head -1; }
 
@@ -160,6 +167,27 @@ escribe_vhost() { # slug
   systemctl reload nginx
 }
 
+# Con Traefik: la red por la que le llega el tráfico existe y Traefik está conectado a ella.
+# (Si Traefik se vuelve a crear, pierde la conexión: por eso se comprueba cada pocos minutos.)
+asegura_proxy() {
+  [ "$PROXY_MODE" = traefik ] || return 0
+  docker network inspect "$PROXY_NET" >/dev/null 2>&1 || \
+    docker network create --subnet "${PROXY_SUBNET:-10.210.0.0/24}" --gateway "${PROXY_GATEWAY:-10.210.0.1}" \
+      -o com.docker.network.bridge.name=fi-proxy0 "$PROXY_NET" >/dev/null
+  docker network inspect "$PROXY_NET" --format '{{range .Containers}}{{.Name}} {{end}}' | grep -qw -- "${TRAEFIK_CONTAINER:-dokploy-traefik}" || \
+    docker network connect "$PROXY_NET" "${TRAEFIK_CONTAINER:-dokploy-traefik}"
+}
+
+# Publica la instalación en su dirección.
+publica() { # slug
+  if [ "$PROXY_MODE" = traefik ]; then
+    asegura_proxy
+    dc "$1" up -d web >> "$LOGDIR/instancias.log" 2>&1
+  else
+    escribe_vhost "$1"
+  fi
+}
+
 # ── Solicitud (alta a mano) ───────────────────────────────────────────
 cmd_solicitud() { # slug correo nombre empresa [fichero-licencia]
   valida_slug "$1"
@@ -202,6 +230,9 @@ cmd_crear() {
     cat > "$d/.env" <<ENV
 SLUG=$s
 PUBLIC_URL=https://$s.$DOMINIO
+PUBLIC_HOST=$s.$DOMINIO
+PROXY_NET=$PROXY_NET
+TRAEFIK_RESOLVER=${TRAEFIK_RESOLVER:-letsencrypt}
 PORT_APP=$pa
 PORT_GW=$pg
 INSTANCE_ID=$inst_id
@@ -230,6 +261,9 @@ ENV
     cp "$PLANT/gw.conf" "$d/gw.conf"
     cp "$PLANT/db-roles.sql" "$d/db/roles.sql"; cp "$PLANT/db-jwt.sql" "$d/db/jwt.sql"
     chmod 644 "$d/gw.conf" "$d/db/roles.sql" "$d/db/jwt.sql"
+    if [ "$PROXY_MODE" = traefik ]; then
+      cp "$PLANT/compose.traefik.yml" "$d/compose.proxy.yml"; cp "$PLANT/web.conf" "$d/web.conf"; chmod 644 "$d/web.conf"
+    fi
     chmod 711 "$d" "$d/db"
     : > "$d/data/.env"; chown -R 10001:10001 "$d/data"; chmod 700 "$d/data"
     jq -n --arg s "$s" --arg email "$email" --arg name "$name" --arg company "$company" --arg id "$inst_id" \
@@ -275,7 +309,7 @@ ENV
   espera "programa" 180 curl -fsS -o /dev/null "http://127.0.0.1:$(var "$s" PORT_APP)/v1/health"
 
   PASO=direccion; estado_set "$s" provisioning "$PASO"
-  escribe_vhost "$s"
+  publica "$s"
 
   trap - ERR
   estado_set "$s" ready listo
@@ -289,7 +323,7 @@ exige() { valida_slug "$1"; existe "$1" || die "la instalación $1 no existe"; }
 
 cmd_reiniciar() { exige "$1"; dc "$1" up -d --force-recreate --no-deps app >> "$LOGDIR/instancias.log" 2>&1; log "reiniciar $1"; cmd_estado "$1"; }
 cmd_parar()     { exige "$1"; dc "$1" stop >> "$LOGDIR/instancias.log" 2>&1; estado_set "$1" stopped parada; log "parar $1"; cmd_estado "$1"; }
-cmd_arrancar()  { exige "$1"; dc "$1" up -d >> "$LOGDIR/instancias.log" 2>&1; estado_set "$1" ready listo; log "arrancar $1"; cmd_estado "$1"; }
+cmd_arrancar()  { exige "$1"; asegura_proxy; dc "$1" up -d >> "$LOGDIR/instancias.log" 2>&1; estado_set "$1" ready listo; log "arrancar $1"; cmd_estado "$1"; }
 
 cmd_licencia() {
   exige "$1"
@@ -361,10 +395,12 @@ cmd_borrar() {
   docker volume ls -q --filter "label=com.docker.compose.project=fi-$s" | xargs -r docker volume rm -f >> "$LOGDIR/instancias.log" 2>&1 || true
   docker network ls -q --filter "label=com.docker.compose.project=fi-$s" | xargs -r docker network rm >> "$LOGDIR/instancias.log" 2>&1 || true
 
-  [ -f "${VHOSTS:?}/fi-${s:?}.conf" ] && unlink "${VHOSTS:?}/fi-${s:?}.conf"
-  nginx -t >> "$LOGDIR/instancias.log" 2>&1 && systemctl reload nginx
-  if [ "${CERT_MODE:-comodin}" != comodin ] && [ -d "/etc/letsencrypt/live/$s.$DOMINIO" ]; then
-    certbot delete --cert-name "$s.$DOMINIO" --non-interactive >> "$LOGDIR/instancias.log" 2>&1 || true
+  if [ "$PROXY_MODE" != traefik ]; then
+    if [ -f "${VHOSTS:?}/fi-${s:?}.conf" ]; then unlink "${VHOSTS:?}/fi-${s:?}.conf"; fi
+    if nginx -t >> "$LOGDIR/instancias.log" 2>&1; then systemctl reload nginx; fi
+    if [ "${CERT_MODE:-comodin}" != comodin ] && [ -d "/etc/letsencrypt/live/$s.$DOMINIO" ]; then
+      certbot delete --cert-name "$s.$DOMINIO" --non-interactive >> "$LOGDIR/instancias.log" 2>&1 || true
+    fi
   fi
 
   borra_carpeta "$INST" "$s"
@@ -394,6 +430,7 @@ case "${1:-}" in
   estado)    [ $# = 2 ] || die "uso: instancia estado <slug>"; cmd_estado "$2";;
   listar)    cmd_listar;;
   capacidad) cmd_capacidad;;
+  proxy)     asegura_proxy;;
   reiniciar) [ $# = 2 ] || die "uso: instancia reiniciar <slug>"; cmd_reiniciar "$2";;
   parar)     [ $# = 2 ] || die "uso: instancia parar <slug>"; cmd_parar "$2";;
   arrancar)  [ $# = 2 ] || die "uso: instancia arrancar <slug>"; cmd_arrancar "$2";;
@@ -401,5 +438,5 @@ case "${1:-}" in
   enlace)    [ $# -ge 2 ] || die "uso: instancia enlace <slug> [recovery|magiclink]"; cmd_enlace "$2" "${3:-recovery}";;
   copia)     [ $# = 2 ] || die "uso: instancia copia <slug>"; cmd_copia "$2";;
   borrar)    [ $# = 3 ] || die "uso: instancia borrar <slug> <slug>"; cmd_borrar "$2" "$3";;
-  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 64;;
+  *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 64;;
 esac

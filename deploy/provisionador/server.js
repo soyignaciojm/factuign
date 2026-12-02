@@ -17,6 +17,8 @@ const path = require('path');
 const { spawn, execFile } = require('child_process');
 
 const PORT = Number(process.env.PROV_PORT || 4900);
+// Por defecto solo este servidor. Con Traefik delante se escucha en la puerta de la red de las instalaciones.
+const HOST = process.env.PROV_HOST || '127.0.0.1';
 const SECRET = process.env.PROV_SECRET || '';
 const BIN = process.env.PROV_BIN || '/opt/factuign/bin/instancia';
 const SOLIC = process.env.PROV_SOLIC || '/var/lib/factuprov/solicitudes';
@@ -234,7 +236,7 @@ const server = http.createServer((req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, '127.0.0.1', () => console.log(`Provisionador escuchando en 127.0.0.1:${PORT}`));
+  server.listen(PORT, HOST, () => console.log(`Provisionador escuchando en ${HOST}:${PORT}`));
 }
 
 module.exports = { server, signingString, verify, validSlug };
