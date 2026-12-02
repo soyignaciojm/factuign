@@ -319,7 +319,9 @@ cmd_enlace() {
     -H "apikey: $sk" -H "Authorization: Bearer $sk" -H 'Content-Type: application/json' \
     -d "$(jq -n --arg t "$tipo" --arg e "$email" --arg r "$destino" '{type:$t, email:$e, redirect_to:$r}')") || die "no se ha podido generar el enlace"
   log "enlace $1: $tipo"
-  jq --arg t "$tipo" '{url:(.action_link // .properties.action_link), type:$t}' <<<"$resp"
+  # Según la versión del servicio de sesiones, el enlace puede venir sin el prefijo /auth/v1: se normaliza.
+  jq --arg t "$tipo" --arg base "$url" '(.action_link // .properties.action_link // "") as $l
+    | {url:(if ($l | startswith($base + "/verify")) then ($base + "/auth/v1" + ($l | ltrimstr($base))) else $l end), type:$t}' <<<"$resp"
 }
 
 cmd_copia() {

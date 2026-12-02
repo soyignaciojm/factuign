@@ -5,6 +5,7 @@ import { LoginDto } from './dto/login.dto';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUser } from './types';
+import { LicenseService } from '../license/license.service';
 
 @Injectable()
 export class AuthService {
@@ -61,6 +62,11 @@ export class AuthService {
    */
   async forgotPassword(email: string): Promise<{ ok: true }> {
     try {
+      // Sin correo propio configurado, el enlace lo envía el servidor de licencias (solo al titular).
+      if (!(process.env.SMTP_HOST || this.config.get<string>('SMTP_HOST'))) {
+        await LicenseService.instance()?.requestRecovery(String(email ?? '').trim().toLowerCase());
+        return { ok: true };
+      }
       const appUrl = process.env.APP_URL || this.config.get<string>('APP_URL', 'https://factuign.ignaciojm.cloud');
       const { data, error } = await this.supabaseAdmin.auth.admin.generateLink({
         type: 'recovery',

@@ -51,6 +51,7 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
   private static current: LicenseService | null = null;
   /** Para las tareas programadas: una instalación bloqueada no debe seguir trabajando por detrás. */
   static blocked(): boolean { return LicenseService.current?.isBlocked() ?? false; }
+  static instance(): LicenseService | null { return LicenseService.current; }
 
   private readonly logger = new Logger(LicenseService.name);
   private state: LicenseState = {};
@@ -246,6 +247,23 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
     } catch (err: any) {
       this.logger.warn(`No se ha podido obtener el enlace de pago: ${err.message}`);
       return null;
+    }
+  }
+
+  /**
+   * Recuperar la contraseña cuando esta instalación no tiene correo propio configurado:
+   * se pide al servidor de licencias que envíe el enlace. Solo lo hace para el titular.
+   */
+  async requestRecovery(email: string): Promise<boolean> {
+    const cpUrl = this.cfg('CONTROL_PLANE_URL').replace(/\/+$/, '');
+    const { key, payload } = this.active();
+    if (!cpUrl || !key || !payload) return false;
+    try {
+      await axios.post(`${cpUrl}/api/licenses/recover`, { license_key: key, email }, { timeout: 15000, headers: { 'X-Instance-Id': payload.instance_id } });
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`No se ha podido pedir la recuperación de contraseña: ${err.message}`);
+      return false;
     }
   }
 
