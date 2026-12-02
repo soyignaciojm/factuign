@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { LifeBuoy } from 'lucide-react';
 import { PortalLayout } from './PortalLayout';
 import { PortalProjects, PortalTickets, type PortalProject, type PortalTicket } from './PortalExtras';
 
@@ -153,9 +154,10 @@ export default function PortalClientPage() {
             Presupuestos {quotes.length > 0 && <span className="ml-1 bg-blue-100 text-blue-700 text-xs px-1.5 py-0.5 rounded-full">{quotes.length}</span>}
           </button>
           {ticketsReady && (
-            <button onClick={() => setSection('tickets')}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${section === 'tickets' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
-              Soporte {tickets.some(t => t.status === 'answered') && <span className="ml-1 bg-emerald-100 text-emerald-700 text-xs px-1.5 py-0.5 rounded-full">{tickets.filter(t => t.status === 'answered').length}</span>}
+            <button onClick={() => setSection('tickets')} aria-pressed={section === 'tickets'}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold text-white transition-opacity hover:opacity-90 ${section === 'tickets' ? 'shadow ring-2 ring-white' : ''}`}
+              style={{ background: primary }}>
+              <LifeBuoy size={15} aria-hidden="true"/> Soporte {tickets.some(t => t.status === 'answered') && <span className="ml-0.5 bg-white/25 text-white text-xs px-1.5 py-0.5 rounded-full">{tickets.filter(t => t.status === 'answered').length}</span>}
             </button>
           )}
         </div>
