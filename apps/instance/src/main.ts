@@ -87,6 +87,6 @@ async function bootstrap() {
   }
 
   await app.listen(port);
-  app.get(Logger).log(`✅ factuIGN [${config.get('NODE_ENV')}] on port ${port}`);
+  app.get(Logger).log(`OneWay [${config.get('NODE_ENV')}] on port ${port}`);
 }
 bootstrap();

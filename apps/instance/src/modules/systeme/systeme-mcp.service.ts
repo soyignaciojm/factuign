@@ -62,7 +62,7 @@ export class SystemeMcpService {
 
   private async open(key: string): Promise<string | undefined> {
     const init = await this.rpc(key, 'initialize', {
-      protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'factuign', version: '1.0' },
+      protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'oneway', version: '1.0' },
     });
     await this.rpc(key, 'notifications/initialized', {}, init.session, true).catch(() => undefined);
     return init.session;
@@ -174,7 +174,7 @@ export class SystemeMcpService {
   }
 
   /** Etiqueta que da acceso a un curso: al ponérsela a un contacto, una regla de Systeme.io lo matricula. */
-  courseTagName(courseId: number): string { return `factuign-acceso-curso-${courseId}`; }
+  courseTagName(courseId: number): string { return `oneway-acceso-curso-${courseId}`; }
 
   private async ensureCourseTagAndRule(key: string, session: string | undefined, courseId: number): Promise<number> {
     const tagName = this.courseTagName(courseId);

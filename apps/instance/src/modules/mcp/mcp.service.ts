@@ -284,7 +284,7 @@ export class McpService {
         }).select('id').single();
         if (error) throw new Error(error.message);
 
-        const appUrl = this.config.get('APP_URL', 'https://factuign.ignaciojm.cloud');
+        const appUrl = this.config.get('APP_URL', 'http://localhost:4000');
         return [
           `Presupuesto creado correctamente:`,
           `• Número: ${invoiceNumber}`,
@@ -358,7 +358,7 @@ export class McpService {
           hourly_rate:   args.tarifa_hora ?? 0,
         }).select('id').single();
 
-        const appUrl  = this.config.get('APP_URL', 'https://factuign.ignaciojm.cloud');
+        const appUrl  = this.config.get('APP_URL', 'http://localhost:4000');
         const reportId = (saved as any)?.id;
         const summary  = (analysis as any).project_summary ?? '';
 
@@ -391,7 +391,7 @@ export class McpService {
         }
         if (!results.length) return 'No se encontraron informes para ese cliente.';
 
-        const appUrl = this.config.get('APP_URL', 'https://factuign.ignaciojm.cloud');
+        const appUrl = this.config.get('APP_URL', 'http://localhost:4000');
         return results.map(r => {
           const title = r.full_analysis?.project_name ?? r.full_analysis?.project_summary?.slice?.(0, 60) ?? 'Sin título';
           return `• ${new Date(r.created_at).toLocaleDateString('es-ES')} — ${r.client?.name ?? 'Sin cliente'} — ${typeof title === 'string' ? title : 'Informe'}\n  ${appUrl}/quotes/report/${r.id}`;

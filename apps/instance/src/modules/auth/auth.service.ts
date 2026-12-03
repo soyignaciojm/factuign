@@ -67,7 +67,7 @@ export class AuthService {
         await LicenseService.instance()?.requestRecovery(String(email ?? '').trim().toLowerCase());
         return { ok: true };
       }
-      const appUrl = process.env.APP_URL || this.config.get<string>('APP_URL', 'https://factuign.ignaciojm.cloud');
+      const appUrl = process.env.APP_URL || this.config.get<string>('APP_URL', 'http://localhost:4000');
       const { data, error } = await this.supabaseAdmin.auth.admin.generateLink({
         type: 'recovery',
         email,

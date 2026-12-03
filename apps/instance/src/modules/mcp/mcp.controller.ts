@@ -31,7 +31,7 @@ export class McpController {
   @Roles(UserRole.ADMIN)
   @Get('config')
   getConfig(@Res() res: Response) {
-    const baseUrl = this.config.get('APP_URL', 'https://factuign.ignaciojm.cloud');
+    const baseUrl = this.config.get('APP_URL', 'http://localhost:4000');
     const key     = this.config.get<string>('MCP_API_KEY') ?? '';
     const sseUrl  = `${baseUrl}/v1/mcp/sse?key=${key}`;
     res.json({ sse_url: sseUrl, api_key: key });
@@ -51,7 +51,7 @@ export class McpController {
     }
 
     const sessionId = randomUUID();
-    const baseUrl   = this.config.get('APP_URL', 'https://factuign.ignaciojm.cloud');
+    const baseUrl   = this.config.get('APP_URL', 'http://localhost:4000');
     const endpoint  = `${baseUrl}/v1/mcp/messages?sessionId=${sessionId}&key=${key ?? ''}`;
 
     res.setHeader('Content-Type', 'text/event-stream');

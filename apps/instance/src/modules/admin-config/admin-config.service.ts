@@ -57,7 +57,7 @@ export class AdminConfigService {
         configured:   !!g('GOOGLE_OAUTH_CLIENT_ID') && !!g('GOOGLE_OAUTH_CLIENT_SECRET'),
         client_id:    g('GOOGLE_OAUTH_CLIENT_ID'),
         // URI de redirección que el usuario debe registrar en Google Cloud Console
-        redirect_uri: g('GOOGLE_OAUTH_REDIRECT_URI') || `${g('APP_URL', 'https://factuign.ignaciojm.cloud')}/v1/google-calendar/callback`,
+        redirect_uri: g('GOOGLE_OAUTH_REDIRECT_URI') || `${g('APP_URL', 'http://localhost:4000')}/v1/google-calendar/callback`,
       },
       redis: {
         host: g('REDIS_HOST', 'localhost'),

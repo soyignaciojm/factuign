@@ -31,7 +31,7 @@ export class GoogleCalendarController {
   @Public()
   @Get('callback')
   async callback(@Query('code') code: string, @Query('state') state: string, @Res() res: Response) {
-    const appUrl = process.env.APP_URL || this.config.get<string>('APP_URL', 'https://factuign.ignaciojm.cloud');
+    const appUrl = process.env.APP_URL || this.config.get<string>('APP_URL', 'http://localhost:4000');
     try {
       if (code && state) await this.oauth.handleCallback(code, state);
       return res.redirect(`${appUrl}/settings?calendar=ok`);

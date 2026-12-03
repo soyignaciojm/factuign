@@ -158,7 +158,7 @@ export class GoogleCalendarService {
         summary: ev.summary, description: ev.description,
         start: { dateTime: ev.start.toISOString(), timeZone: t.availability.timezone },
         end: { dateTime: ev.end.toISOString(), timeZone: t.availability.timezone },
-        ...(withMeet ? { conferenceData: { createRequest: { requestId: `factuign-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, conferenceSolutionKey: { type: 'hangoutsMeet' } } } } : {}),
+        ...(withMeet ? { conferenceData: { createRequest: { requestId: `oneway-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, conferenceSolutionKey: { type: 'hangoutsMeet' } } } } : {}),
       },
     });
     const meetLink = res.data.hangoutLink

@@ -28,7 +28,7 @@ export const envSchema = z.object({
   SMTP_PORT: z.coerce.number().default(587),
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
-  SMTP_FROM: z.string().default('noreply@factuign.com'),
+  SMTP_FROM: z.string().default('noreply@example.com'),
   // Correo entrante (IMAP). Vacío = mismos datos que el correo saliente, cambiando smtp. por imap.
   IMAP_HOST: z.string().default(''),
   IMAP_PORT: z.string().default(''),

@@ -188,7 +188,7 @@ export class InvoicesService {
         const { data: tenant } = await this.client
           .from('tenants').select('name, primary_color').eq('id', tenantId).single();
 
-        const appUrl = this.config.get('APP_URL', 'https://factuign.ignaciojm.cloud');
+        const appUrl = this.config.get('APP_URL', 'http://localhost:4000');
 
         // Obtener URL del PDF si ya fue generado previamente
         const { data: pdfRow } = await this.client

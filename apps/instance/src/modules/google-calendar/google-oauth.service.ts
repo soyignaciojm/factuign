@@ -30,7 +30,7 @@ export class GoogleOAuthService {
 
   private get redirectUri(): string {
     return this.env('GOOGLE_OAUTH_REDIRECT_URI')
-      || `${this.env('APP_URL', 'https://factuign.ignaciojm.cloud')}/v1/google-calendar/callback`;
+      || `${this.env('APP_URL', 'http://localhost:4000')}/v1/google-calendar/callback`;
   }
 
   /** Cliente OAuth2 base (sin tokens de negocio). */

@@ -437,7 +437,7 @@ export class NotificationsService {
   <a href="${esc(opts.link)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">${opts.toTeam ? 'Abrir el ticket' : 'Ver y responder'}</a>
   <p style="margin:20px 0 0;color:#9ca3af;font-size:12px">${esc(opts.companyName)}</p>
 </td></tr></table></body></html>`;
-    await this.send(opts.to, opts.toTeam ? `Ticket nº ${opts.number}: ${opts.subject}` : `Respuesta a tu consulta: ${opts.subject}`, html, [], opts.toTeam ? 'Ignacio Jiménez' : undefined);
+    await this.send(opts.to, opts.toTeam ? `Ticket nº ${opts.number}: ${opts.subject}` : `Respuesta a tu consulta: ${opts.subject}`, html);
     this.logger.log(`Ticket ${opts.number} → ${opts.to}`);
   }
 

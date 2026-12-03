@@ -14,7 +14,7 @@ export const TRAINING_TEMPLATES = {
   invoice: {
     name: 'formacion_factura', language: 'es_ES', category: 'UTILITY',
     bodyText: 'Hola {{1}}, ya tienes reservada tu plaza en {{2}}. Aquí puedes ver tu factura y hacer el pago: {{3}} Cualquier duda, escríbeme por aquí.',
-    example: ['Laura', 'Curso de ventas', 'https://factuign.ignaciojm.cloud/portal/c/abc/invoice/def'],
+    example: ['Laura', 'Curso de ventas', 'https://ejemplo.com/portal/c/abc/invoice/def'],
   },
   access: {
     name: 'formacion_acceso', language: 'es_ES', category: 'UTILITY',

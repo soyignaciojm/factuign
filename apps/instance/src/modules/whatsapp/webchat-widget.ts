@@ -4,9 +4,9 @@
  */
 export function widgetScript(base: string): string {
   return `(function(){
-  if (window.__factuignChat) return; window.__factuignChat = true;
+  if (window.__onewayChat) return; window.__onewayChat = true;
   var BASE = ${JSON.stringify(base)};
-  var KEY = 'factuign_chat_v1';
+  var KEY = 'oneway_chat_v1';
   var store = {}; try { store = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
   function save(){ try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} }
   function form(o){ return Object.keys(o).map(function(k){ return encodeURIComponent(k) + '=' + encodeURIComponent(o[k] == null ? '' : o[k]); }).join('&'); }
@@ -41,7 +41,7 @@ export function widgetScript(base: string): string {
       + '.typing{color:#374151}'
       // Sin soporte de desenfoque el panel sería ilegible: se vuelve casi opaco.
       + '@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.panel{background:rgba(255,255,255,.96)}}';
-    var host = document.createElement('div'); host.id = 'factuign-chat'; document.body.appendChild(host);
+    var host = document.createElement('div'); host.id = 'oneway-chat'; document.body.appendChild(host);
     var root = host.attachShadow({ mode: 'open' });
     root.innerHTML = '<style>'
       + ':host{all:initial}*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}'
