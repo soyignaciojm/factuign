@@ -1,16 +1,12 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+# Librerías a las que se permite compilar al instalarse (pnpm 10 y posteriores lo exigen).
 allowBuilds:
-  '@nestjs/core': set this to true or false
-  bcrypt: set this to true or false
-  msgpackr-extract: set this to true or false
-  puppeteer: set this to true or false
-  unrs-resolver: set this to true or false
-
-onlyBuiltDependencies:
-  - '@nestjs/core'
-  - msgpackr-extract
-  - puppeteer
-  - unrs-resolver
-  - '@swc/core'
+  '@nestjs/core': true
+  '@swc/core': true
+  bcrypt: true
+  msgpackr-extract: true
+  puppeteer: true
+  sharp: true
+  unrs-resolver: true
