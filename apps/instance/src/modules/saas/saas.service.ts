@@ -265,7 +265,7 @@ export class SaasService {
       await this.mail(updated, 'bienvenida', {
         subject: 'Tu instalación está lista', kicker: `Prueba gratuita de ${this.trialDays()} días`, title: 'Ya puedes entrar',
         paragraphs: [
-          `Tu instalación privada está en <strong>${inst.url}</strong>. Solo tú tienes acceso: es una instalación independiente, con su propia base de datos.`,
+          `Tu instalación privada está en <strong>${inst.url}</strong>.`,
           'Pulsa el botón para crear tu contraseña y entrar. Dentro, en Ajustes, puedes conectar tu WhatsApp, tu correo y tu cuenta de cobros.',
           `La prueba termina el <strong>${fmtDate(updated.trial_ends_at)}</strong>. Si para entonces no has contratado, la instalación se bloquea y <strong>todos tus datos se borran de forma definitiva</strong>${this.graceDays() ? ` el ${fmtDate(updated.delete_after)}` : ' ese mismo día'}. Te avisaremos antes.`,
         ],
