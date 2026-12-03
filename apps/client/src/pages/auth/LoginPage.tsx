@@ -69,12 +69,8 @@ export default function LoginPage() {
       <div className="hidden lg:flex w-96 flex-col justify-between p-10"
         style={{ background: 'linear-gradient(180deg, var(--sidebar-from) 0%, var(--sidebar-to) 100%)' }}>
         <div>
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center mb-3"
-            style={{ background: 'var(--primary)' }}>
-            <span className="text-white font-bold text-lg">F</span>
-          </div>
-          <p className="text-white font-bold text-xl">factuIGN</p>
-          <p className="text-white/40 text-xs uppercase tracking-widest mt-1">Sistema de Facturación</p>
+          <img src="/marca/oneway-logo-claro.png" alt="OneWay" className="h-11 w-auto" />
+          <p className="text-white/40 text-xs uppercase tracking-widest mt-3">Sistema de Facturación</p>
         </div>
         <div className="space-y-4">
           {[
@@ -92,12 +88,13 @@ export default function LoginPage() {
             </div>
           ))}
         </div>
-        <p className="text-white/20 text-xs">© {new Date().getFullYear()} factuIGN</p>
+        <p className="text-white/20 text-xs">© {new Date().getFullYear()} OneWay</p>
       </div>
 
       {/* Panel derecho — formulario */}
       <div className="flex-1 flex items-center justify-center p-8 bg-gray-50">
         <div className="w-full max-w-sm">
+          <img src="/marca/oneway-logo.png" alt="OneWay" className="h-9 w-auto mb-8 lg:hidden" />
           {mode === 'login' ? (
             <>
               <h1 className="text-2xl font-bold text-gray-900 mb-1">Acceder al panel</h1>

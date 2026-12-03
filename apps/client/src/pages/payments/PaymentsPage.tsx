@@ -25,9 +25,9 @@ interface Ledger {
 }
 
 const CATEGORIES: { key: string; title: string; hint: string; icon: any }[] = [
-  { key: 'invoices',      title: 'Cobros de facturas de factuIGN',     hint: 'Pagos de facturas emitidas desde aquí',                    icon: FileText },
+  { key: 'invoices',      title: 'Cobros de facturas de OneWay',     hint: 'Pagos de facturas emitidas desde aquí',                    icon: FileText },
   { key: 'subscriptions', title: 'Suscripciones y ventas externas',    hint: 'Cobros que llegan de Systeme.io u otras plataformas',      icon: Repeat },
-  { key: 'other_income',  title: 'Otros cobros',                       hint: 'Enlaces de pago y cobros directos que no son de factuIGN', icon: Wallet },
+  { key: 'other_income',  title: 'Otros cobros',                       hint: 'Enlaces de pago y cobros directos que no son de OneWay', icon: Wallet },
   { key: 'fees',          title: 'Comisiones y cuotas de Stripe',      hint: 'Lo que Stripe se queda de cada cobro y sus cuotas',        icon: Percent },
   { key: 'refunds',       title: 'Reembolsos y disputas',              hint: 'Dinero devuelto a clientes',                               icon: Undo2 },
   { key: 'payouts',       title: 'Transferencias a tu banco',          hint: 'Lo que Stripe te ha enviado a la cuenta bancaria',         icon: Landmark },
@@ -88,7 +88,7 @@ function CategoryBlock({ cat, rows, currency, open, onToggle }: {
                     {r.detail && <p className="text-xs text-gray-400 mt-0.5">{r.detail}</p>}
                     {r.mismatch && (
                       <p className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-md px-2 py-0.5 mt-1">
-                        <AlertTriangle size={12}/> Cobrada en Stripe, pero en factuIGN sigue sin pagar.{' '}
+                        <AlertTriangle size={12}/> Cobrada en Stripe, pero en OneWay sigue sin pagar.{' '}
                         <Link to="/invoices" className="underline font-semibold">Verificar en Facturas</Link>
                       </p>
                     )}
@@ -185,7 +185,7 @@ export default function PaymentsPage() {
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-800 flex items-start gap-2">
           <AlertTriangle size={16} className="mt-0.5 shrink-0"/>
           <span>
-            {mismatches === 1 ? 'Hay 1 factura cobrada' : `Hay ${mismatches} facturas cobradas`} en Stripe que factuIGN todavía no tiene como pagada{mismatches === 1 ? '' : 's'}.
+            {mismatches === 1 ? 'Hay 1 factura cobrada' : `Hay ${mismatches} facturas cobradas`} en Stripe que OneWay todavía no tiene como pagada{mismatches === 1 ? '' : 's'}.
             Ábrela en <Link to="/invoices" className="underline font-semibold">Facturas</Link> y pulsa el botón de verificar pago.
           </span>
         </div>

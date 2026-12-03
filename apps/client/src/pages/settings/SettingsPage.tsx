@@ -658,7 +658,7 @@ function McpSection() {
       <div className="flex items-center gap-4 p-5 rounded-xl border border-purple-100 bg-gradient-to-r from-purple-50 to-indigo-50">
         <div className="w-11 h-11 rounded-xl bg-white shadow-sm flex items-center justify-center shrink-0 " style={{ color: 'var(--primary)' }}><Bot size={22} aria-hidden="true"/></div>
         <div className="flex-1">
-          <h3 className="font-bold text-gray-900">Claude + factuIGN via MCP</h3>
+          <h3 className="font-bold text-gray-900">Claude + OneWay via MCP</h3>
           <p className="text-sm text-gray-500 mt-0.5">
             Habla con Claude en lenguaje natural para crear clientes, presupuestos e informes IA directamente en tu cuenta.
           </p>
@@ -700,7 +700,7 @@ function McpSection() {
             <ol className="space-y-3">
               {[
                 { n: 1, text: <>Abre Claude (app Mac o web) → <strong>Configuración</strong> → <strong>Conectores</strong> → pulsa el <strong>+</strong></> },
-                { n: 2, text: <>En <strong>"Nombre"</strong> escribe <code className="bg-gray-100 px-1.5 py-0.5 rounded font-mono text-xs">factuIGN</code></> },
+                { n: 2, text: <>En <strong>"Nombre"</strong> escribe <code className="bg-gray-100 px-1.5 py-0.5 rounded font-mono text-xs">OneWay</code></> },
                 { n: 3, text: <>En <strong>"URL del servidor MCP remoto"</strong> pega la URL de arriba</> },
                 { n: 4, text: <>Deja los campos OAuth vacíos y pulsa <strong>"Añadir"</strong></> },
                 { n: 5, text: <>El conector aparecerá como <strong className="text-green-600">Conectado</strong> — listo para usar</> },
@@ -715,7 +715,7 @@ function McpSection() {
           </Section>
 
           {/* Herramientas */}
-          <Section title="7 herramientas disponibles" desc="Capacidades que Claude tendrá con tu factuIGN">
+          <Section title="7 herramientas disponibles" desc="Capacidades que Claude tendrá con tu OneWay">
             <div className="grid grid-cols-2 gap-2">
               {TOOLS.map(t => (
                 <div key={t.name} className="flex items-start gap-2.5 p-3 rounded-lg bg-gray-50 border border-gray-100 hover:border-gray-200 transition-colors">
@@ -768,7 +768,7 @@ function McpSection() {
                 { icon: Mail, tip: 'Proporciona siempre el email del cliente — es el identificador único para evitar duplicados.' },
                 { icon: PenLine, tip: 'Para informes IA, cuanto más detallado sea el briefing (funcionalidades, plazos, tecnologías), mejor será el análisis generado.' },
                 { icon: Euro, tip: 'Indica tu tarifa por hora al pedir informes para que el presupuesto económico sea exacto.' },
-                { icon: Link2, tip: 'Los presupuestos e informes se crean en borrador. Entra en factuIGN para revisarlos y enviarlos al cliente.' },
+                { icon: Link2, tip: 'Los presupuestos e informes se crean en borrador. Entra en OneWay para revisarlos y enviarlos al cliente.' },
                 { icon: RefreshCw, tip: 'Puedes encadenar acciones en un solo mensaje: "crea el cliente, genera el informe y el presupuesto".' },
               ].map((c, i) => (
                 <li key={i} className="flex gap-2.5 items-start">

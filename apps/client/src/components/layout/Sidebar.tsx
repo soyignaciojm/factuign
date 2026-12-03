@@ -41,7 +41,6 @@ export default function Sidebar() {
   const isActive = (to: string) => to === current;
 
   // Logo: usa logo_url del tenant si existe, si no muestra las iniciales del nombre
-  const logoInitial = (tenant?.name ?? 'F').charAt(0).toUpperCase();
 
   return (
     <aside className="sidebar w-[220px] flex-shrink-0 flex flex-col h-screen">
@@ -53,14 +52,11 @@ export default function Sidebar() {
             <img src={tenant.logo_url} alt={tenant.name}
               className="w-8 h-8 rounded-lg object-contain bg-white/10 p-0.5" />
           ) : (
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm"
-              style={{ background: 'var(--primary)' }}>
-              {logoInitial}
-            </div>
+            <img src="/marca/oneway-simbolo-claro.png" alt="OneWay" className="w-8 h-8 object-contain" />
           )}
           <div>
             <p className="text-white font-bold text-sm leading-none truncate max-w-[140px]">
-              {tenant?.name ?? 'factuIGN'}
+              {tenant?.name ?? 'OneWay'}
             </p>
             <p className="text-white/30 text-[10px] uppercase tracking-widest mt-0.5">Facturación</p>
           </div>

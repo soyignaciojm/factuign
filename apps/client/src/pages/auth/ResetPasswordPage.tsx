@@ -42,7 +42,7 @@ export default function ResetPasswordPage() {
     <div className="min-h-screen flex items-center justify-center bg-gray-50 p-8">
       <div className="w-full max-w-sm">
         <h1 className="text-2xl font-bold text-gray-900 mb-1">Nueva contraseña</h1>
-        <p className="text-gray-500 text-sm mb-8">Introduce tu nueva contraseña para acceder a factuIGN</p>
+        <p className="text-gray-500 text-sm mb-8">Introduce tu nueva contraseña para acceder a OneWay</p>
 
         {done ? (
           <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2.5 text-sm text-emerald-700">

@@ -34,7 +34,7 @@ export class McpService {
           result: {
             protocolVersion: '2024-11-05',
             capabilities: { tools: {} },
-            serverInfo: { name: 'factuIGN', version: '1.0.0' },
+            serverInfo: { name: 'OneWay', version: '1.0.0' },
           },
         };
 
@@ -72,7 +72,7 @@ export class McpService {
     return [
       {
         name: 'buscar_clientes',
-        description: 'Busca y lista clientes en factuIGN por nombre o email.',
+        description: 'Busca y lista clientes en OneWay por nombre o email.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -82,7 +82,7 @@ export class McpService {
       },
       {
         name: 'crear_cliente',
-        description: 'Crea un nuevo cliente en factuIGN. Si el email ya existe devuelve el cliente existente.',
+        description: 'Crea un nuevo cliente en OneWay. Si el email ya existe devuelve el cliente existente.',
         inputSchema: {
           type: 'object',
           required: ['name', 'email'],

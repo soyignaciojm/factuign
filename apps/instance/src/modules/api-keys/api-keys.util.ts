@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'crypto';
 
-export const API_KEY_PREFIX = 'factuign_live_';
+export const API_KEY_PREFIX = 'oneway_live_';
 
 export const AVAILABLE_SCOPES = [
   'contacts:read', 'contacts:write', 'conversations:read',

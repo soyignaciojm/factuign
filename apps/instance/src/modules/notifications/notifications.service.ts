@@ -852,7 +852,7 @@ export class NotificationsService {
 
   async sendPasswordResetEmail(to: string, resetLink: string) {
     if (!this.getTransporter()) return;
-    await this.send(to, 'Recupera tu contraseña de factuIGN',
+    await this.send(to, 'Recupera tu contraseña de OneWay',
       `<p>Hemos recibido una solicitud para restablecer tu contraseña.</p>
        <p><a href="${resetLink}" style="display:inline-block;padding:10px 20px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;">Crear nueva contraseña</a></p>
        <p>Si no has solicitado esto, puedes ignorar este email — tu contraseña actual seguirá funcionando.</p>

@@ -81,7 +81,7 @@ export default function ApiKeysSection() {
       <div className="border-b border-gray-100 pb-4 flex items-center justify-between">
         <div>
           <h3 className="font-semibold text-gray-900">API pública</h3>
-          <p className="text-sm text-gray-500 mt-0.5">Claves para integrar factuIGN con herramientas externas (n8n, scripts, etc.) vía <code className="bg-gray-100 px-1 rounded">/api/v1</code></p>
+          <p className="text-sm text-gray-500 mt-0.5">Claves para integrar OneWay con herramientas externas (n8n, scripts, etc.) vía <code className="bg-gray-100 px-1 rounded">/api/v1</code></p>
         </div>
         <button onClick={() => setCreating(true)} className="btn-primary text-sm"><Plus size={13}/> Nueva key</button>
       </div>
