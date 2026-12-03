@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { SupabaseAdminProvider } from '../../config/supabase.provider';
 import { InvoicesModule } from '../invoices/invoices.module';
+import { AdminConfigModule } from '../admin-config/admin-config.module';
 import { SaasService } from './saas.service';
 import { SaasBillingService } from './saas-billing.service';
 import { SaasLicensesService } from './saas-licenses.service';
@@ -12,7 +13,7 @@ import { SaasController, SaasPublicController, SaasLicensesController, SaasStrip
  * Sin SAAS_PROV_URL / LICENSE_PRIVATE_KEY el módulo queda inerte: no crea, avisa ni borra nada.
  */
 @Module({
-  imports: [InvoicesModule],
+  imports: [InvoicesModule, AdminConfigModule],
   controllers: [SaasController, SaasPublicController, SaasLicensesController, SaasStripeController],
   providers: [SaasService, SaasBillingService, SaasLicensesService, ProvisionerClient, SaasAdminGuard, SupabaseAdminProvider],
   exports: [SaasService],

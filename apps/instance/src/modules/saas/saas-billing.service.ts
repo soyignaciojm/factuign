@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { InvoicesService } from '../invoices/invoices.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AdminConfigService } from '../admin-config/admin-config.service';
 import { SaasService } from './saas.service';
 import { DAY, SaasInstance, fmtDate } from './saas.util';
 
@@ -25,6 +26,7 @@ export class SaasBillingService {
     private readonly saas: SaasService,
     private readonly invoices: InvoicesService,
     private readonly notifications: NotificationsService,
+    private readonly adminConfig: AdminConfigService,
   ) {}
 
   private env(k: string): string { return String(process.env[k] ?? '').trim(); }
@@ -34,6 +36,44 @@ export class SaasBillingService {
     if (!key) throw new ServiceUnavailableException('Stripe no está configurado.');
     if (!this.client || this.client.key !== key) this.client = { key, stripe: new Stripe(key) };
     return this.client.stripe;
+  }
+
+  // ── Precio de la suscripción ────────────────────────────────
+  /** El precio que se cobra a quien contrata ahora. */
+  async price() {
+    const id = this.env('SAAS_STRIPE_PRICE_ID');
+    if (!id || !this.env('STRIPE_SECRET_KEY')) return { configured: false as const };
+    const p: any = await this.stripe().prices.retrieve(id, { expand: ['product'] });
+    return {
+      configured: true as const, amount: Number(p.unit_amount ?? 0) / 100, currency: String(p.currency ?? 'eur').toUpperCase(),
+      interval: p.recurring?.interval ?? 'month', product: p.product?.name ?? '',
+    };
+  }
+
+  /**
+   * Cambia el precio. En Stripe un precio no se edita: se crea otro en el mismo producto y pasa a ser
+   * el que se usa. Quien ya está suscrito sigue pagando lo que contrató.
+   */
+  async setPrice(amount: number, actor: string) {
+    if (!Number.isFinite(amount) || amount < 1 || amount > 10000) throw new BadRequestException('El precio debe estar entre 1 y 10.000.');
+    const current = this.env('SAAS_STRIPE_PRICE_ID');
+    if (!current) throw new ServiceUnavailableException('El cobro con Stripe todavía no está configurado.');
+    const stripe = this.stripe();
+    const cents = Math.round(amount * 100);
+    const old: any = await stripe.prices.retrieve(current);
+    if (Number(old.unit_amount) === cents) return this.price();
+    const product = this.id(old.product);
+    if (!product) throw new ServiceUnavailableException('No se ha encontrado el producto en Stripe.');
+    const created = await stripe.prices.create({
+      product, unit_amount: cents, currency: old.currency, recurring: { interval: old.recurring?.interval ?? 'month' }, metadata: { saas: 'licencia' },
+    } as any);
+    await this.adminConfig.updateEnvVars({ SAAS_STRIPE_PRICE_ID: created.id });
+    try {
+      await stripe.products.update(product, { default_price: created.id });
+      await stripe.prices.update(old.id, { active: false }); // deja de ofrecerse; las suscripciones que lo usan siguen igual
+    } catch (err: any) { this.logger.warn(`precio anterior ${old.id}: ${err.message}`); }
+    this.logger.log(`Precio de la suscripción: ${Number(old.unit_amount) / 100} → ${amount} ${String(old.currency).toUpperCase()} (${actor})`);
+    return this.price();
   }
 
   // ── Enlace de pago ──────────────────────────────────────────

@@ -266,6 +266,44 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
+interface Price { configured: boolean; amount?: number; currency?: string; interval?: string; product?: string }
+
+function PriceCard() {
+  const qc = useQueryClient();
+  const { data, error } = useQuery<Price>({ queryKey: ['saas-price'], queryFn: () => api.get('/saas/price').then(r => r.data), retry: false });
+  const [value, setValue] = useState('');
+  const [done, setDone] = useState(false);
+  const save = useMutation({
+    mutationFn: (amount: string) => api.put('/saas/price', { amount }).then(r => r.data as Price),
+    onSuccess: p => { qc.setQueryData(['saas-price'], p); setValue(''); setDone(true); },
+  });
+  if (error || !data?.configured) return null;
+  const now = `${(data.amount ?? 0).toLocaleString('es-ES', { minimumFractionDigits: 2 })} ${data.currency === 'EUR' ? '€' : data.currency}`;
+  const n = Number(value.replace(',', '.'));
+  const valid = value !== '' && Number.isFinite(n) && n >= 1 && n <= 10000 && n !== data.amount;
+  return (
+    <section className="card p-5 mb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="font-semibold text-gray-900 flex items-center gap-2"><CreditCard size={16} style={{ color: 'var(--primary)' }}/>Precio de la suscripción</h2>
+          <p className="text-2xl font-bold text-gray-900 mt-1">{now}<span className="text-base font-medium text-gray-400"> al mes</span></p>
+          <p className="text-xs text-gray-500 mt-1">{data.product}</p>
+        </div>
+        <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); if (valid && window.confirm(`¿Cambiar el precio a ${n.toLocaleString('es-ES', { minimumFractionDigits: 2 })} al mes? Se aplica a quien contrate a partir de ahora.`)) save.mutate(value); }}>
+          <div>
+            <label htmlFor="saas-price" className="block text-xs text-gray-500 mb-1">Precio nuevo al mes</label>
+            <input id="saas-price" inputMode="decimal" className="input w-32" placeholder={String(data.amount ?? '')} value={value} onChange={e => { setValue(e.target.value); setDone(false); }}/>
+          </div>
+          <button type="submit" disabled={!valid || save.isPending} className="btn-primary">{save.isPending ? <Loader2 size={16} className="animate-spin"/> : null} Cambiar precio</button>
+        </form>
+      </div>
+      <p className="text-xs text-gray-500 mt-3">El precio nuevo se cobra a quien contrate desde ahora. Quien ya está suscrito sigue pagando lo que contrató.</p>
+      {done && <p className="text-sm text-emerald-700 mt-2" role="status">Precio cambiado.</p>}
+      {save.error && <p className="text-sm text-red-700 mt-2" role="alert">{errorText(save.error)}</p>}
+    </section>
+  );
+}
+
 export default function SaasPage() {
   const { data, isLoading, error } = useQuery<Overview>({ queryKey: ['saas'], queryFn: () => api.get('/saas').then(r => r.data), refetchInterval: 30000, retry: false });
   const [open, setOpen] = useState<string | null>(null);
@@ -293,6 +331,7 @@ export default function SaasPage() {
       </div>
 
       {data && <Setup s={data.setup}/>}
+      {data?.setup.stripe && <PriceCard/>}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <div className="card p-4"><p className="text-xs text-gray-500">En prueba</p><p className="text-2xl font-bold text-gray-900">{count(['trial'])}</p></div>

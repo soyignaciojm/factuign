@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Delete, Body, Param, Query, Req, Res, Headers, HttpCode, UseGuards, VERSION_NEUTRAL,
+  Controller, Get, Post, Put, Delete, Body, Param, Query, Req, Res, Headers, HttpCode, UseGuards, VERSION_NEUTRAL,
   Injectable, CanActivate, ExecutionContext, ForbiddenException, Inject, BadRequestException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -47,6 +47,8 @@ export class SaasController {
 
   @Get()                       overview() { return this.saas.overview(); }
   @Get('public-key')           publicKey() { return { public_key: this.licenses.publicKeyPem() }; }
+  @Get('price')                price() { return this.billing.price(); }
+  @Put('price')                setPrice(@CurrentUser() u: AuthUser, @Body() body: any) { return this.billing.setPrice(Number(String(body?.amount ?? '').replace(',', '.')), this.who(u)); }
   @Get(':id')                  detail(@Param('id') id: string) { return this.saas.detail(id); }
   @Post()                      create(@CurrentUser() u: AuthUser, @Body() body: any) { return this.saas.createManual(body, this.who(u)); }
   @Post(':id/retry')           retry(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.retry(id, this.who(u)); }
