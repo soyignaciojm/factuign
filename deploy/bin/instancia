@@ -80,7 +80,7 @@ cmd_estado() {
   [ -f "$d/estado.json" ] || { jq -n --arg s "$1" '{slug:$s, status:"missing"}'; return 0; }
   local run=0 tot=0 l
   while IFS= read -r l; do [ -n "$l" ] || continue; tot=$((tot+1)); [[ "$l" == *"|running" ]] && run=$((run+1)); done < <(contenedores "$1")
-  local disk; disk=$(du -sm "$d" 2>/dev/null | cut -f1)
+  local disk; disk=$({ du -sm "$d" 2>/dev/null || true; } | cut -f1)
   jq --argjson run "$run" --argjson tot "$tot" --argjson disk "${disk:-0}" \
     '. + {containers_running:$run, containers_total:$tot, disk_mb:$disk}' "$d/estado.json"
 }
@@ -109,7 +109,11 @@ cmd_capacidad() {
 }
 
 # ── Utilidades de creación ────────────────────────────────────────────
-aleatorio() { openssl rand -base64 "$1" | tr -dc 'A-Za-z0-9' | head -c "$2"; }
+aleatorio() { # bytes longitud → letras y cifras
+  local r; r=$(openssl rand -base64 $(( $1 * 2 )) | tr -dc 'A-Za-z0-9')
+  [ "${#r}" -ge "$2" ] || die "no se ha podido generar una clave aleatoria"
+  printf '%s' "${r:0:$2}"
+}
 b64url()    { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 # Clave de acceso de Supabase: un JWT HS256 con el rol dentro, firmado con el secreto de la instalación.
 jwt_rol() { # rol secreto
@@ -122,10 +126,11 @@ jwt_rol() { # rol secreto
 
 puertos_libres() { # devuelve "app gw"
   local usados p
-  usados=$(cat "$INST"/*/.env 2>/dev/null | sed -n 's/^PORT_\(APP\|GW\)=//p' | sort -n | tr '\n' ' ')
+  # La primera vez no hay ninguna instalación: que no existan ficheros no es un error.
+  usados=$({ cat "$INST"/*/.env 2>/dev/null || true; } | sed -n 's/^PORT_\(APP\|GW\)=//p' | sort -n | tr '\n' ' ')
   for ((p=${PORT_BASE:-21000}; p<${PORT_BASE:-21000}+2000; p+=2)); do
-    if [[ " $usados " != *" $p "* ]] && ! ss -Hltn "sport = :$p" 2>/dev/null | grep -q . \
-       && ! ss -Hltn "sport = :$((p+1))" 2>/dev/null | grep -q .; then
+    if [[ " $usados " != *" $p "* ]] && [ -z "$(ss -Hltn "sport = :$p" 2>/dev/null || true)" ] \
+       && [ -z "$(ss -Hltn "sport = :$((p+1))" 2>/dev/null || true)" ]; then
       echo "$p $((p+1))"; return 0
     fi
   done
@@ -174,8 +179,9 @@ asegura_proxy() {
   docker network inspect "$PROXY_NET" >/dev/null 2>&1 || \
     docker network create --subnet "${PROXY_SUBNET:-10.210.0.0/24}" --gateway "${PROXY_GATEWAY:-10.210.0.1}" \
       -o com.docker.network.bridge.name=fi-proxy0 "$PROXY_NET" >/dev/null
-  docker network inspect "$PROXY_NET" --format '{{range .Containers}}{{.Name}} {{end}}' | grep -qw -- "${TRAEFIK_CONTAINER:-dokploy-traefik}" || \
-    docker network connect "$PROXY_NET" "${TRAEFIK_CONTAINER:-dokploy-traefik}"
+  local dentro t=${TRAEFIK_CONTAINER:-dokploy-traefik}
+  dentro=$(docker network inspect "$PROXY_NET" --format '{{range .Containers}}{{.Name}} {{end}}')
+  [[ " $dentro " == *" $t "* ]] || docker network connect "$PROXY_NET" "$t"
 }
 
 # Publica la instalación en su dirección.
@@ -214,10 +220,18 @@ cmd_crear() {
   exec 9>"$CANDADO"; flock 9   # las altas van de una en una
 
   local d; d=$(dir_de "$s")
+  # Pase lo que pase, si la creación se corta queda dicho en el registro y en el estado.
+  PASO=preparacion
+  trap 'rc=$?; if [ "$rc" -ne 0 ]; then
+          echo "ERROR: la creación de $s se ha cortado en el paso «$PASO» (ver $LOGDIR/instancias.log)" >&2
+          log "crear $s: FALLO en $PASO (código $rc)"
+          if [ -d "$d" ]; then estado_set "$s" failed "$PASO" "fallo en el paso $PASO (ver $LOGDIR/instancias.log)" || true; fi
+        fi' EXIT
   if ! existe "$s"; then
     [ "$(cmd_capacidad | jq -r .can_create)" = true ] || die "sin capacidad: el servidor está lleno"
     mkdir -p "$d"/{db/data,storage,data,.pasos}
-    local pa pg; read -r pa pg < <(puertos_libres)
+    local pa pg puertos; puertos=$(puertos_libres); read -r pa pg <<<"$puertos"
+    [[ "$pa" =~ ^[0-9]+$ && "$pg" =~ ^[0-9]+$ ]] || die "no se han podido reservar los puertos"
     local jwt; jwt=$(aleatorio 64 48)
     # El identificador de la instalación es el que lleva la licencia; sin licencia se genera uno.
     local inst_id=""
@@ -272,9 +286,6 @@ ENV
     log "crear $s: carpeta y claves generadas (puertos $pa/$pg)"
   fi
 
-  PASO=inicio
-  trap 'estado_set "$s" failed "$PASO" "fallo en el paso $PASO (ver $LOGDIR/instancias.log)"; log "crear $s: FALLO en $PASO"' ERR
-
   PASO=base_de_datos; estado_set "$s" provisioning "$PASO"
   dc "$s" up -d db >> "$LOGDIR/instancias.log" 2>&1
   espera "base de datos" 180 dc "$s" exec -T db pg_isready -U postgres -h localhost
@@ -311,7 +322,7 @@ ENV
   PASO=direccion; estado_set "$s" provisioning "$PASO"
   publica "$s"
 
-  trap - ERR
+  trap - EXIT
   estado_set "$s" ready listo
   mv "$sol" "$sol.hecha"
   log "crear $s: lista en https://$s.$DOMINIO"
