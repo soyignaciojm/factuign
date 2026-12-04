@@ -118,7 +118,7 @@ DESPUÉS, EN LOS DOS CAMINOS:
 LO QUE EL AGENTE YA HACE SOLO (no lo repitas en las instrucciones):
 - Apunta los datos de contacto que le dan y avisa al negocio por correo de cada interesado nuevo.
 - Reserva citas si Google Calendar está conectado (Configuración → «Agenda»; ahí se elige también si las citas son presenciales, en línea o ambas, y los recordatorios). Antes de reservar pide el correo, porque la confirmación y los recordatorios llegan por WhatsApp y por correo. Si el calendario no está conectado, no puede reservar: dilo.
-- Solo da cita en los casos que el negocio ha marcado en Configuración → «Negocio y agente»; ahí se indica también lo que el agente no debe explicar gratis.
+- Solo da cita en los casos previstos: formación para el equipo de una empresa, consultoría de IA o proyecto a medida, y colaboración con un centro de formación. No explica ni enseña gratis lo que se imparte en las formaciones.
 - Se detiene y avisa al negocio por correo cuando no sabe contestar o la persona pide hablar con alguien.
 
 LÍMITES: las instrucciones admiten hasta 20.000 caracteres. No se configuran desde aquí las claves de WhatsApp u OpenAI, los casos en los que se da cita ni Google Calendar: eso es en la pantalla de Configuración.`;
