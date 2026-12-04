@@ -8,7 +8,7 @@ import { formatDate, formatDateTime } from '@/lib/utils';
 import {
   Send, Bot, BotOff, Plus, Search, MessageSquare, ChevronLeft,
   LayoutTemplate, Trash2, X, Check, Loader2, Phone, AlertCircle,
-  Image as ImageIcon, Mic, FileText, UserPlus,
+  Image as ImageIcon, Mic, FileText, UserPlus, BadgeCheck,
 } from 'lucide-react';
 
 /* ─── Types ────────────────────────────────────────────── */
@@ -491,6 +491,46 @@ function OriginBlock({ origin }: { origin: ContactData['origin'] }) {
   );
 }
 
+interface PendingCampaign { contact_id: string; campaign_id: string; campaign_name: string; goal_label: string; default_value: number | null; currency: string }
+
+/** «Ha cerrado»: solo aparece si esta conversación está en alguna campaña y todavía no cuenta como conversión. */
+function CampaignClose({ convId }: { convId: string }) {
+  const qc = useQueryClient();
+  const { data: pending = [] } = useQuery<PendingCampaign[]>({
+    queryKey: ['wa-conv-campaigns', convId],
+    queryFn: () => api.get(`/whatsapp-inbox/conversations/${convId}/campaigns`).then(r => (Array.isArray(r.data) ? r.data : [])).catch(() => []),
+    staleTime: 30000,
+  });
+  const [values, setValues] = useState<Record<string, string>>({});
+  const close = useMutation({
+    mutationFn: (p: PendingCampaign) => {
+      const text = (values[p.contact_id] ?? (p.default_value != null ? String(p.default_value) : '')).trim().replace(',', '.');
+      return api.put(`/whatsapp-inbox/conversations/${convId}/closed`, { contact_id: p.contact_id, value: text === '' ? null : text });
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['wa-conv-campaigns', convId] }); qc.invalidateQueries({ queryKey: ['campaigns'] }); },
+  });
+  if (!pending.length) return null;
+  return (
+    <div className="p-4 border-t border-gray-100 bg-white space-y-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-gray-400">Campaña</p>
+      {pending.map(p => (
+        <div key={p.contact_id} className="space-y-1.5">
+          <p className="text-xs text-gray-600 break-words">Está en «{p.campaign_name}». Objetivo: {p.goal_label}.</p>
+          <div className="flex items-center gap-2">
+            <input aria-label={`Importe del cierre en ${p.campaign_name} (opcional)`} inputMode="decimal" className="input text-sm py-1.5 min-w-0 flex-1" placeholder={`Importe ${p.currency}`}
+              value={values[p.contact_id] ?? (p.default_value != null ? String(p.default_value).replace('.', ',') : '')} onChange={e => setValues(v => ({ ...v, [p.contact_id]: e.target.value }))}/>
+            <button type="button" className="btn-outline text-sm shrink-0 whitespace-nowrap" disabled={close.isPending} onClick={() => close.mutate(p)}>
+              {close.isPending ? <Loader2 size={14} className="animate-spin"/> : <BadgeCheck size={14}/>} Ha cerrado
+            </button>
+          </div>
+        </div>
+      ))}
+      {close.isError && <p className="text-xs text-red-500 break-words">{(close.error as any)?.response?.data?.message ?? 'No se ha podido marcar.'}</p>}
+      <p className="text-[11px] text-gray-400">Cuenta como conversión de la campaña y deja de recibir su secuencia.</p>
+    </div>
+  );
+}
+
 function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () => void }) {
   const qc = useQueryClient();
   const data = conv.contact_data ?? {};
@@ -580,6 +620,8 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
           </>
         )}
       </div>
+
+      <CampaignClose convId={conv.id}/>
 
       {!conv.client && (
         <div className="p-4 border-t border-gray-100 bg-white">
@@ -951,7 +993,7 @@ export default function WhatsAppPage() {
       </div>
 
       {/* ── Columna derecha: conversación activa ── */}
-      <div className={`flex-1 h-full ${activeConv ? 'flex flex-col' : 'hidden md:flex items-center justify-center'}`}>
+      <div className={`flex-1 min-w-0 h-full ${activeConv ? 'flex flex-col' : 'hidden md:flex items-center justify-center'}`}>
         {activeConv ? (
           <ConversationView
             conv={conversations.find(c => c.id === activeConv.id) ?? activeConv}
