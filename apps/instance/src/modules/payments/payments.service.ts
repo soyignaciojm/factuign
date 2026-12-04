@@ -4,6 +4,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import Stripe from 'stripe';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { SupabaseService } from '../../common/supabase.service';
+import { InvoicesService } from '../invoices/invoices.service';
 
 @Injectable()
 export class PaymentsService {
@@ -14,6 +15,7 @@ export class PaymentsService {
     private config: ConfigService,
     private sb: SupabaseService,
     @Inject(SUPABASE_ADMIN) private client: SupabaseClient,
+    private invoices: InvoicesService,
   ) {
     const key = config.get<string>('STRIPE_SECRET_KEY');
     if (key) this.stripe = new Stripe(key, { apiVersion: '2026-05-27.dahlia' });
@@ -70,9 +72,7 @@ export class PaymentsService {
         currency: obj.currency?.toUpperCase(), payload: event as any,
         processed: true, processed_at: new Date().toISOString(),
       }, { onConflict: 'stripe_event_id' });
-      await this.client.from('invoices')
-        .update({ status: 'paid', paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-        .eq('id', invoiceId).eq('tenant_id', tenantId);
+      await this.invoices.applyPaymentStatus(tenantId, invoiceId, 'paid');
       this.logger.log(`Invoice ${invoiceId} → paid via checkout.session.completed`);
       return;
     }
@@ -111,11 +111,8 @@ export class PaymentsService {
     }, { onConflict: 'stripe_event_id' });
 
     if (newStatus) {
-      const extra: Record<string, any> = {};
-      if (newStatus === 'paid') extra.paid_at = new Date().toISOString();
-      await this.client.from('invoices')
-        .update({ status: newStatus, ...extra, updated_at: new Date().toISOString() })
-        .eq('id', invoiceId).eq('tenant_id', tenantId);
+      // Pasa por el servicio de facturas: con Veri*factu, cobrar un borrador lo emite y una devolución pide rectificativa.
+      await this.invoices.applyPaymentStatus(tenantId, invoiceId, newStatus as any);
       this.logger.log(`Invoice ${invoiceId} → ${newStatus} (${event.type}, phase=${phase ?? 'full'})`);
     }
   }
@@ -239,9 +236,7 @@ export class PaymentsService {
     tenantId: string, invoiceId: string, stripeRef: string,
     amount: number, currency: string, payload: any, eventType: string, paidAt?: string,
   ) {
-    await this.client.from('invoices')
-      .update({ status: 'paid', paid_at: paidAt ?? new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq('id', invoiceId).eq('tenant_id', tenantId);
+    await this.invoices.applyPaymentStatus(tenantId, invoiceId, 'paid', paidAt);
 
     await this.client.from('stripe_events').upsert({
       tenant_id: tenantId,

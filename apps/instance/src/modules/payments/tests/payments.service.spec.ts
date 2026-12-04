@@ -4,6 +4,10 @@ import { ConfigService } from '@nestjs/config';
 import { PaymentsService } from '../payments.service';
 import { SupabaseService } from '../../../common/supabase.service';
 import { SUPABASE_ADMIN } from '../../../config/supabase.provider';
+import { InvoicesService } from '../../invoices/invoices.service';
+
+// El estado de la factura lo cambia el servicio de facturas (único punto de emisión).
+const mockInvoices = { applyPaymentStatus: jest.fn().mockResolvedValue('paid') };
 
 const mockSupabaseService = {
   findOne: jest.fn(),
@@ -29,6 +33,7 @@ describe('PaymentsService', () => {
         PaymentsService,
         { provide: SupabaseService, useValue: mockSupabaseService },
         { provide: SUPABASE_ADMIN,  useValue: mockSupabaseService.client },
+        { provide: InvoicesService, useValue: mockInvoices },
         { provide: ConfigService,   useValue: {
           get: (k: string) => k === 'STRIPE_SECRET_KEY' ? stripeKey : undefined,
         }},
@@ -82,6 +87,7 @@ describe('PaymentsService', () => {
       await service.handleStripeEvent('tenant-001', event);
 
       expect(mockSupabaseService.client.from).toHaveBeenCalledWith('stripe_events');
+      expect(mockInvoices.applyPaymentStatus).toHaveBeenCalledWith('tenant-001', 'inv-001', 'paid');
     });
 
     it('actualiza factura a "overdue" en payment_intent.payment_failed', async () => {
@@ -103,6 +109,7 @@ describe('PaymentsService', () => {
       await service.handleStripeEvent('tenant-001', event);
       // Verifica que se procesó (upsert en stripe_events)
       expect(mockSupabaseService.client.from).toHaveBeenCalledWith('stripe_events');
+      expect(mockInvoices.applyPaymentStatus).toHaveBeenCalledWith('tenant-001', 'inv-002', 'overdue');
     });
 
     it('registra el evento pero no actualiza estado para eventos no mapeados', async () => {

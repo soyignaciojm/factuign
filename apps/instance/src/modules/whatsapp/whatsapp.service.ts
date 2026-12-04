@@ -6,6 +6,7 @@ import { SupabaseService } from '../../common/supabase.service';
 import { PdfService } from '../pdf/pdf.service';
 import { SendInvoiceWhatsappDto } from './dto/send-whatsapp.dto';
 import { YCloudProviderService } from './ycloud-provider.service';
+import { InvoicesService } from '../invoices/invoices.service';
 
 @Injectable()
 export class WhatsappService {
@@ -17,6 +18,7 @@ export class WhatsappService {
     private pdf: PdfService,
     private ycloud: YCloudProviderService,
     @Inject(SUPABASE_ADMIN) private client: SupabaseClient,
+    private invoices: InvoicesService,
   ) {}
 
   /** Envía la factura/presupuesto por WhatsApp al cliente */
@@ -28,6 +30,13 @@ export class WhatsappService {
 
     const phone = dto.phone ?? invoice.client?.phone_whatsapp;
     if (!phone) throw new BadRequestException('El cliente no tiene número de WhatsApp. Añádelo primero.');
+
+    // Con Veri*factu, lo que se envía es la factura ya emitida (con su número y su registro), no el borrador.
+    if (invoice.type === 'invoice' && invoice.status === 'draft') {
+      const issued = await this.invoices.ensureIssued(tenantId, invoice.id);
+      if (issued.invoice_number !== invoice.invoice_number) invoice.pdf_url = null;
+      Object.assign(invoice, { invoice_number: issued.invoice_number, status: issued.status, issued_at: issued.issued_at, payment_link: issued.payment_link ?? invoice.payment_link });
+    }
 
     // Generar PDF si no existe
     if (!invoice.pdf_url) {
@@ -52,13 +61,7 @@ export class WhatsappService {
     }
 
     // Actualizar invoice con estado YCloud
-    await this.client.from('invoices').update({
-      ycloud_message_id: messageId,
-      ycloud_status: 'sent',
-      sent_at: new Date().toISOString(),
-      status: invoice.status === 'draft' ? 'sent' : invoice.status,
-      updated_at: new Date().toISOString(),
-    }).eq('id', dto.invoice_id);
+    await this.invoices.markSent(tenantId, dto.invoice_id, { ycloud_message_id: messageId, ycloud_status: 'sent' });
 
     this.logger.log(`WhatsApp sent: invoice ${invoice.invoice_number} → ${phone} (msg: ${messageId})`);
     return { success: true, message_id: messageId, phone };
