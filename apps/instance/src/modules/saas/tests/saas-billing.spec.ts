@@ -86,6 +86,15 @@ describe('cobro de las licencias: cuota mensual, anual y configuración inicial'
     expect(items[1].price_data.recurring).toBeUndefined();
   });
 
+  it('la página de pago sale con la marca de OneWay y, si Stripe no la acepta, se cobra igual', async () => {
+    const { svc, calls, stripe } = build();
+    await svc.payUrl(INST, 'month');
+    expect(calls.sessions[0].branding_settings).toMatchObject({ display_name: 'OneWay', background_color: '#ffffff', logo: { type: 'url', url: 'https://factu.ejemplo.test/marca/oneway-logo.png' } });
+    stripe.checkout.sessions.create.mockRejectedValueOnce(new Error('parámetro no admitido'));
+    expect(await svc.payUrl(INST, 'month')).toBe('https://stripe.test/pagar');
+    expect(calls.sessions[1].branding_settings).toBeUndefined();
+  });
+
   it('pago anual: sin configuración inicial, salvo que se active', async () => {
     const a = build();
     await a.svc.payUrl(INST, 'year');

@@ -11,7 +11,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../auth/types';
 import type { AuthUser } from '../auth/types';
 import { SaasService } from './saas.service';
-import { SaasBillingService } from './saas-billing.service';
+import { SaasBillingService, CHECKOUT_BRAND } from './saas-billing.service';
 import { SaasLicensesService } from './saas-licenses.service';
 import { formScript, saasPage, plansPage, page } from './saas-form';
 import { fmtDate } from './saas.util';
@@ -187,7 +187,7 @@ export class SaasPublicController {
       const offer = interval ? null : await this.billing.offer(inst);
       if (offer) {
         const link = (p: string) => `${this.saas.appUrl()}/api/saas/contratar?t=${encodeURIComponent(token)}&p=${p}`;
-        return this.html(res, plansPage({ color, company: inst.company ?? inst.name ?? '', offer, monthHref: link('month'), yearHref: link('year') }));
+        return this.html(res, plansPage({ color: CHECKOUT_BRAND.button, logo: `${this.saas.appUrl()}${CHECKOUT_BRAND.logo}`, company: inst.company ?? inst.name ?? '', offer, monthHref: link('month'), yearHref: link('year') }));
       }
       res.redirect(303, await this.billing.payUrl(inst, interval ?? 'month'));
     }

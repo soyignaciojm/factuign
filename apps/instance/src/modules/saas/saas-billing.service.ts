@@ -12,6 +12,8 @@ import { DAY, SaasInstance, fmtDate } from './saas.util';
 const MARGIN_DAYS = 2;
 /** Nombre de la línea del cargo único de alta, en Stripe y en la factura. */
 export const SETUP_LABEL = 'Configuración inicial';
+/** Aspecto de la página de pago de las licencias: el de OneWay, no el de la cuenta de Stripe. */
+export const CHECKOUT_BRAND = { name: 'OneWay', background: '#ffffff', button: '#041c32', logo: '/marca/oneway-logo.png', icon: '/marca/icono-192.png' };
 /** Los avisos de Stripe que atiende handleWebhook. */
 export const SAAS_EVENTS = ['checkout.session.completed', 'invoice.paid', 'invoice.payment_failed', 'customer.subscription.deleted'] as const;
 
@@ -201,7 +203,7 @@ export class SaasBillingService {
       line_items.push({ price_data: { currency: price.currency ?? 'eur', unit_amount: Math.round(fee * 100), product_data: { name: SETUP_LABEL } }, quantity: 1 });
     }
 
-    const session = await stripe.checkout.sessions.create({
+    const params: any = {
       mode: 'subscription',
       line_items,
       client_reference_id: inst.id,
@@ -215,7 +217,20 @@ export class SaasBillingService {
       success_url: `${back}/?contratado=1`,
       cancel_url: `${back}/`,
       locale: 'es',
-    } as any);
+    };
+    const base = this.saas.appUrl();
+    const branding = {
+      display_name: CHECKOUT_BRAND.name, background_color: CHECKOUT_BRAND.background, button_color: CHECKOUT_BRAND.button, border_style: 'rounded', font_family: 'inter',
+      // Stripe descarga las imágenes: solo se le dan si esta instalación tiene dirección pública segura.
+      ...(base.startsWith('https://') ? { logo: { type: 'url', url: `${base}${CHECKOUT_BRAND.logo}` }, icon: { type: 'url', url: `${base}${CHECKOUT_BRAND.icon}` } } : {}),
+    };
+    let session: any;
+    try { session = await stripe.checkout.sessions.create({ ...params, branding_settings: branding }); }
+    catch (err: any) {
+      // El aspecto nunca impide cobrar: si Stripe no lo acepta, se abre con el de la cuenta.
+      this.logger.warn(`aspecto de la página de pago: ${err.message}`);
+      session = await stripe.checkout.sessions.create(params);
+    }
     if (!session.url) throw new ServiceUnavailableException('Stripe no ha devuelto la dirección de pago.');
     await this.saas.log(inst.id, 'pago_iniciado', { session: session.id, interval: yearly ? 'year' : 'month', setup: fee });
     return session.url;

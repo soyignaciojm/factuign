@@ -39,7 +39,7 @@ function money(n: number, currency: string): string {
 }
 
 /** Página para elegir entre pago mensual y anual antes de ir al pago. Mismo aspecto cristal; sin emojis. */
-export function plansPage(opts: { color?: string; company: string; monthHref: string; yearHref: string; offer: { currency: string; month: number; year: number; setup_month: number; setup_year: number } }): string {
+export function plansPage(opts: { color?: string; logo?: string; company: string; monthHref: string; yearHref: string; offer: { currency: string; month: number; year: number; setup_month: number; setup_year: number } }): string {
   const color = /^#[0-9a-f]{6}$/i.test(opts.color ?? '') ? opts.color! : '#6366f1';
   const o = opts.offer, cur = o.currency;
   const saved = +(o.month * 12 - o.year).toFixed(2);
@@ -54,6 +54,7 @@ export function plansPage(opts: { color?: string; company: string; monthHref: st
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#0f172a;
 background:radial-gradient(60rem 40rem at 10% -10%,${color}33,transparent 60%),radial-gradient(50rem 36rem at 110% 110%,${color}26,transparent 60%),#eef2f7}
 main{width:100%;max-width:46rem}
+.logo{display:block;margin:0 auto 1.4rem;height:2.5rem;width:auto}
 h1{font-size:1.5rem;line-height:1.25;margin:0 0 .4rem;text-align:center}.sub{margin:0 0 1.5rem;text-align:center;color:#475569;font-size:.95rem;line-height:1.6}
 .grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))}
 .card{position:relative;display:flex;flex-direction:column;padding:1.6rem;border-radius:1.5rem;background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.8);box-shadow:0 20px 60px rgba(15,23,42,.12);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%)}
@@ -69,6 +70,7 @@ ul{list-style:none;margin:1rem 0 0;padding:0;font-size:.92rem;line-height:1.55;c
 .btn:hover{filter:brightness(1.06)}.btn:focus-visible{outline:3px solid ${color}88;outline-offset:2px}
 .foot{margin:1.3rem 0 0;text-align:center;color:#64748b;font-size:.82rem;line-height:1.6}
 </style></head><body><main>
+${opts.logo ? `<img class="logo" src="${esc(opts.logo)}" alt="OneWay" width="180" height="40">` : ''}
 <h1>Elige cómo pagar</h1>
 <p class="sub">${opts.company ? `Licencia para <strong>${esc(opts.company)}</strong>. ` : ''}Conservas todo lo que tienes en tu instalación.</p>
 <div class="grid">
