@@ -412,7 +412,7 @@ export class AppointmentsService {
           const bookedInTime = confirmedAt <= startsAt - 24 * 3_600_000;
           if (claimed && cfg.dayBefore && bookedInTime) {
             const when = await this.calendar.formatForClient(appt.tenant_id, new Date(appt.starts_at));
-            if (appt.conversation_id) await this.sendReminder(appt, APPT_DAYBEFORE_TEMPLATE.name, [name, when, where], buttons, `Te recuerdo tu cita del ${when}. ${where} ¿Nos confirmas que asistes?`);
+            if (appt.conversation_id) await this.sendReminder(appt, APPT_DAYBEFORE_TEMPLATE.name, [name, when, where], buttons, `Te recuerdo tu cita del ${when}. ${where} ¿Nos confirmas que asistes?`, { name: 'recordatorio_videollamada_vispera', buttons: true });
             await this.sendCallEmail(appt.tenant_id, 'day_before', appt, when).catch((err: any) => this.logger.error(`correo víspera ${appt.id}: ${err.message}`));
           }
         }
@@ -427,7 +427,7 @@ export class AppointmentsService {
           if (justConfirmed) continue;
           if (appt.conversation_id) {
             const hour = new Intl.DateTimeFormat('es-ES', { timeZone: await this.calendar.timezone(appt.tenant_id), hour: '2-digit', minute: '2-digit' }).format(new Date(appt.starts_at));
-            await this.sendReminder(appt, APPT_SAMEDAY_TEMPLATE.name, [name, hour, where], buttons, `Te recuerdo que hoy a las ${hour} tienes tu cita. ${where} ¿Nos confirmas que asistes?`);
+            await this.sendReminder(appt, APPT_SAMEDAY_TEMPLATE.name, [name, hour, where], buttons, `Te recuerdo que hoy a las ${hour} tienes tu cita. ${where} ¿Nos confirmas que asistes?`, { name: 'recordatorio_videollamada', buttons: false });
           }
           const when = await this.calendar.formatForClient(appt.tenant_id, new Date(appt.starts_at));
           await this.sendCallEmail(appt.tenant_id, 'hour_before', appt, when, cfg.hours).catch((err: any) => this.logger.error(`correo del mismo día ${appt.id}: ${err.message}`));
@@ -437,16 +437,31 @@ export class AppointmentsService {
   }
 
   /** Envía un recordatorio con la plantilla aprobada; si aún no lo está, con un mensaje normal con botones. */
-  private async sendReminder(appt: any, template: string, params: string[], payloads: string[], fallback: string): Promise<void> {
+  private async sendReminder(appt: any, template: string, params: string[], payloads: string[], fallback: string, legacy?: { name: string; buttons: boolean }): Promise<void> {
     try {
       // Plantilla aprobada: llega aunque la persona lleve más de 24 h sin escribir.
       await this.whatsapp.sendTemplateButtons(appt.tenant_id, appt.conversation_id, template, params, payloads);
+      return;
     } catch (tplErr: any) {
-      this.logger.warn(`plantilla ${template} no enviada (${JSON.stringify(tplErr?.response?.data ?? tplErr.message).slice(0, 160)}); se intenta mensaje con botones`);
-      await this.whatsapp.sendButtons(appt.tenant_id, appt.conversation_id, {
-        bodyText: fallback,
-        buttons: [{ id: payloads[0], title: 'Sí, asisto' }, { id: payloads[1], title: 'Cambiar cita' }],
-      }).catch((e2: any) => this.logger.warn(`recordatorio por WhatsApp ${appt.id}: ${e2.message}`));
+      this.logger.warn(`plantilla ${template} no enviada (${JSON.stringify(tplErr?.response?.data ?? tplErr.message).slice(0, 160)})`);
     }
+    // Instalaciones anteriores: mientras WhatsApp no apruebe la plantilla nueva, sirve la que ya tenían aprobada
+    // (solo para citas en línea, porque su texto habla de la videollamada y de su enlace).
+    const meta = (appt.meta ?? {}) as Record<string, any>;
+    if (legacy && meta.mode !== 'in_person' && meta.meet_link) {
+      try {
+        const old = [params[0], params[1], meta.meet_link];
+        if (legacy.buttons) await this.whatsapp.sendTemplateButtons(appt.tenant_id, appt.conversation_id, legacy.name, old, payloads);
+        else await this.whatsapp.sendTemplate(appt.tenant_id, appt.conversation_id, legacy.name, old);
+        return;
+      } catch (oldErr: any) {
+        this.logger.warn(`plantilla ${legacy.name} no enviada (${JSON.stringify(oldErr?.response?.data ?? oldErr.message).slice(0, 160)})`);
+      }
+    }
+    // Sin plantilla aprobada solo llega a quien haya escrito en las últimas 24 h.
+    await this.whatsapp.sendButtons(appt.tenant_id, appt.conversation_id, {
+      bodyText: fallback,
+      buttons: [{ id: payloads[0], title: 'Sí, asisto' }, { id: payloads[1], title: 'Cambiar cita' }],
+    }).catch((e2: any) => this.logger.warn(`recordatorio por WhatsApp ${appt.id}: ${e2.message}`));
   }
 }
