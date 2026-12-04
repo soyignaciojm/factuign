@@ -225,7 +225,7 @@ export class ClientSummaryService {
     for (const a of appts) {
       const d = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(a.starts_at));
       const h = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(a.starts_at));
-      add('call', `Videollamada${a.meta?.subject ? `: ${a.meta.subject}` : ''} a las ${h}${a.status !== 'confirmed' ? ' (sin confirmar)' : ''}`, d, '/projects', 'soon');
+      add('call', `Cita${a.meta?.subject ? `: ${a.meta.subject}` : ''} a las ${h}${a.status !== 'confirmed' ? ' (sin confirmar)' : ''}`, d, '/projects', 'soon');
     }
     let noInterest: any = null; let blocked = false; let lastContact: { at: string; channel: string; text: string } | null = null;
     for (const conv of convs) {
