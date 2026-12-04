@@ -24,6 +24,12 @@ const mockClient = {
   update: jest.fn().mockReturnThis(),
 };
 
+// Los correos no se envían en las pruebas.
+const mockNotifications = {
+  sendInvoiceEmail: jest.fn().mockResolvedValue(true),
+  sendQuoteEmail: jest.fn().mockResolvedValue(true),
+};
+
 const TENANT_ID = 'tenant-uuid-001';
 const CLIENT_ID = 'client-uuid-001';
 
@@ -37,7 +43,7 @@ describe('InvoicesService', () => {
         { provide: SupabaseService,  useValue: mockSupabaseService },
         { provide: SUPABASE_ADMIN,   useValue: mockClient },
         { provide: ConfigService,    useValue: { get: jest.fn() } },
-        { provide: NotificationsService, useValue: {} },
+        { provide: NotificationsService, useValue: mockNotifications },
       ],
     }).compile();
 
@@ -103,7 +109,25 @@ describe('InvoicesService', () => {
       });
 
       const createCall = mockSupabaseService.create.mock.calls[0][1];
-      expect(createCall.total).toBeGreaterThanOrEqual(0);
+      expect(createCall.total).toBe(0);
+    });
+
+    it('una rectificativa (líneas en negativo) conserva su total negativo', async () => {
+      mockClient.rpc.mockResolvedValue({ data: 1, error: null });
+      mockClient.single.mockResolvedValue({ data: { invoice_prefix: 'FAC', quote_prefix: 'PRE' }, error: null });
+      mockSupabaseService.create.mockResolvedValue({ id: 'inv-r' });
+
+      await service.create(TENANT_ID, {
+        client_id: CLIENT_ID,
+        type: 'invoice',
+        items: [{ description: 'Rectificación', quantity: 1, unit_price: -100 }],
+        tax_rate: 21,
+        discount_amount: 0,
+      });
+
+      const createCall = mockSupabaseService.create.mock.calls[0][1];
+      expect(createCall.subtotal).toBe(-100);
+      expect(createCall.total).toBe(-121);
     });
   });
 
