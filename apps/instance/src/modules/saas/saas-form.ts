@@ -32,6 +32,68 @@ ${opts.link ? `<a class="btn" href="${esc(opts.link.href)}">${esc(opts.link.labe
 </main></body></html>`;
 }
 
+/** Importe en español: sin decimales si es redondo. */
+function money(n: number, currency: string): string {
+  const v = n.toLocaleString('es-ES', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+  return currency === 'EUR' ? `${v} €` : `${v} ${currency}`;
+}
+
+/** Página para elegir entre pago mensual y anual antes de ir al pago. Mismo aspecto cristal; sin emojis. */
+export function plansPage(opts: { color?: string; company: string; monthHref: string; yearHref: string; offer: { currency: string; month: number; year: number; setup_month: number; setup_year: number } }): string {
+  const color = /^#[0-9a-f]{6}$/i.test(opts.color ?? '') ? opts.color! : '#6366f1';
+  const o = opts.offer, cur = o.currency;
+  const saved = +(o.month * 12 - o.year).toFixed(2);
+  const pct = o.month > 0 ? Math.round((saved / (o.month * 12)) * 100) : 0;
+  const setupLine = (fee: number, other: number) => fee > 0
+    ? `<li>Configuración inicial: <strong>${money(fee, cur)}</strong>, una sola vez</li>`
+    : (other > 0 ? '<li><strong>Configuración inicial incluida</strong></li>' : '');
+  const today = (fee: number, quota: number) => `<p class="today">Hoy pagas <strong>${money(+(quota + fee).toFixed(2), cur)}</strong> más impuestos si corresponden.</p>`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Elige cómo pagar</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#0f172a;
+background:radial-gradient(60rem 40rem at 10% -10%,${color}33,transparent 60%),radial-gradient(50rem 36rem at 110% 110%,${color}26,transparent 60%),#eef2f7}
+main{width:100%;max-width:46rem}
+h1{font-size:1.5rem;line-height:1.25;margin:0 0 .4rem;text-align:center}.sub{margin:0 0 1.5rem;text-align:center;color:#475569;font-size:.95rem;line-height:1.6}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))}
+.card{position:relative;display:flex;flex-direction:column;padding:1.6rem;border-radius:1.5rem;background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.8);box-shadow:0 20px 60px rgba(15,23,42,.12);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%)}
+.card.best{border-color:${color};box-shadow:0 20px 60px ${color}33}
+.tag{position:absolute;top:-.7rem;left:1.4rem;font-size:.72rem;font-weight:700;letter-spacing:.02em;color:#fff;background:${color};padding:.25rem .65rem;border-radius:999px}
+h2{font-size:1rem;margin:0 0 .6rem;color:#334155;font-weight:600}
+.price{font-size:2.1rem;font-weight:700;line-height:1.1;margin:0}.price span{font-size:.95rem;font-weight:500;color:#64748b}
+.eq{margin:.35rem 0 0;color:#475569;font-size:.9rem;min-height:1.3rem}
+ul{list-style:none;margin:1rem 0 0;padding:0;font-size:.92rem;line-height:1.55;color:#334155}li{padding:.2rem 0}li strong{color:#0f172a}
+.today{margin:1rem 0 0;font-size:.85rem;color:#475569;line-height:1.5;flex:1}
+.btn{display:block;margin-top:1.1rem;text-align:center;font-weight:600;color:#fff;background:${color};padding:.85rem 1.3rem;border-radius:.9rem;text-decoration:none;box-shadow:0 8px 20px ${color}55}
+.btn.alt{color:${color};background:rgba(255,255,255,.75);box-shadow:none;border:1px solid ${color}66}
+.btn:hover{filter:brightness(1.06)}.btn:focus-visible{outline:3px solid ${color}88;outline-offset:2px}
+.foot{margin:1.3rem 0 0;text-align:center;color:#64748b;font-size:.82rem;line-height:1.6}
+</style></head><body><main>
+<h1>Elige cómo pagar</h1>
+<p class="sub">${opts.company ? `Licencia para <strong>${esc(opts.company)}</strong>. ` : ''}Conservas todo lo que tienes en tu instalación.</p>
+<div class="grid">
+<section class="card best" aria-label="Pago anual">
+${pct > 0 ? `<span class="tag">Ahorras ${pct} %</span>` : ''}
+<h2>Pago anual</h2>
+<p class="price">${money(o.year, cur)} <span>al año</span></p>
+<p class="eq">Equivale a ${money(+(o.year / 12).toFixed(2), cur)} al mes${saved > 0 ? `: ${money(saved, cur)} menos al año` : ''}</p>
+<ul>${setupLine(o.setup_year, o.setup_month)}<li>Se renueva cada año. Puedes cancelar cuando quieras.</li></ul>
+${today(o.setup_year, o.year)}
+<a class="btn" href="${esc(opts.yearHref)}">Pagar al año</a>
+</section>
+<section class="card" aria-label="Pago mensual">
+<h2>Pago mensual</h2>
+<p class="price">${money(o.month, cur)} <span>al mes</span></p>
+<p class="eq"></p>
+<ul>${setupLine(o.setup_month, o.setup_year)}<li>Se renueva cada mes. Puedes cancelar cuando quieras.</li></ul>
+${today(o.setup_month, o.month)}
+<a class="btn alt" href="${esc(opts.monthHref)}">Pagar al mes</a>
+</section>
+</div>
+<p class="foot">El pago se hace en la página segura de Stripe. Recibirás la factura por correo.</p>
+</main></body></html>`;
+}
+
 export const page = { esc };
 
 /**

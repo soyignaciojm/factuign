@@ -82,7 +82,7 @@ function Setup({ s }: { s: Overview['setup'] }) {
     [s.table, 'Tabla de instalaciones', 'Pega en Supabase la migración 034_saas.sql.'],
     [s.license_key, 'Clave de licencias', 'Genera el par con scripts/generate-license-keys.js y pon LICENSE_PRIVATE_KEY en el .env.'],
     [s.provisioner && !!s.domain, 'Servidor de instalaciones', 'Instala el servidor nuevo y pon SAAS_PROV_URL, SAAS_PROV_SECRET y SAAS_INSTANCE_DOMAIN.'],
-    [s.stripe, 'Cobro con Stripe', 'Opcional: SAAS_STRIPE_PRICE_ID y SAAS_STRIPE_WEBHOOK_SECRET. Sin ello, las licencias se activan a mano.'],
+    [s.stripe, 'Cobro con Stripe', 'Opcional: conecta Stripe en Configuración → Integraciones y pulsa «Preparar Stripe» aquí debajo. Sin ello, las licencias se activan a mano.'],
   ];
   if (items.every(i => i[0])) return null;
   return (
@@ -266,39 +266,94 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-interface Price { configured: boolean; amount?: number; currency?: string; interval?: string; product?: string }
+interface Price { configured: boolean; can_setup?: boolean; webhook?: boolean; amount?: number; currency?: string; interval?: string; product?: string; year?: number | null; setup?: number; setup_yearly?: boolean }
+
+const euros = (n: number | null | undefined, currency = 'EUR') => n == null ? '—' : `${n.toLocaleString('es-ES', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })} ${currency === 'EUR' ? '€' : currency}`;
+const num = (v: string) => Number(v.replace(',', '.'));
+const okAmount = (v: string, min: number) => v.trim() === '' || (Number.isFinite(num(v)) && num(v) >= min && num(v) <= 100000);
+
+function PriceField({ id, label, value, onChange, placeholder, hint }: { id: string; label: string; value: string; onChange: (v: string) => void; placeholder?: string; hint?: string }) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-xs text-gray-500 mb-1">{label}</label>
+      <input id={id} inputMode="decimal" className="input w-full" placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)}/>
+      {hint && <p className="text-xs text-gray-400 mt-1">{hint}</p>}
+    </div>
+  );
+}
 
 function PriceCard() {
   const qc = useQueryClient();
   const { data, error } = useQuery<Price>({ queryKey: ['saas-price'], queryFn: () => api.get('/saas/price').then(r => r.data), retry: false });
-  const [value, setValue] = useState('');
-  const [done, setDone] = useState(false);
+  const [month, setMonth] = useState('');
+  const [year, setYear] = useState('');
+  const [setup, setSetup] = useState('');
+  const [done, setDone] = useState('');
+  const clear = () => { setMonth(''); setYear(''); setSetup(''); };
+  const touch = (fn: (v: string) => void) => (v: string) => { fn(v); setDone(''); };
   const save = useMutation({
-    mutationFn: (amount: string) => api.put('/saas/price', { amount }).then(r => r.data as Price),
-    onSuccess: p => { qc.setQueryData(['saas-price'], p); setValue(''); setDone(true); },
+    mutationFn: (body: Record<string, unknown>) => api.put('/saas/price', body).then(r => r.data as Price),
+    onSuccess: p => { qc.setQueryData(['saas-price'], p); clear(); setDone('Precios guardados.'); },
   });
-  if (error || !data?.configured) return null;
-  const now = `${(data.amount ?? 0).toLocaleString('es-ES', { minimumFractionDigits: 2 })} ${data.currency === 'EUR' ? '€' : data.currency}`;
-  const n = Number(value.replace(',', '.'));
-  const valid = value !== '' && Number.isFinite(n) && n >= 1 && n <= 10000 && n !== data.amount;
+  const prepare = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.post('/saas/stripe-setup', body).then(r => r.data as Price),
+    onSuccess: p => { qc.setQueryData(['saas-price'], p); qc.invalidateQueries({ queryKey: ['saas'] }); clear(); setDone('Stripe está listo para cobrar.'); },
+  });
+  if (error || !data) return null;
+  const title = <h2 className="font-semibold text-gray-900 flex items-center gap-2"><CreditCard size={16} style={{ color: 'var(--primary)' }}/>Precios de la suscripción</h2>;
+
+  // Stripe sin preparar: se crean el producto, las cuotas y el aviso de pagos con un clic.
+  if (!data.configured || !data.webhook) {
+    if (!data.configured && !data.can_setup) return null; // falta la clave de Stripe: lo dice «Puesta en marcha»
+    const m = month || '99', y = year || '950', st = setup || '350';
+    const valid = data.configured || (okAmount(m, 1) && okAmount(y, 1) && okAmount(st, 0));
+    return (
+      <section className="card p-5 mb-5">
+        {title}
+        <p className="text-sm text-gray-600 mt-1">{data.configured ? 'Falta conectar el aviso de pagos de Stripe: sin él, un pago no activa la licencia.' : 'Todavía no se puede cobrar en línea. Indica los precios y se crea todo en tu cuenta de Stripe.'}</p>
+        <form className="mt-4" onSubmit={e => { e.preventDefault(); if (valid && window.confirm(data.configured ? '¿Crear en tu cuenta de Stripe el aviso de pagos hacia este programa?' : `¿Crear en tu cuenta de Stripe el producto «OneWay» con ${m} al mes y ${y} al año, y el aviso de pagos? Se hace en la cuenta de Stripe que tienes conectada.`)) prepare.mutate({ amount: m, year: y, setup: st }); }}>
+          {!data.configured && (
+            <div className="grid sm:grid-cols-3 gap-3 mb-4">
+              <PriceField id="saas-m" label="Cuota al mes" value={month} onChange={touch(setMonth)} placeholder="99"/>
+              <PriceField id="saas-y" label="Cuota al año" value={year} onChange={touch(setYear)} placeholder="950"/>
+              <PriceField id="saas-s" label="Configuración inicial (una vez)" value={setup} onChange={touch(setSetup)} placeholder="350" hint="0 = no se cobra"/>
+            </div>
+          )}
+          <button type="submit" disabled={!valid || prepare.isPending} className="btn-primary">{prepare.isPending ? <Loader2 size={16} className="animate-spin"/> : <CreditCard size={16}/>} Preparar Stripe</button>
+        </form>
+        {prepare.error && <p className="text-sm text-red-700 mt-3" role="alert">{errorText(prepare.error)}</p>}
+      </section>
+    );
+  }
+
+  const cur = data.currency;
+  const changed = month.trim() !== '' || year.trim() !== '' || setup.trim() !== '';
+  const valid = changed && okAmount(month, 1) && okAmount(year, 1) && okAmount(setup, 0);
+  const saving = data.year && data.amount ? Math.round((1 - data.year / (data.amount * 12)) * 100) : 0;
   return (
     <section className="card p-5 mb-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 className="font-semibold text-gray-900 flex items-center gap-2"><CreditCard size={16} style={{ color: 'var(--primary)' }}/>Precio de la suscripción</h2>
-          <p className="text-2xl font-bold text-gray-900 mt-1">{now}<span className="text-base font-medium text-gray-400"> al mes</span></p>
-          <p className="text-xs text-gray-500 mt-1">{data.product}</p>
-        </div>
-        <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); if (valid && window.confirm(`¿Cambiar el precio a ${n.toLocaleString('es-ES', { minimumFractionDigits: 2 })} al mes? Se aplica a quien contrate a partir de ahora.`)) save.mutate(value); }}>
-          <div>
-            <label htmlFor="saas-price" className="block text-xs text-gray-500 mb-1">Precio nuevo al mes</label>
-            <input id="saas-price" inputMode="decimal" className="input w-32" placeholder={String(data.amount ?? '')} value={value} onChange={e => { setValue(e.target.value); setDone(false); }}/>
-          </div>
-          <button type="submit" disabled={!valid || save.isPending} className="btn-primary">{save.isPending ? <Loader2 size={16} className="animate-spin"/> : null} Cambiar precio</button>
-        </form>
+      {title}
+      <div className="grid sm:grid-cols-3 gap-4 mt-3">
+        <div><p className="text-xs text-gray-500">Al mes</p><p className="text-2xl font-bold text-gray-900">{euros(data.amount, cur)}</p></div>
+        <div><p className="text-xs text-gray-500">Al año</p><p className="text-2xl font-bold text-gray-900">{euros(data.year, cur)}</p>{data.year ? <p className="text-xs text-gray-500">{saving > 0 ? `${saving} % menos que mes a mes` : 'Sin descuento sobre el mensual'}</p> : <p className="text-xs text-gray-500">Sin pago anual: solo se ofrece el mensual</p>}</div>
+        <div><p className="text-xs text-gray-500">Configuración inicial</p><p className="text-2xl font-bold text-gray-900">{data.setup ? euros(data.setup, cur) : 'No se cobra'}</p>{!!data.setup && <p className="text-xs text-gray-500">Una vez, al contratar</p>}</div>
       </div>
-      <p className="text-xs text-gray-500 mt-3">El precio nuevo se cobra a quien contrate desde ahora. Quien ya está suscrito sigue pagando lo que contrató.</p>
-      {done && <p className="text-sm text-emerald-700 mt-2" role="status">Precio cambiado.</p>}
+      <form className="mt-5 pt-4 border-t border-gray-100" onSubmit={e => { e.preventDefault(); if (valid && window.confirm('¿Guardar los precios nuevos? Se aplican a quien contrate a partir de ahora.')) save.mutate({ amount: month, year, setup }); }}>
+        <div className="grid sm:grid-cols-4 gap-3 items-start">
+          <PriceField id="saas-m" label="Cuota nueva al mes" value={month} onChange={touch(setMonth)} placeholder={String(data.amount ?? '')}/>
+          <PriceField id="saas-y" label="Cuota nueva al año" value={year} onChange={touch(setYear)} placeholder={data.year ? String(data.year) : 'Sin pago anual'}/>
+          <PriceField id="saas-s" label="Configuración inicial" value={setup} onChange={touch(setSetup)} placeholder={String(data.setup ?? 0)} hint="0 = no se cobra"/>
+          <div className="sm:pt-5"><button type="submit" disabled={!valid || save.isPending} className="btn-primary w-full justify-center">{save.isPending ? <Loader2 size={16} className="animate-spin"/> : null} Guardar precios</button></div>
+        </div>
+      </form>
+      {!!data.setup && !!data.year && (
+        <label className="flex items-center gap-2 text-sm text-gray-700 mt-4">
+          <input type="checkbox" checked={!!data.setup_yearly} disabled={save.isPending} onChange={e => save.mutate({ setup_yearly: e.target.checked })}/>
+          Cobrar la configuración inicial también a quien paga al año
+        </label>
+      )}
+      <p className="text-xs text-gray-500 mt-3">Los precios nuevos se cobran a quien contrate desde ahora. Quien ya está suscrito sigue pagando lo que contrató.</p>
+      {done && <p className="text-sm text-emerald-700 mt-2" role="status">{done}</p>}
       {save.error && <p className="text-sm text-red-700 mt-2" role="alert">{errorText(save.error)}</p>}
     </section>
   );
@@ -331,7 +386,7 @@ export default function SaasPage() {
       </div>
 
       {data && <Setup s={data.setup}/>}
-      {data?.setup.stripe && <PriceCard/>}
+      {data?.setup.table && <PriceCard/>}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <div className="card p-4"><p className="text-xs text-gray-500">En prueba</p><p className="text-2xl font-bold text-gray-900">{count(['trial'])}</p></div>

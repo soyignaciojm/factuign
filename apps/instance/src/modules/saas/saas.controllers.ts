@@ -13,7 +13,7 @@ import type { AuthUser } from '../auth/types';
 import { SaasService } from './saas.service';
 import { SaasBillingService } from './saas-billing.service';
 import { SaasLicensesService } from './saas-licenses.service';
-import { formScript, saasPage, page } from './saas-form';
+import { formScript, saasPage, plansPage, page } from './saas-form';
 import { fmtDate } from './saas.util';
 
 /**
@@ -48,7 +48,8 @@ export class SaasController {
   @Get()                       overview() { return this.saas.overview(); }
   @Get('public-key')           publicKey() { return { public_key: this.licenses.publicKeyPem() }; }
   @Get('price')                price() { return this.billing.price(); }
-  @Put('price')                setPrice(@CurrentUser() u: AuthUser, @Body() body: any) { return this.billing.setPrice(Number(String(body?.amount ?? '').replace(',', '.')), this.who(u)); }
+  @Put('price')                setPrice(@CurrentUser() u: AuthUser, @Body() body: any) { return this.billing.setPrices(body ?? {}, this.who(u)); }
+  @Post('stripe-setup')        stripeSetup(@CurrentUser() u: AuthUser, @Body() body: any) { return this.billing.setupStripe(body ?? {}, this.who(u)); }
   @Get(':id')                  detail(@Param('id') id: string) { return this.saas.detail(id); }
   @Post()                      create(@CurrentUser() u: AuthUser, @Body() body: any) { return this.saas.createManual(body, this.who(u)); }
   @Post(':id/retry')           retry(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.retry(id, this.who(u)); }
@@ -176,11 +177,20 @@ export class SaasPublicController {
 
   /** Botón «Contratar» de los avisos y del propio programa: lleva al pago. */
   @Get('contratar')
-  async pay(@Query('t') token: string, @Res() res: Response) {
+  async pay(@Query('t') token: string, @Query('p') plan: string, @Res() res: Response) {
     const color = await this.color();
     const inst = await this.saas.byAccessToken(token, 'pagar');
     if (!inst || ['deleted', 'deleting'].includes(inst.status)) return this.html(res, saasPage({ title: 'Esta instalación ya no existe', icon: 'alert', color, tone: 'warning', paragraphs: ['El enlace ha caducado o la instalación se ha borrado. Escríbenos y lo vemos.'] }), 410);
-    try { res.redirect(303, await this.billing.payUrl(inst)); }
+    try {
+      const interval = plan === 'year' ? 'year' : plan === 'month' ? 'month' : null;
+      // Con cuota anual, primero elige cómo pagar; cada opción vuelve aquí con su «p».
+      const offer = interval ? null : await this.billing.offer(inst);
+      if (offer) {
+        const link = (p: string) => `${this.saas.appUrl()}/api/saas/contratar?t=${encodeURIComponent(token)}&p=${p}`;
+        return this.html(res, plansPage({ color, company: inst.company ?? inst.name ?? '', offer, monthHref: link('month'), yearHref: link('year') }));
+      }
+      res.redirect(303, await this.billing.payUrl(inst, interval ?? 'month'));
+    }
     catch {
       const contact = this.saas.ownerEmail();
       this.html(res, saasPage({ title: 'Contratar el programa', icon: 'mail', color,

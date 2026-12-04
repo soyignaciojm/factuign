@@ -10,6 +10,10 @@ import { DAY, SaasInstance, fmtDate } from './saas.util';
 
 /** Días de margen sobre el fin del periodo cobrado, por si la renovación tarda en llegar. */
 const MARGIN_DAYS = 2;
+/** Nombre de la línea del cargo único de alta, en Stripe y en la factura. */
+export const SETUP_LABEL = 'Configuración inicial';
+/** Los avisos de Stripe que atiende handleWebhook. */
+export const SAAS_EVENTS = ['checkout.session.completed', 'invoice.paid', 'invoice.payment_failed', 'customer.subscription.deleted'] as const;
 
 /**
  * Cobro recurrente de las licencias con el Stripe del proveedor (el mismo STRIPE_SECRET_KEY de esta
@@ -38,65 +42,168 @@ export class SaasBillingService {
     return this.client.stripe;
   }
 
-  // ── Precio de la suscripción ────────────────────────────────
-  /** El precio que se cobra a quien contrata ahora. */
+  // ── Precios ─────────────────────────────────────────────────
+  private setupFee(): number { const n = Number(this.env('SAAS_SETUP_FEE').replace(',', '.')); return Number.isFinite(n) && n > 0 ? +n.toFixed(2) : 0; }
+  private setupOnYearly(): boolean { return this.env('SAAS_SETUP_FEE_YEARLY') === 'on'; }
+
+  /** Lo que se cobra a quien contrata ahora: cuota mensual, cuota anual (si la hay) y configuración inicial. */
   async price() {
     const id = this.env('SAAS_STRIPE_PRICE_ID');
-    if (!id || !this.env('STRIPE_SECRET_KEY')) return { configured: false as const };
-    const p: any = await this.stripe().prices.retrieve(id, { expand: ['product'] });
+    if (!id || !this.env('STRIPE_SECRET_KEY')) return { configured: false as const, can_setup: !!this.env('STRIPE_SECRET_KEY'), webhook: !!this.env('SAAS_STRIPE_WEBHOOK_SECRET') };
+    const stripe = this.stripe();
+    const p: any = await stripe.prices.retrieve(id, { expand: ['product'] });
+    let year: number | null = null;
+    const yearId = this.env('SAAS_STRIPE_PRICE_YEAR_ID');
+    if (yearId) {
+      try { const y: any = await stripe.prices.retrieve(yearId); if (y?.active !== false) year = Number(y.unit_amount ?? 0) / 100; }
+      catch (err: any) { this.logger.warn(`precio anual ${yearId}: ${err.message}`); }
+    }
     return {
       configured: true as const, amount: Number(p.unit_amount ?? 0) / 100, currency: String(p.currency ?? 'eur').toUpperCase(),
       interval: p.recurring?.interval ?? 'month', product: p.product?.name ?? '',
+      year, setup: this.setupFee(), setup_yearly: this.setupOnYearly(), webhook: !!this.env('SAAS_STRIPE_WEBHOOK_SECRET'),
     };
   }
 
+  private checkAmount(v: unknown, what: string, min: number): number {
+    const n = Number(String(v ?? '').replace(',', '.'));
+    if (!Number.isFinite(n) || n < min || n > 100000) throw new BadRequestException(`${what}: escribe un importe entre ${min} y 100.000.`);
+    return +n.toFixed(2);
+  }
+
   /**
-   * Cambia el precio. En Stripe un precio no se edita: se crea otro en el mismo producto y pasa a ser
-   * el que se usa. Quien ya está suscrito sigue pagando lo que contrató.
+   * Sustituye un precio recurrente. En Stripe un precio no se edita: se crea otro en el mismo producto.
+   * Quien ya está suscrito sigue pagando lo que contrató.
    */
-  async setPrice(amount: number, actor: string) {
-    if (!Number.isFinite(amount) || amount < 1 || amount > 10000) throw new BadRequestException('El precio debe estar entre 1 y 10.000.');
-    const current = this.env('SAAS_STRIPE_PRICE_ID');
-    if (!current) throw new ServiceUnavailableException('El cobro con Stripe todavía no está configurado.');
+  private async replacePrice(envKey: 'SAAS_STRIPE_PRICE_ID' | 'SAAS_STRIPE_PRICE_YEAR_ID', amount: number, interval: 'month' | 'year', actor: string) {
     const stripe = this.stripe();
     const cents = Math.round(amount * 100);
-    const old: any = await stripe.prices.retrieve(current);
-    if (Number(old.unit_amount) === cents) return this.price();
-    const product = this.id(old.product);
+    const currentId = this.env(envKey);
+    const base: any = await stripe.prices.retrieve(currentId || this.env('SAAS_STRIPE_PRICE_ID'));
+    if (currentId && Number(base.unit_amount) === cents && base.active !== false) return;
+    const product = this.id(base.product);
     if (!product) throw new ServiceUnavailableException('No se ha encontrado el producto en Stripe.');
-    const created = await stripe.prices.create({
-      product, unit_amount: cents, currency: old.currency, recurring: { interval: old.recurring?.interval ?? 'month' }, metadata: { saas: 'licencia' },
-    } as any);
-    await this.adminConfig.updateEnvVars({ SAAS_STRIPE_PRICE_ID: created.id });
+    const created = await stripe.prices.create({ product, unit_amount: cents, currency: base.currency, recurring: { interval }, metadata: { saas: 'licencia' } } as any);
+    await this.adminConfig.updateEnvVars({ [envKey]: created.id });
     try {
-      await stripe.products.update(product, { default_price: created.id });
-      await stripe.prices.update(old.id, { active: false }); // deja de ofrecerse; las suscripciones que lo usan siguen igual
-    } catch (err: any) { this.logger.warn(`precio anterior ${old.id}: ${err.message}`); }
-    this.logger.log(`Precio de la suscripción: ${Number(old.unit_amount) / 100} → ${amount} ${String(old.currency).toUpperCase()} (${actor})`);
+      if (interval === 'month') await stripe.products.update(product, { default_price: created.id });
+      if (currentId) await stripe.prices.update(currentId, { active: false }); // deja de ofrecerse; las suscripciones que lo usan siguen igual
+    } catch (err: any) { this.logger.warn(`precio anterior ${currentId}: ${err.message}`); }
+    this.logger.log(`Precio ${interval === 'year' ? 'anual' : 'mensual'} de la suscripción: ${amount} ${String(base.currency).toUpperCase()} (${actor})`);
+  }
+
+  /** Cambia lo que venga: cuota mensual, cuota anual, configuración inicial y si esta se cobra también en el pago anual. */
+  async setPrices(dto: { amount?: unknown; year?: unknown; setup?: unknown; setup_yearly?: unknown }, actor: string) {
+    if (!this.env('SAAS_STRIPE_PRICE_ID')) throw new ServiceUnavailableException('El cobro con Stripe todavía no está configurado.');
+    const has = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== '';
+    const month = has(dto.amount) ? this.checkAmount(dto.amount, 'Cuota mensual', 1) : null;
+    const year = has(dto.year) ? this.checkAmount(dto.year, 'Cuota anual', 1) : null;
+    const setup = has(dto.setup) ? this.checkAmount(dto.setup, 'Configuración inicial', 0) : null;
+    if (month !== null) await this.replacePrice('SAAS_STRIPE_PRICE_ID', month, 'month', actor);
+    if (year !== null) await this.replacePrice('SAAS_STRIPE_PRICE_YEAR_ID', year, 'year', actor);
+    const vars: Record<string, string> = {};
+    if (setup !== null) vars.SAAS_SETUP_FEE = String(setup);
+    if (typeof dto.setup_yearly === 'boolean') vars.SAAS_SETUP_FEE_YEARLY = dto.setup_yearly ? 'on' : 'off';
+    if (Object.keys(vars).length) { await this.adminConfig.updateEnvVars(vars); this.logger.log(`Configuración inicial: ${JSON.stringify(vars)} (${actor})`); }
+    return this.price();
+  }
+
+  /**
+   * Deja Stripe listo con un clic: producto, cuota mensual y anual, y el aviso de pagos hacia esta
+   * instalación. Solo crea lo que falta; no toca nada que ya exista.
+   */
+  async setupStripe(dto: { amount?: unknown; year?: unknown; setup?: unknown }, actor: string) {
+    const stripe = this.stripe();
+    if (!this.env('SAAS_STRIPE_PRICE_ID')) {
+      const month = this.checkAmount(dto.amount, 'Cuota mensual', 1);
+      const year = String(dto.year ?? '').trim() ? this.checkAmount(dto.year, 'Cuota anual', 1) : null;
+      const product = await stripe.products.create({ name: 'OneWay', metadata: { saas: 'licencia' } } as any);
+      const pm = await stripe.prices.create({ product: product.id, unit_amount: Math.round(month * 100), currency: 'eur', recurring: { interval: 'month' }, metadata: { saas: 'licencia' } } as any);
+      const vars: Record<string, string> = { SAAS_STRIPE_PRICE_ID: pm.id };
+      if (year !== null) {
+        const py = await stripe.prices.create({ product: product.id, unit_amount: Math.round(year * 100), currency: 'eur', recurring: { interval: 'year' }, metadata: { saas: 'licencia' } } as any);
+        vars.SAAS_STRIPE_PRICE_YEAR_ID = py.id;
+      }
+      if (String(dto.setup ?? '').trim()) vars.SAAS_SETUP_FEE = String(this.checkAmount(dto.setup, 'Configuración inicial', 0));
+      await this.adminConfig.updateEnvVars(vars);
+      try { await stripe.products.update(product.id, { default_price: pm.id }); } catch { /* no es imprescindible */ }
+      this.logger.log(`Stripe preparado: producto ${product.id} (${actor})`);
+    }
+    if (!this.env('SAAS_STRIPE_WEBHOOK_SECRET')) {
+      const url = `${this.saas.appUrl()}/webhooks/stripe-saas`;
+      const existing: any = await stripe.webhookEndpoints.list({ limit: 100 });
+      if ((existing?.data ?? []).some((w: any) => w.url === url)) {
+        throw new BadRequestException(`En Stripe ya hay un aviso de pagos hacia ${url}, pero aquí no está su clave de firma. Bórralo en Stripe (Desarrolladores → Webhooks) y vuelve a pulsar, o copia su clave en SAAS_STRIPE_WEBHOOK_SECRET.`);
+      }
+      const hook: any = await stripe.webhookEndpoints.create({ url, enabled_events: [...SAAS_EVENTS], description: 'Licencias de OneWay' } as any);
+      if (!hook?.secret) throw new ServiceUnavailableException('Stripe no ha devuelto la clave de firma del aviso de pagos.');
+      await this.adminConfig.updateEnvVars({ SAAS_STRIPE_WEBHOOK_SECRET: hook.secret });
+      this.logger.log(`Stripe preparado: aviso de pagos ${hook.id} (${actor})`);
+    }
     return this.price();
   }
 
   // ── Enlace de pago ──────────────────────────────────────────
+  /** ¿Tiene ya una suscripción en vigor? Entonces «contratar» es ponerse al día o cambiar la tarjeta. */
+  private async liveSubscription(inst: SaasInstance): Promise<boolean> {
+    if (!inst.stripe_customer_id || !inst.stripe_subscription_id) return false;
+    try {
+      const sub: any = await this.stripe().subscriptions.retrieve(inst.stripe_subscription_id);
+      return ['active', 'past_due', 'unpaid', 'trialing'].includes(sub?.status);
+    } catch (err: any) { this.logger.warn(`suscripción de ${inst.slug}: ${err.message}`); return false; }
+  }
+
+  /** La configuración inicial se cobra una sola vez: en la primera contratación y, salvo que se indique, no en el pago anual. */
+  private async setupFeeFor(inst: SaasInstance, interval: 'month' | 'year'): Promise<number> {
+    const fee = this.setupFee();
+    if (!fee || (interval === 'year' && !this.setupOnYearly())) return 0;
+    const { data } = await this.sb.from('saas_payments').select('id').eq('instance_id', inst.id).limit(1);
+    return (data ?? []).length ? 0 : fee;
+  }
+
+  /**
+   * Lo que se le enseña a quien va a contratar para que elija entre pago mensual y anual.
+   * Devuelve null cuando no hay nada que elegir (sin cuota anual, o ya es cliente de pago).
+   */
+  async offer(inst: SaasInstance) {
+    if (!this.configured() || !this.env('SAAS_STRIPE_PRICE_YEAR_ID')) return null;
+    if (await this.liveSubscription(inst)) return null;
+    const p = await this.price();
+    if (!p.configured || !p.year) return null;
+    return {
+      currency: p.currency, month: p.amount, year: p.year,
+      setup_month: await this.setupFeeFor(inst, 'month'), setup_year: await this.setupFeeFor(inst, 'year'),
+    };
+  }
+
   /** Dirección para contratar (o, si ya es cliente de pago, para actualizar su tarjeta). */
-  async payUrl(inst: SaasInstance): Promise<string> {
+  async payUrl(inst: SaasInstance, interval: 'month' | 'year' = 'month'): Promise<string> {
     if (!this.configured()) throw new ServiceUnavailableException('El pago en línea todavía no está disponible.');
     if (['deleted', 'deleting', 'pending_verification', 'waiting'].includes(inst.status) || !inst.email) throw new BadRequestException('Esta instalación no se puede contratar.');
     const stripe = this.stripe();
     const back = inst.url ?? this.saas.appUrl();
 
-    if (inst.stripe_customer_id && inst.stripe_subscription_id) {
+    if (await this.liveSubscription(inst)) {
       try {
-        const sub: any = await stripe.subscriptions.retrieve(inst.stripe_subscription_id);
-        if (['active', 'past_due', 'unpaid', 'trialing'].includes(sub?.status)) {
-          const portal = await stripe.billingPortal.sessions.create({ customer: inst.stripe_customer_id, return_url: back });
-          return portal.url;
-        }
+        const portal = await stripe.billingPortal.sessions.create({ customer: inst.stripe_customer_id!, return_url: back });
+        return portal.url;
       } catch (err: any) { this.logger.warn(`portal de pago de ${inst.slug}: ${err.message}`); }
+    }
+
+    const yearId = this.env('SAAS_STRIPE_PRICE_YEAR_ID');
+    const yearly = interval === 'year' && !!yearId;
+    const priceId = yearly ? yearId : this.env('SAAS_STRIPE_PRICE_ID');
+    const line_items: any[] = [{ price: priceId, quantity: 1 }];
+    const fee = await this.setupFeeFor(inst, yearly ? 'year' : 'month');
+    if (fee > 0) {
+      const price: any = await stripe.prices.retrieve(priceId);
+      // Un solo cobro: Stripe lo suma a la primera factura de la suscripción.
+      line_items.push({ price_data: { currency: price.currency ?? 'eur', unit_amount: Math.round(fee * 100), product_data: { name: SETUP_LABEL } }, quantity: 1 });
     }
 
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
-      line_items: [{ price: this.env('SAAS_STRIPE_PRICE_ID'), quantity: 1 }],
+      line_items,
       client_reference_id: inst.id,
       metadata: { saas_instance_id: inst.id },
       subscription_data: { metadata: { saas_instance_id: inst.id } },
@@ -110,7 +217,7 @@ export class SaasBillingService {
       locale: 'es',
     } as any);
     if (!session.url) throw new ServiceUnavailableException('Stripe no ha devuelto la dirección de pago.');
-    await this.saas.log(inst.id, 'pago_iniciado', { session: session.id });
+    await this.saas.log(inst.id, 'pago_iniciado', { session: session.id, interval: yearly ? 'year' : 'month', setup: fee });
     return session.url;
   }
 
@@ -146,8 +253,22 @@ export class SaasBillingService {
   private id(v: any): string | null { return typeof v === 'string' ? v : (v?.id ?? null); }
   /** La suscripción de una factura de Stripe, en la forma antigua y en la nueva de su API. */
   private subscriptionOf(inv: any): string | null {
-    return this.id(inv?.subscription) ?? this.id(inv?.parent?.subscription_details?.subscription) ?? this.id(inv?.lines?.data?.[0]?.subscription)
-      ?? this.id(inv?.lines?.data?.[0]?.parent?.subscription_item_details?.subscription);
+    const direct = this.id(inv?.subscription) ?? this.id(inv?.parent?.subscription_details?.subscription);
+    if (direct) return direct;
+    for (const l of (inv?.lines?.data ?? []) as any[]) {
+      const id = this.id(l?.subscription) ?? this.id(l?.parent?.subscription_item_details?.subscription);
+      if (id) return id;
+    }
+    return null;
+  }
+  /** ¿Es la línea de la cuota (y no un cargo único como la configuración inicial)? */
+  private isFeeLine(l: any): boolean {
+    return l?.type === 'subscription' || l?.parent?.type === 'subscription_item_details' || !!this.id(l?.subscription) || !!this.id(l?.parent?.subscription_item_details?.subscription);
+  }
+  /** La línea de la cuota: su periodo es el que cuenta (un cargo único puede venir delante). */
+  private feeLine(inv: any): any {
+    const lines = (inv?.lines?.data ?? []) as any[];
+    return lines.find(l => this.isFeeLine(l)) ?? lines[0] ?? null;
   }
 
   /** Nunca se identifica la instalación por datos del propio evento que pueda traer otro producto: se va a la suscripción. */
@@ -198,7 +319,7 @@ export class SaasBillingService {
     let paymentId = (prior as any)?.id as string | undefined;
     const alreadyInvoiced = !!(prior as any)?.invoice_id;
 
-    let periodEnd = Number(inv.lines?.data?.[0]?.period?.end ?? 0);
+    let periodEnd = Number(this.feeLine(inv)?.period?.end ?? 0);
     try {
       const sub: any = await this.stripe().subscriptions.retrieve(subId);
       periodEnd = Number(sub?.items?.data?.[0]?.current_period_end ?? sub?.current_period_end ?? periodEnd);
@@ -272,12 +393,12 @@ export class SaasBillingService {
     const base = +(Number(inv.total_excluding_tax ?? inv.subtotal_excluding_tax ?? inv.subtotal ?? inv.amount_paid ?? 0) / 100).toFixed(2) || amount;
     const tax = Math.max(0, +(amount - base).toFixed(2));
     const taxRate = base > 0 && tax > 0 ? +((tax / base) * 100).toFixed(2) : 0;
-    const start = Number(inv.lines?.data?.[0]?.period?.start ?? 0);
+    const start = Number(this.feeLine(inv)?.period?.start ?? 0);
     const period = start ? `${fmtDate(new Date(start * 1000), false)} – ${fmtDate(new Date(periodEnd * 1000), false)}` : `hasta el ${fmtDate(new Date(periodEnd * 1000), false)}`;
 
     const invoice = await this.invoices.create(tenantId, {
       client_id: clientId!, type: 'invoice', currency, tax_rate: taxRate,
-      items: [{ description: `Licencia del programa (${inst.slug}) · ${period}`, quantity: 1, unit_price: base }],
+      items: this.invoiceItems(inv, base, `Licencia del programa (${inst.slug}) · ${period}`),
       notes: `Cobrado por suscripción en Stripe (${inv.number ?? inv.id}).`,
     } as any, { skipPaymentLink: true });
     // Ya está cobrada: pasa directamente a pagada, sin el correo de «factura pendiente de pago».
@@ -286,6 +407,22 @@ export class SaasBillingService {
     if (error) throw new Error(`factura: ${error.message}`);
     await this.saas.log(inst.id, 'factura_creada', { invoice_id: invoice.id, number: invoice.invoice_number, amount, currency }, 'stripe');
     return invoice;
+  }
+
+  /**
+   * Una línea de factura por cada línea cobrada (cuota y, la primera vez, configuración inicial).
+   * Si las líneas de Stripe no suman la base cobrada (descuentos, impuestos incluidos…), una sola línea con el total.
+   */
+  private invoiceItems(inv: any, base: number, feeLabel: string) {
+    const single = [{ description: feeLabel, quantity: 1, unit_price: base }];
+    const lines = ((inv?.lines?.data ?? []) as any[]).filter(l => Number(l?.amount ?? 0) !== 0);
+    if (lines.length < 2) return single;
+    const items = lines.map(l => ({
+      description: this.isFeeLine(l) ? feeLabel : String(l.description || SETUP_LABEL).replace(/^\d+\s*[×x]\s*/, '').replace(/\s*\(at .*\)$/i, '').slice(0, 200),
+      quantity: 1, unit_price: +(Number(l.amount) / 100).toFixed(2),
+    }));
+    const sum = +items.reduce((a, i) => a + i.unit_price, 0).toFixed(2);
+    return Math.abs(sum - base) < 0.01 ? items : single;
   }
 
   private async onPaymentFailed(inv: any) {

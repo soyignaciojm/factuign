@@ -43,14 +43,22 @@ exactamente igual que antes.
    | `SAAS_TRIAL_DAYS` | Días de prueba. Por defecto 14. |
    | `SAAS_GRACE_DAYS` | Días entre el fin de la prueba y el borrado. Por defecto 0. |
    | `SAAS_MAX_SIGNUPS_DAY` | Tope de solicitudes al día. Por defecto 20. |
-   | `SAAS_STRIPE_PRICE_ID` | Precio recurrente de Stripe (`price_…`). |
+   | `SAAS_STRIPE_PRICE_ID` | Cuota mensual en Stripe (`price_…`). La pone «Preparar Stripe». |
+   | `SAAS_STRIPE_PRICE_YEAR_ID` | Cuota anual (`price_…`). Vacía = solo pago mensual. |
+   | `SAAS_SETUP_FEE` | Configuración inicial, una vez al contratar. Vacía o 0 = no se cobra. |
+   | `SAAS_SETUP_FEE_YEARLY` | `on` = cobrarla también en el pago anual. |
    | `SAAS_STRIPE_WEBHOOK_SECRET` | Secreto de firma del webhook de licencias (`whsec_…`). |
 
 7. **Stripe** (se puede dejar para después: sin él las licencias se activan a mano en el panel).
-   - Crear un producto con un precio recurrente mensual → `SAAS_STRIPE_PRICE_ID`.
-   - Crear un webhook **nuevo** a `https://factuign.ignaciojm.cloud/webhooks/stripe-saas` con
-     los eventos `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed` y
-     `customer.subscription.deleted` → su secreto es `SAAS_STRIPE_WEBHOOK_SECRET`.
+   - Con Stripe conectado en Configuración → Integraciones, en «Licencias» aparece la tarjeta
+     «Precios de la suscripción» con el botón **«Preparar Stripe»**: crea en la cuenta el producto
+     «OneWay», la cuota mensual y la anual, y el aviso de pagos hacia
+     `/webhooks/stripe-saas`, y guarda `SAAS_STRIPE_PRICE_ID`, `SAAS_STRIPE_PRICE_YEAR_ID`,
+     `SAAS_SETUP_FEE` y `SAAS_STRIPE_WEBHOOK_SECRET`. Solo crea lo que falta.
+   - Valores de partida: 99 al mes, 950 al año y 350 de configuración inicial (una vez, al
+     contratar; no se cobra en el pago anual salvo que se marque la casilla). Se cambian en la
+     misma tarjeta; quien ya está suscrito sigue pagando lo que contrató.
+   - Con cuota anual, el botón «Contratar» abre antes una página para elegir pago mensual o anual.
    - Activar el portal de clientes de Stripe (Settings → Billing → Customer portal) para que
      el cliente pueda cambiar la tarjeta.
 8. **Formulario.** En el menú «Licencias» → «Formulario para la web» está el código para pegar.

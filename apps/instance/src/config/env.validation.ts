@@ -64,6 +64,9 @@ export const envSchema = z.object({
   SAAS_GRACE_DAYS: z.string().default(''),
   SAAS_MAX_SIGNUPS_DAY: z.string().default(''),
   SAAS_STRIPE_PRICE_ID: z.string().default(''),
+  SAAS_STRIPE_PRICE_YEAR_ID: z.string().default(''),
+  SAAS_SETUP_FEE: z.string().default(''),
+  SAAS_SETUP_FEE_YEARLY: z.string().default(''),
   SAAS_STRIPE_WEBHOOK_SECRET: z.string().default(''),
 }); 
 
