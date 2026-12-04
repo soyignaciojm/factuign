@@ -3,13 +3,14 @@ import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req, BadRequest
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../auth/types';
 import { WhatsappInboxService } from './whatsapp-inbox.service';
+import { CampaignsService } from './campaigns.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import type { AuthUser } from '../auth/types';
 
 @Controller('whatsapp-inbox')
 export class WhatsappInboxController {
-  constructor(private readonly svc: WhatsappInboxService) {}
+  constructor(private readonly svc: WhatsappInboxService, private readonly campaigns: CampaignsService) {}
 
   /* ── Conversaciones ─────────────────────────────────────── */
   @Get('conversations')
@@ -23,6 +24,18 @@ export class WhatsappInboxController {
     @Body() body: { phone: string; client_id?: string },
   ) {
     return this.svc.getOrCreateConversation(u.tenantId, body.phone, body.client_id);
+  }
+
+  /** Campañas en las que está esta conversación y aún no ha cerrado (para el botón «Ha cerrado» de la ficha). */
+  @Get('conversations/:id/campaigns')
+  conversationCampaigns(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.campaigns.pendingForConversation(u.tenantId, id);
+  }
+
+  /** «Ha cerrado»: marca desde la ficha del chat que la persona ha cumplido el objetivo de la campaña. */
+  @Put('conversations/:id/closed')
+  conversationClosed(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: { contact_id?: string; value?: number | string | null }) {
+    return this.campaigns.closeFromConversation(u.tenantId, id, body?.contact_id, body?.value);
   }
 
   @Put('conversations/:id/link-client')

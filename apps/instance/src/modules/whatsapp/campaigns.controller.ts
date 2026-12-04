@@ -19,6 +19,12 @@ export class CampaignsController {
   @Get(':id/contacts') contacts(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.svc.contacts(u.tenantId, id); }
   @Post(':id/contacts') @Roles(UserRole.ADMIN) add(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: any) { return this.svc.enrollManual(u.tenantId, id, dto ?? {}); }
   @Put('contacts/:contactId/stop') @Roles(UserRole.ADMIN) stop(@CurrentUser() u: AuthUser, @Param('contactId') cid: string) { return this.svc.stopContact(u.tenantId, cid); }
+  /** Marca a mano que la persona ha cumplido el objetivo (con importe opcional) o lo desmarca. */
+  @Put('contacts/:contactId/convert') @Roles(UserRole.ADMIN) convert(@CurrentUser() u: AuthUser, @Param('contactId') cid: string, @Body() dto: any) { return this.svc.setConverted(u.tenantId, cid, true, dto?.value); }
+  @Put('contacts/:contactId/unconvert') @Roles(UserRole.ADMIN) unconvert(@CurrentUser() u: AuthUser, @Param('contactId') cid: string) { return this.svc.setConverted(u.tenantId, cid, false); }
+
+  /** Recomendaciones de mejora a partir de las cifras de la campaña. No cambia nada en ella. */
+  @Post(':id/analyze') @Roles(UserRole.ADMIN) @HttpCode(200) analyze(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.svc.analyze(u.tenantId, id); }
 
   /** Sube el archivo de un paso. El cuerpo es el archivo tal cual (no un formulario); nombre y tipo van en la dirección. */
   @Post('media') @Roles(UserRole.ADMIN)
@@ -42,5 +48,11 @@ export class CampaignsHookController {
   stop(@Param('key') key: string, @Body() body: any) {
     if (!/^[a-f0-9]{20,64}$/.test(key)) return { ok: false };
     return this.svc.stopByHook(key, body ?? {});
+  }
+  /** Aviso de conversión (venta, reserva…): cuenta a la persona como convertida, con su importe si viene. */
+  @Public() @Post(':key/conversion') @HttpCode(200)
+  conversion(@Param('key') key: string, @Body() body: any) {
+    if (!/^[a-f0-9]{20,64}$/.test(key)) return { ok: false, reason: 'unknown' };
+    return this.svc.convertByHook(key, body ?? {});
   }
 }
