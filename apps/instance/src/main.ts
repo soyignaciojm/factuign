@@ -61,7 +61,7 @@ async function bootstrap() {
     const expressApp = app.getHttpAdapter().getInstance();
     expressApp.use((_req: any, res: any, next: any) => {
       // Solo aplicar SPA fallback a rutas que NO son API ni webhooks
-      if (_req.path.startsWith('/v1/') || _req.path.startsWith('/webhooks/') || _req.path.startsWith('/license') || _req.path.startsWith('/whatsapp/') || _req.path.startsWith('/api/') || _req.path.startsWith('/wa/') || _req.path.startsWith('/webchat/')) {
+      if (_req.path.startsWith('/v1/') || _req.path.startsWith('/webhooks/') || _req.path.startsWith('/license') || _req.path.startsWith('/api/') || _req.path.startsWith('/wa/') || _req.path.startsWith('/webchat/')) {
         return next();
       }
       if (indexHtml) {
