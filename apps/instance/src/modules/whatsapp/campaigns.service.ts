@@ -254,7 +254,11 @@ export class CampaignsService implements OnModuleInit {
     return data;
   }
 
-  async update(tenantId: string, id: string, dto: any) {
+  /**
+   * `opts.templates === false`: guarda la estructura sin crear las plantillas en WhatsApp (lo que hace Claude por MCP).
+   * Las plantillas que falten se crean siempre al poner la campaña en marcha.
+   */
+  async update(tenantId: string, id: string, dto: any, opts: { templates?: boolean } = {}) {
     const { data: cur } = await this.sb.from('wa_campaigns').select('*').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
     if (!cur) throw new NotFoundException('Campaña no encontrada');
     const p = this.payload(dto, (cur as any).steps ?? []);
@@ -267,8 +271,10 @@ export class CampaignsService implements OnModuleInit {
       const clash = ((others ?? []) as any[]).find(o => o.entry?.keyword && foldText(o.entry.keyword) === foldText(p.entry.keyword));
       if (clash) throw new BadRequestException(`La palabra clave «${p.entry.keyword}» ya la usa la campaña «${clash.name}». Pon otra distinta.`);
     }
-    if (p.steps) p.steps = await this.syncTemplates(id, p.steps);
-    if ((p.status ?? (cur as any).status) === 'active') {
+    const willBeActive = (p.status ?? (cur as any).status) === 'active';
+    if (p.steps && (opts.templates !== false || willBeActive)) p.steps = await this.syncTemplates(id, p.steps);
+    else if (!p.steps && willBeActive && (cur as any).status !== 'active') p.steps = await this.syncTemplates(id, ((cur as any).steps ?? []) as CampaignStep[]);
+    if (willBeActive) {
       const problems = stepProblems(p.steps ?? (cur as any).steps ?? []);
       if (problems.length) throw new BadRequestException(`No se puede activar todavía. ${problems.join(' ')}`);
     }
