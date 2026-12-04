@@ -156,7 +156,7 @@ export class DashboardService {
       items.push({
         kind: 'call', date, days: n,
         time: new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false }).format(when),
-        title: c.meta?.subject ? `Videollamada: ${c.meta.subject}` : 'Videollamada',
+        title: c.meta?.subject ? `Cita: ${c.meta.subject}` : 'Cita',
         context: c.status === 'confirmed' ? 'Confirmada' : 'Pendiente de que la confirme',
         client: who, link: c.conversation_id ? `/whatsapp?conv=${c.conversation_id}` : '',
       });

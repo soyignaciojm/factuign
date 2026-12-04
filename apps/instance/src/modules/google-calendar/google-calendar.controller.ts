@@ -1,5 +1,7 @@
 import { Controller, Get, Put, Post, Delete, Query, Body, Res, Req, Param, BadRequestException } from '@nestjs/common';
-import { AppointmentsService } from './appointments.service';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { UserRole } from '../auth/types';
+import { AppointmentsService, bookingSettings } from './appointments.service';
 import type { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { GoogleOAuthService } from './google-oauth.service';
@@ -33,7 +35,11 @@ export class GoogleCalendarController {
   async callback(@Query('code') code: string, @Query('state') state: string, @Res() res: Response) {
     const appUrl = process.env.APP_URL || this.config.get<string>('APP_URL', 'https://factuign.ignaciojm.cloud');
     try {
-      if (code && state) await this.oauth.handleCallback(code, state);
+      if (code && state) {
+        await this.oauth.handleCallback(code, state);
+        // Las plantillas de los recordatorios se piden a WhatsApp al conectar, para que estén aprobadas cuanto antes.
+        this.appts.ensureReminderTemplates().catch(() => undefined);
+      }
       return res.redirect(`${appUrl}/settings?calendar=ok`);
     } catch {
       return res.redirect(`${appUrl}/settings?calendar=error`);
@@ -99,7 +105,7 @@ export class GoogleCalendarController {
       const start = new Date(a.starts_at);
       const end = a.ends_at ? new Date(a.ends_at) : new Date(start.getTime() + 30 * 60000);
       events.push({
-        id: `appt-${a.id}`, title: a.meta?.subject ? `Videollamada: ${a.meta.subject}` : 'Videollamada', all_day: false,
+        id: `appt-${a.id}`, title: a.meta?.subject ? `Cita: ${a.meta.subject}` : 'Cita', all_day: false,
         date: day.format(start), end_date: day.format(start), start_time: hm.format(start), end_time: hm.format(end), link: null, ...extra,
       });
     }
@@ -114,8 +120,19 @@ export class GoogleCalendarController {
     return (data as any)?.agent_availability;
   }
 
+  /** Plantillas de los recordatorios en WhatsApp: estado, y creación de las que falten. */
+  @Get('reminder-templates') @Roles(UserRole.ADMIN)
+  reminderTemplates() { return this.appts.reminderTemplatesStatus(); }
+
+  @Post('reminder-templates') @Roles(UserRole.ADMIN)
+  createReminderTemplates() { return this.appts.ensureReminderTemplates(); }
+
   @Put('availability')
   async setAvailability(@CurrentUser() u: AuthUser, @Body() body: any) {
+    // Los ajustes de reserva viajan con la disponibilidad: se guardan ya normalizados.
+    const b = bookingSettings(body);
+    if (b.mode !== 'online' && !b.address) throw new BadRequestException('Escribe la dirección donde atiendes las citas presenciales.');
+    body = { ...body, mode: b.mode, address: b.address, remind_day_before: b.dayBefore, remind_hours: b.hours };
     const { data, error } = await this.sb.from('tenants')
       .update({ agent_availability: body }).eq('id', u.tenantId)
       .select('agent_availability').single();

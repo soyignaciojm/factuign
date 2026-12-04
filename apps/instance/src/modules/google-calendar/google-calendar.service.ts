@@ -147,7 +147,7 @@ export class GoogleCalendarService {
   }
 
   /** Crea el evento y, si se pide, le añade una videollamada de Google Meet. Devuelve su id y el enlace. */
-  async createMeetEvent(tenantId: string, ev: { start: Date; end: Date; summary: string; description?: string }, withMeet = true): Promise<{ id: string | null; meetLink: string | null } | null> {
+  async createMeetEvent(tenantId: string, ev: { start: Date; end: Date; summary: string; description?: string; location?: string }, withMeet = true): Promise<{ id: string | null; meetLink: string | null } | null> {
     const cal = await this.calendar(tenantId);
     const t = await this.loadTenant(tenantId);
     if (!cal || !t) return null;
@@ -155,7 +155,7 @@ export class GoogleCalendarService {
       calendarId: t.calendarId,
       conferenceDataVersion: withMeet ? 1 : 0,
       requestBody: {
-        summary: ev.summary, description: ev.description,
+        summary: ev.summary, description: ev.description, ...(ev.location ? { location: ev.location } : {}),
         start: { dateTime: ev.start.toISOString(), timeZone: t.availability.timezone },
         end: { dateTime: ev.end.toISOString(), timeZone: t.availability.timezone },
         ...(withMeet ? { conferenceData: { createRequest: { requestId: `factuign-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, conferenceSolutionKey: { type: 'hangoutsMeet' } } } } : {}),

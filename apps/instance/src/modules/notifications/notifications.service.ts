@@ -326,18 +326,33 @@ export class NotificationsService {
     this.logger.log(`Quote accepted email → ${opts.to} (${opts.quoteNumber})`);
   }
 
-  /** Correo al cliente con el enlace de la videollamada (confirmación, víspera o una hora antes). */
-  async sendCallEmail(opts: { to: string; kind: 'confirm' | 'day_before' | 'hour_before'; name: string; when: string; meetLink: string; subject: string; companyName: string; primaryColor?: string }): Promise<boolean> {
+  /**
+   * Correo a la persona que reserva: confirmación, día antes y el mismo día, las horas antes que tenga puestas el negocio.
+   * Cita en línea → botón con el enlace de la videollamada; cita presencial → la dirección.
+   */
+  async sendCallEmail(opts: { to: string; kind: 'confirm' | 'day_before' | 'hour_before'; name: string; when: string; meetLink: string; subject: string; companyName: string; primaryColor?: string; mode?: 'online' | 'in_person'; address?: string; hours?: number }): Promise<boolean> {
     const transporter = this.getTransporter();
-    if (!transporter) { this.logger.warn(`SMTP no disponible — correo de videollamada no enviado a ${opts.to}`); return false; }
+    if (!transporter) { this.logger.warn(`SMTP no disponible — correo de cita no enviado a ${opts.to}`); return false; }
     const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const color = opts.primaryColor ?? '#6366f1';
-    const head = { confirm: 'Videollamada confirmada', day_before: 'Mañana tenemos la videollamada', hour_before: 'La videollamada empieza en una hora' }[opts.kind];
-    const intro = {
-      confirm: `Queda confirmada nuestra videollamada para el <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
-      day_before: `Te recuerdo que tenemos la videollamada el <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
-      hour_before: `En una hora empezamos: <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+    const inPerson = opts.mode === 'in_person';
+    const what = inPerson ? 'cita' : 'videollamada';
+    const h = Number.isFinite(opts.hours) && (opts.hours as number) >= 1 ? Math.round(opts.hours as number) : 1;
+    const inHours = h === 1 ? 'una hora' : `${h} horas`;
+    const head = {
+      confirm: inPerson ? 'Cita confirmada' : 'Videollamada confirmada',
+      day_before: `Mañana tenemos la ${what}`,
+      hour_before: `La ${what} empieza en ${inHours}`,
     }[opts.kind];
+    const intro = {
+      confirm: `Queda confirmada nuestra ${what} para el <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+      day_before: `Te recuerdo que tenemos la ${what} el <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+      hour_before: `En ${inHours} empezamos: <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+    }[opts.kind];
+    const where = inPerson
+      ? (opts.address ? `<p style="margin:0 0 18px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${color};border-radius:6px"><strong>Dirección:</strong> ${esc(opts.address)}</p>` : '')
+      : (opts.meetLink ? `<p style="margin:0 0 8px"><a href="${esc(opts.meetLink)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:8px">Entrar a la videollamada</a></p>
+  <p style="margin:0 0 18px;color:#6b7280;font-size:13px">O copia este enlace: ${esc(opts.meetLink)}</p>` : '<p style="margin:0 0 18px">Te enviaremos el enlace para conectarte antes de la reunión.</p>');
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
@@ -345,8 +360,7 @@ export class NotificationsService {
 </td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:15px;line-height:1.55">
   <p style="margin:0 0 12px">Hola${opts.name ? ` ${esc(opts.name)}` : ''},</p>
   <p style="margin:0 0 18px">${intro}${opts.subject ? ` Hablaremos de: ${esc(opts.subject)}.` : ''}</p>
-  ${opts.meetLink ? `<p style="margin:0 0 8px"><a href="${esc(opts.meetLink)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:8px">Entrar a la videollamada</a></p>
-  <p style="margin:0 0 18px;color:#6b7280;font-size:13px">O copia este enlace: ${esc(opts.meetLink)}</p>` : '<p style="margin:0 0 18px">Te enviaremos el enlace para conectarte antes de la reunión.</p>'}
+  ${where}
   <p style="margin:0;color:#6b7280;font-size:13px">Si necesitas cambiar la hora, responde a este correo o escríbeme por WhatsApp.</p>
   <hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">
   ${photoSignature(opts.companyName)}
@@ -363,6 +377,29 @@ export class NotificationsService {
     }
   }
 
+  /** Aviso al dueño del negocio (aparte del correo que recibe quien reserva): cita nueva o cita que alguien quiere cambiar. */
+  async sendOwnerAppointmentEmail(opts: { to: string; kind: 'new' | 'change'; who: string; phone: string; when: string; mode: 'online' | 'in_person'; where: string; subject: string; inboxUrl: string }): Promise<boolean> {
+    if (!this.getTransporter()) { this.logger.warn('Correo saliente sin configurar: aviso de cita no enviado'); return false; }
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = (await this.getBrandColor()) ?? '#6366f1';
+    const row = (k: string, v: string) => v ? `<tr><td style="padding:4px 14px 4px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${k}</td><td style="padding:4px 0;color:#111827">${v}</td></tr>` : '';
+    const title = opts.kind === 'new' ? `Cita nueva: ${esc(opts.who)}` : `${esc(opts.who)} quiere cambiar su cita`;
+    const intro = opts.kind === 'new'
+      ? 'Se ha confirmado una cita por WhatsApp. Ya está en tu Google Calendar.'
+      : 'Ha pulsado «Cambiar cita». La hora ha quedado libre en tu Google Calendar y se le han ofrecido otros huecos; si elige uno, recibirás el aviso de la cita nueva.';
+    const body = `<p style="margin:0 0 14px">${intro}</p>
+  <table cellpadding="0" cellspacing="0" style="font-size:14px">
+    ${row(opts.kind === 'new' ? 'Cuándo' : 'Cita que deja', `<strong>${esc(opts.when)}</strong>`)}
+    ${row('Tipo', opts.mode === 'in_person' ? 'Presencial' : 'En línea')}
+    ${row(opts.mode === 'in_person' ? 'Dirección' : 'Enlace', opts.kind === 'new' ? esc(opts.where) : '')}
+    ${row('Motivo', esc(opts.subject))}
+    ${row('Teléfono', esc(opts.phone))}
+  </table>`;
+    const html = this.agentNotice(color, 'Agenda', title, body, esc(opts.inboxUrl));
+    await this.send(opts.to, opts.kind === 'new' ? `Cita nueva: ${opts.who} · ${opts.when}` : `Cambio de cita: ${opts.who} · ${opts.when}`, html);
+    return true;
+  }
+
   /** Aviso al negocio: alguien necesita que le responda una persona por WhatsApp. */
   async sendHandoffEmail(opts: { to: string; primaryColor?: string; companyName: string; who: string; phone: string; message: string; inboxUrl: string }) {
     if (!this.getTransporter()) return;
@@ -374,7 +411,7 @@ export class NotificationsService {
   <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">WhatsApp</p>
   <h1 style="margin:6px 0 0;color:#fff;font-size:20px">Tengo dudas con lo que plantea ${esc(opts.who)}</h1>
 </td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
-  <p style="margin:0 0 12px">El agente no tiene claro qué hacer con lo que propone este contacto (no encaja en lo que sabe responder ni en los casos con videollamada). Le ha dicho que pasa nota al departamento y que os pondréis en contacto con él. Esto es lo que ha escrito:</p>
+  <p style="margin:0 0 12px">El agente no tiene claro qué hacer con lo que propone este contacto (no encaja en lo que sabe responder ni en los casos en los que puede dar cita). Le ha dicho que pasa nota al departamento y que os pondréis en contacto con él. Esto es lo que ha escrito:</p>
   <blockquote style="margin:0 0 18px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${color};border-radius:6px;white-space:pre-wrap">${esc(opts.message)}</blockquote>
   <p style="margin:0 0 18px;color:#6b7280">Teléfono: ${esc(opts.phone)}</p>
   <a href="${esc(opts.inboxUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a>
