@@ -1,10 +1,20 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Loader2, Save, CalendarClock, Check, Copy, ExternalLink, Link2, Unlink, ChevronDown } from 'lucide-react';
+import { Loader2, Save, CalendarClock, Check, Copy, ExternalLink, Link2, Unlink, ChevronDown, MapPin, Video, Users, BellRing } from 'lucide-react';
 
 interface GcalStatus { credentials_configured: boolean; connected: boolean; email: string | null; redirect_uri: string; }
-interface Availability { timezone: string; slot_minutes: number; hours: Record<string, [string, string] | undefined>; }
+type Mode = 'online' | 'in_person' | 'both';
+interface Availability { timezone: string; slot_minutes: number; hours: Record<string, [string, string] | undefined>; mode?: Mode; address?: string; remind_day_before?: boolean; remind_hours?: number; }
+interface Templates { ok: boolean; templates?: Record<string, string>; error?: string; }
+
+const MODES: { key: Mode; label: string; desc: string }[] = [
+  { key: 'in_person', label: 'Presenciales', desc: 'La persona viene a tu local o consulta.' },
+  { key: 'online', label: 'En línea', desc: 'Videollamada de Google Meet; el enlace se crea solo.' },
+  { key: 'both', label: 'Ambas', desc: 'El agente pregunta a la persona cuál prefiere.' },
+];
+const TEMPLATE_LABEL: Record<string, string> = { recordatorio_cita_hoy: 'Recordatorio del mismo día', recordatorio_cita_vispera: 'Recordatorio del día antes' };
+const TEMPLATE_STATUS: Record<string, string> = { APPROVED: 'Aprobada', PENDING: 'Pendiente de WhatsApp', REJECTED: 'Rechazada por WhatsApp', MISSING: 'Sin crear' };
 
 const DAYS: { key: string; label: string }[] = [
   { key: 'mon', label: 'Lunes' }, { key: 'tue', label: 'Martes' }, { key: 'wed', label: 'Miércoles' },
@@ -55,9 +65,22 @@ export default function AgendaSection() {
     mutationFn: () => api.post('/admin/config/google-calendar', { client_id: clientId, client_secret: clientSecret }).then(r => r.data),
     onSuccess: () => { setClientSecret(''); qc.invalidateQueries({ queryKey: ['gcal-status'] }); },
   });
+  const [saveError, setSaveError] = useState('');
+  const [savedOk, setSavedOk] = useState(false);
   const saveAvail = useMutation({
     mutationFn: () => api.put('/google-calendar/availability', availability).then(r => r.data),
-    onSuccess: (d) => { setAvailability(d); qc.invalidateQueries({ queryKey: ['gcal-availability'] }); },
+    onMutate: () => { setSaveError(''); setSavedOk(false); },
+    onSuccess: (d) => { setAvailability(d); setSavedOk(true); qc.invalidateQueries({ queryKey: ['gcal-availability'] }); },
+    onError: (e: any) => { const m = e?.response?.data?.message; setSaveError(Array.isArray(m) ? m.join(' ') : (m ?? 'No se ha podido guardar.')); },
+  });
+  const { data: tpl } = useQuery<Templates>({
+    queryKey: ['gcal-reminder-templates'],
+    queryFn: () => api.get('/google-calendar/reminder-templates').then(r => r.data),
+    enabled: !!status?.connected,
+  });
+  const createTpl = useMutation({
+    mutationFn: () => api.post('/google-calendar/reminder-templates').then(r => r.data as Templates),
+    onSuccess: (d) => qc.setQueryData(['gcal-reminder-templates'], d),
   });
   const disconnect = useMutation({
     mutationFn: () => api.delete('/google-calendar/disconnect'),
@@ -98,7 +121,7 @@ export default function AgendaSection() {
         <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center shrink-0"><CalendarClock size={16} className="text-blue-600"/></div>
         <div>
           <h3 className="font-semibold text-gray-900">Agenda — Google Calendar</h3>
-          <p className="text-sm text-gray-500 mt-0.5">Permite que el agente IA reserve citas en tu Google Calendar y envíe confirmaciones y recordatorios.</p>
+          <p className="text-sm text-gray-500 mt-0.5">El agente reserva las citas en tu Google Calendar y manda la confirmación y los recordatorios por WhatsApp y, si la persona deja su correo, también por correo.</p>
         </div>
       </div>
 
@@ -182,9 +205,88 @@ export default function AgendaSection() {
               );
             })}
           </div>
-          <div className="flex justify-end mt-3">
+        </div>
+      )}
+
+      {/* Tipo de cita */}
+      {availability && (() => {
+        const mode: Mode = availability.mode ?? 'online';
+        const icon = { in_person: MapPin, online: Video, both: Users };
+        return (
+          <div className="border-t border-gray-100 pt-5">
+            <label className="label">Tipo de cita</label>
+            <p className="text-xs text-gray-400 mb-2">Cómo atiendes a quien reserva. Los mensajes de confirmación y los recordatorios llevan la dirección o el enlace según el caso.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {MODES.map(m => {
+                const Icon = icon[m.key]; const on = mode === m.key;
+                return (
+                  <button key={m.key} type="button" onClick={() => setAvailability({ ...availability, mode: m.key })}
+                    className={`text-left rounded-xl border p-3 transition ${on ? 'border-[var(--primary)] bg-[var(--primary-light)]' : 'border-gray-100 bg-white hover:border-gray-200'}`}>
+                    <span className="flex items-center gap-2 text-sm font-medium text-gray-900"><Icon size={14} className={on ? 'text-[var(--primary-dark)]' : 'text-gray-400'}/>{m.label}</span>
+                    <span className="block text-xs text-gray-500 mt-1">{m.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {mode !== 'online' && (
+              <div className="mt-3">
+                <span className="text-xs text-gray-500">Dirección de las citas presenciales</span>
+                <input className="input text-sm w-full mt-0.5" maxLength={200} placeholder="Calle Mayor 12, 2.º B, Madrid" value={availability.address ?? ''} onChange={e => setAvailability({ ...availability, address: e.target.value })}/>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Recordatorios */}
+      {availability && (
+        <div className="border-t border-gray-100 pt-5">
+          <label className="label">Recordatorios por WhatsApp</label>
+          <p className="text-xs text-gray-400 mb-3">Cada recordatorio lleva dos botones: «Sí, asisto» y «Cambiar cita». Si la persona pulsa «Cambiar cita», la hora queda libre en tu calendario y el agente le ofrece otros huecos.</p>
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 text-sm text-gray-700 flex-wrap">
+              <span>El mismo día,</span>
+              <select className="input text-sm py-1" style={{ width: 76 }} value={availability.remind_hours ?? 2} onChange={e => setAvailability({ ...availability, remind_hours: Number(e.target.value) })}>
+                {[1, 2, 3, 4, 5, 6, 8, 12].map(h => <option key={h} value={h}>{h}</option>)}
+              </select>
+              <span>{(availability.remind_hours ?? 2) === 1 ? 'hora' : 'horas'} antes de la cita. Sale siempre.</span>
+            </div>
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input type="checkbox" checked={availability.remind_day_before !== false} onChange={e => setAvailability({ ...availability, remind_day_before: e.target.checked })} className="w-4 h-4 mt-0.5 accent-[var(--primary)]"/>
+              <span className="text-sm text-gray-700">También el día antes<span className="block text-xs text-gray-400">No sale si la cita se reserva con menos de 24 horas: en ese caso solo llega el del mismo día.</span></span>
+            </label>
+          </div>
+
+          {status.connected && (
+            <div className="mt-4 rounded-xl border border-gray-100 bg-gray-50 p-3">
+              <p className="text-xs text-gray-500 mb-2">WhatsApp solo deja escribir a quien lleva más de 24 horas sin contestar con un mensaje aprobado. Estos dos se crean solos al conectar el calendario:</p>
+              {tpl?.ok && tpl.templates ? (
+                <ul className="space-y-1">
+                  {Object.entries(tpl.templates).map(([name, st]) => (
+                    <li key={name} className="flex items-center justify-between text-xs">
+                      <span className="text-gray-700">{TEMPLATE_LABEL[name] ?? name}</span>
+                      <span className={st === 'APPROVED' ? 'text-emerald-700 font-medium' : st === 'REJECTED' ? 'text-red-600 font-medium' : 'text-amber-700 font-medium'}>{TEMPLATE_STATUS[st] ?? st}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-xs text-amber-700">{tpl?.error ? 'No se ha podido consultar WhatsApp. Revisa la conexión en Integraciones.' : 'Consultando…'}</p>}
+              {tpl?.ok && Object.values(tpl.templates ?? {}).includes('MISSING') && (
+                <button onClick={() => createTpl.mutate()} disabled={createTpl.isPending} className="btn-ghost text-xs mt-2 disabled:opacity-40">
+                  {createTpl.isPending ? <Loader2 size={12} className="animate-spin"/> : <BellRing size={12}/>} Crear los mensajes que faltan
+                </button>
+              )}
+              {createTpl.data && !createTpl.data.ok && <p className="text-xs text-red-600 mt-2">WhatsApp no ha aceptado la creación. Revisa la conexión en Integraciones.</p>}
+              <p className="text-xs text-gray-400 mt-2">Mientras WhatsApp no los apruebe, el recordatorio solo llega a quien haya escrito en las últimas 24 horas.</p>
+            </div>
+          )}
+
+          <p className="text-xs text-gray-500 mt-4">Quien reserva recibe también por correo la confirmación y estos mismos recordatorios, con el enlace o la dirección, si ha dejado su correo. A ti te avisamos por correo de cada cita nueva y de cada cambio. El correo saliente se configura en Integraciones.</p>
+
+          <div className="flex items-center justify-end gap-3 mt-4">
+            {saveError && <span className="text-sm text-red-600">{saveError}</span>}
+            {savedOk && <span className="text-sm text-emerald-700 flex items-center gap-1"><Check size={14}/> Guardado</span>}
             <button onClick={() => saveAvail.mutate()} disabled={saveAvail.isPending} className="btn-primary text-sm disabled:opacity-40">
-              {saveAvail.isPending ? <Loader2 size={13} className="animate-spin"/> : <Save size={13}/>} Guardar disponibilidad
+              {saveAvail.isPending ? <Loader2 size={13} className="animate-spin"/> : <Save size={13}/>} Guardar agenda y recordatorios
             </button>
           </div>
         </div>
