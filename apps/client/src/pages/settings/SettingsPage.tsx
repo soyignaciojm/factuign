@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { api } from '@/lib/api';
 import { applyTheme } from '@/components/layout/ThemeProvider';
-import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy, Check, Bot, ExternalLink, Building2, Printer, Plug, Link2, MessageCircle, CalendarDays, BookOpen, KeyRound, Sparkles, Search, UserPlus, FilePlus2, ClipboardList, Receipt, BarChart3, Mail, PenLine, Euro, RefreshCw, Lock } from 'lucide-react';
+import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy, Check, Bot, ExternalLink, Building2, Printer, Plug, Link2, MessageCircle, CalendarDays, BookOpen, KeyRound, Sparkles, Search, UserPlus, FilePlus2, ClipboardList, Receipt, BarChart3, Mail, PenLine, Euro, RefreshCw, Lock, Briefcase, Megaphone, Eye, TrendingUp, Compass, ListOrdered, Pause, Users, UserMinus, SlidersHorizontal } from 'lucide-react';
 import PdfTemplateSection from './PdfTemplateSection';
 import AiKnowledgeSection from './AiKnowledgeSection';
 import AgentSettingsSection from './AgentSettingsSection';
@@ -612,6 +612,21 @@ const TOOLS = [
   { name: 'listar_facturas',     icon: Receipt, desc: 'Lista facturas filtrando por estado/cliente' },
   { name: 'analizar_proyecto',   icon: Bot, desc: 'Genera informe ejecutivo IA desde un briefing' },
   { name: 'listar_informes',     icon: BarChart3, desc: 'Lista informes generados con enlace directo' },
+  { name: 'guia_crear_campana',  icon: Compass, desc: 'Paso a paso para montar una campaña de WhatsApp contigo' },
+  { name: 'crear_campana',       icon: Megaphone, desc: 'Crea una campaña en borrador; la activas tú en Campañas' },
+  { name: 'listar_campanas',     icon: ClipboardList, desc: 'Lista las campañas con su estado y avance' },
+  { name: 'ver_campana',         icon: Eye, desc: 'Mensajes, disparadores y avisos de una campaña' },
+  { name: 'resultados_campana',  icon: TrendingUp, desc: 'Conversión, coste y recomendaciones de una campaña' },
+  { name: 'guardar_mensajes_campana', icon: ListOrdered, desc: 'Cambia la secuencia de mensajes de una campaña' },
+  { name: 'pausar_campana',      icon: Pause, desc: 'Pausa una campaña en marcha' },
+  { name: 'personas_campana',    icon: Users, desc: 'Personas de una campaña y por qué mensaje van' },
+  { name: 'anadir_persona_campana', icon: UserPlus, desc: 'Mete a una persona en una campaña en marcha' },
+  { name: 'sacar_persona_campana', icon: UserMinus, desc: 'Saca a una persona de una campaña' },
+  { name: 'guia_configurar_agente', icon: Compass, desc: 'Método para configurar el agente de WhatsApp' },
+  { name: 'ver_agente',          icon: Bot, desc: 'Configuración actual del agente y sus documentos' },
+  { name: 'configurar_agente',   icon: SlidersHorizontal, desc: 'Guarda instrucciones, objetivos y opciones del agente' },
+  { name: 'guardar_documento_conocimiento', icon: BookOpen, desc: 'Crea o actualiza un documento que consulta el agente' },
+  { name: 'borrar_documento_conocimiento', icon: Trash2, desc: 'Borra un documento de la base de conocimiento' },
 ];
 
 const EXAMPLES = [
@@ -638,6 +653,18 @@ const EXAMPLES = [
     prompt: '"Acabo de reunirme con Sofía Ruiz de sofiaru@gmail.com. Me pide una tienda online con integración de pago, gestión de stock y panel admin. Presupuesto por fases, tarifa 70€/h. Crea el cliente, genera el informe y el presupuesto."',
     tools: ['crear_cliente', 'analizar_proyecto', 'crear_presupuesto'],
     result: 'Flujo completo: cliente → informe IA → presupuesto listo para enviar.',
+  },
+  {
+    label: 'Configurar el agente de WhatsApp',
+    prompt: '"Quiero configurar el agente de WhatsApp. Te adjunto un documento con lo que hacemos y cómo atendemos."',
+    tools: ['guia_configurar_agente', 'ver_agente', 'configurar_agente', 'guardar_documento_conocimiento'],
+    result: 'Claude pregunta solo lo que falte, te enseña las instrucciones y las guarda cuando las apruebas.',
+  },
+  {
+    label: 'Montar una campaña de WhatsApp',
+    prompt: '"Ayúdame a montar una campaña para llenar el curso de enero."',
+    tools: ['guia_crear_campana', 'crear_campana'],
+    result: 'Campaña creada en borrador con sus mensajes. La revisas y la activas tú en Chats → Campañas.',
   },
 ];
 
@@ -714,7 +741,7 @@ function McpSection() {
           </Section>
 
           {/* Herramientas */}
-          <Section title="7 herramientas disponibles" desc="Capacidades que Claude tendrá con tu factuIGN">
+          <Section title={`${TOOLS.length} herramientas disponibles`} desc="Capacidades que Claude tendrá con tu factuIGN">
             <div className="grid grid-cols-2 gap-2">
               {TOOLS.map(t => (
                 <div key={t.name} className="flex items-start gap-2.5 p-3 rounded-lg bg-gray-50 border border-gray-100 hover:border-gray-200 transition-colors">

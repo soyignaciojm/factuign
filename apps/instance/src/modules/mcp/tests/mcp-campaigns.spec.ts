@@ -39,13 +39,13 @@ describe('Claude por MCP: campañas y agente', () => {
     expect(names.some(n => /activar|cambiar_estado/.test(n))).toBe(false);
   });
 
-  it('las guías y los textos hablan de OneWay, nunca de otra marca', async () => {
+  it('las guías y los textos hablan de factuIGN, nunca de otra marca', async () => {
     const { mcp, call } = setup();
     const init = await mcp.handleMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     const tools = await mcp.handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const all = [JSON.stringify(init), JSON.stringify(tools), (await call('guia_crear_campana')).text, (await call('guia_configurar_agente')).text].join('\n');
-    expect(all).toContain('OneWay');
-    expect(all).not.toMatch(/wayp|factuign|departamento/i);
+    expect(all).toContain('factuIGN');
+    expect(all).not.toMatch(/wayp|oneway|departamento/i);
   });
 
   it('crear_campana guarda la estructura en borrador, con su objetivo, y no crea plantillas en WhatsApp', async () => {
