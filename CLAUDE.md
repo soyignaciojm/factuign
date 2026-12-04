@@ -37,7 +37,7 @@ pm2 restart 2
 pm2 logs 2 --lines 50
 
 # ── Tests ─────────────────────────────────────────────────────
-cd apps/instance && npx jest                              # Todos los unitarios (32 tests)
+cd apps/instance && npx jest                              # Todos los unitarios (87 tests, todos en verde desde el 5-dic)
 cd apps/instance && npx jest --testPathPattern=invoices   # Un solo suite
 cd apps/instance && npx jest --coverage
 # Los tests E2E están en apps/instance/test/app.e2e-spec.ts
@@ -185,7 +185,7 @@ Tablas del control-plane (mismo proyecto Supabase o uno separado): `cp_instances
 
 **Plan de pago 50/50**: `payment_plan = 'split_50_50'` en `invoices`. El portal crea PIs de Stripe por el 50% del total. Primer pago → `status: 'partially_paid'` + PI en `stripe_payment_intent_id`. Segundo pago → `status: 'paid'` + PI en `payment_plan_deposit_pi`. El webhook distingue la fase por `metadata.payment_phase` (`'deposit'|'final'|'full'`).
 
-**Facturas rectificativas** (serie `R-`): `POST /invoices/:id/credit-note` — crea una nueva factura con items de importe negativo y estado `draft`. Numeración independiente `R-YYYY-NNNN`. La factura original pasa a `refunded`. Los importes negativos requieren que el schema zod en `InvoiceModal` NO tenga `min(0)` en `unit_price`/`quantity`, y que `calcTotals` en el servicio NO use `Math.max(0, ...)`.
+**Facturas rectificativas** (serie `R-`): `POST /invoices/:id/credit-note` — crea una nueva factura con items de importe negativo y estado `draft`. Numeración independiente `R-YYYY-NNNN`. La factura original pasa a `refunded`. Los importes negativos requieren que el schema zod en `InvoiceModal` NO tenga `min(0)` en `unit_price`/`quantity`, y que `calcTotals` en el servicio no recorte a 0 cuando el subtotal es negativo (desde el 5-dic solo recorta a 0 si el subtotal es ≥ 0: un descuento mayor que el importe ya no deja una factura normal en negativo).
 
 **Columnas en `tenants`**: `GET/PUT /company/sequences` devuelve `invoice_next`, `quote_next`, `credit_note_next` (calculado desde tabla `invoices`). `credit_note_prefix` se almacena en `.env` vía `CREDIT_NOTE_PREFIX`.
 

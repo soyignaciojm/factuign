@@ -49,7 +49,10 @@ export class InvoicesService {
   private calcTotals(items: any[], taxRate: number, discount: number) {
     const subtotal = items.reduce((a, i) => a + i.quantity * i.unit_price, 0);
     const tax_amount = subtotal * (taxRate / 100);
-    const total = subtotal + tax_amount - discount;
+    // Un descuento mayor que el importe no deja la factura en negativo. Las rectificativas (líneas
+    // en negativo, subtotal < 0) sí tienen total negativo y no se tocan.
+    const raw = subtotal + tax_amount - discount;
+    const total = subtotal >= 0 ? Math.max(0, raw) : raw;
     return { subtotal: +subtotal.toFixed(2), tax_amount: +tax_amount.toFixed(2), total: +total.toFixed(2) };
   }
 
