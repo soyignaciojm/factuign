@@ -59,3 +59,42 @@ las copias de esta carpeta.
 
 - Pruebas externas: `prewww2.aeat.es` (el WSDL lista los puntos de entrada). Exige certificado electrónico cualificado.
 - Producción: `www2.agenciatributaria.gob.es`.
+
+## Cómo está hecho en OneWay
+
+Se activa por instalación (`tenants.verifactu = { "enabled": true, "env": "test" | "prod" }`) y nace apagado: sin
+activar, el programa factura como siempre.
+
+| Pieza | Dónde |
+|---|---|
+| Huella, fecha, QR | `apps/instance/src/modules/verifactu/huella.util.ts` |
+| NIF, tipos de factura, desglose de IVA por línea | `verifactu/fiscal.util.ts` |
+| Qué exige emitir, contenido del registro, añadir a la cadena, comprobarla | `verifactu/registro.ts` |
+| Identificación del programa y de su productor (bloque SistemaInformatico) | `verifactu/sistema.ts` — **subir `version` cuando cambie cómo se generan los registros** |
+| Punto único de emisión (`issue`), anulación (`annul`), cobros y WhatsApp | `invoices/invoices.service.ts` |
+| QR, leyenda, datos congelados y PDF fijo | `pdf/pdf.service.ts` (`verifactuMark`, `issuedView`) |
+| Estado y comprobación de la cadena | `GET /v1/verifactu/status` |
+| Base de datos | `db/migrations/036_verifactu.sql` |
+
+Reglas que no se pueden romper:
+
+- **El borrador no tiene número** (`BORRADOR-XXXXXXXX`). El definitivo se da al emitir; primero se reserva en la
+  factura (`number_reserved_at`) y luego se registra: si el registro falla, la factura conserva su número y se
+  reintenta. Una factura con número reservado ya no se borra. Así la serie no tiene huecos.
+- **La cadena es una por instalación.** La huella depende del registro anterior, así que el programa la calcula
+  leyendo el último registro y la función `verifactu_append` solo la acepta si la cadena no se ha movido
+  (`CHAIN_MOVED` → se recalcula y se reintenta). En la misma transacción la factura queda emitida.
+- **Candados en la base de datos**, además de los del programa: una factura con `issued_at` no se borra ni cambia de
+  contenido (solo estado de cobro, enlaces y PDF); un registro no se borra ni cambia (solo el estado de su envío).
+- **La factura emitida se pinta con `issue_snapshot`** (emisor y cliente tal como eran) y su PDF se genera una vez
+  (`issued_pdf_path`).
+- Con Veri*factu el IVA es el de cada línea y el descuento rebaja la base; sin Veri*factu se calcula como antes.
+- Rectificativas: serie propia (secuencia `credit_note`), por diferencias (`I`), espejo de la original, que pasa a
+  «rectificada» cuando la rectificativa se emite. Anular (estado «cancelada» sobre una emitida) añade un registro
+  de anulación.
+
+Cómo se ha probado el SQL (en este servidor no hay PostgreSQL): con PGlite (PostgreSQL en memoria) cargando
+`db/factuign-instalacion.sql` entero dos veces y ejercitando candados, cadena, anulación y dos emisiones a la vez.
+El QR se ha comprobado pintando una factura y leyendo el código de vuelta.
+
+Pendiente: envío a la Agencia Tributaria (certificado, XML, cola, respuestas), pantallas y declaración responsable.

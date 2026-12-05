@@ -48,7 +48,7 @@ export class PortalService {
       .from('invoices').select(INVOICE_SELECT).eq('id', invoiceId).single();
     if (error || !invoice) throw new NotFoundException('Factura no encontrada');
     const company = await this.getTenant((invoice as any).tenant_id);
-    return { invoice, company };
+    return this.pdf.portalView(invoice, company);
   }
 
   /** Portal del cliente: todas sus facturas enviadas/pagadas */
@@ -77,7 +77,7 @@ export class PortalService {
       .from('invoices').select(INVOICE_SELECT).eq('id', invoiceId).eq('client_id', clientId).single();
     if (error || !invoice) throw new NotFoundException('Factura no encontrada');
     const company = await this.getTenant((invoice as any).tenant_id);
-    return { invoice, company };
+    return this.pdf.portalView(invoice, company);
   }
 
   /** Obtiene (o genera) la URL del PDF de la factura */

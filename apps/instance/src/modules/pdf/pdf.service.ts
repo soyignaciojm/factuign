@@ -6,6 +6,17 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { qrOf } from '../verifactu/registro';
+
+/** QR y leyenda de una factura emitida con Veri*factu. */
+export interface VerifactuMark { url: string; qr: string; legend: string }
+const VF_LEGEND = 'Factura verificable en la sede electrónica de la AEAT';
+const ZERO_TAX_TEXT: Record<string, string> = {
+  E1: 'Operación exenta de IVA (art. 20 de la Ley 37/1992).', E2: 'Operación exenta de IVA (art. 21 de la Ley 37/1992).', E3: 'Operación exenta de IVA (art. 22 de la Ley 37/1992).',
+  E4: 'Operación exenta de IVA (arts. 23 y 24 de la Ley 37/1992).', E5: 'Operación exenta de IVA (art. 25 de la Ley 37/1992).', E6: 'Operación exenta de IVA.',
+  N1: 'Operación no sujeta a IVA (arts. 7 y 14 de la Ley 37/1992).', N2: 'Operación no sujeta a IVA por reglas de localización.', S2: 'Inversión del sujeto pasivo.',
+};
+const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 @Injectable()
 export class PdfService {
@@ -22,13 +33,61 @@ export class PdfService {
     return readFileSync(path, 'utf8');
   }
 
+  /**
+   * QR tributario de una factura emitida con Veri*factu (nivel M de corrección, como pide el
+   * reglamento) o null si la factura no tiene registro de facturación.
+   */
+  async verifactuMark(invoice: any): Promise<VerifactuMark | null> {
+    if (!invoice?.issued_at) return null;
+    const { data: rec } = await this.sb.from('verifactu_records').select('emitter_nif,invoice_number,invoice_date,total,env')
+      .eq('invoice_id', invoice.id).eq('kind', 'alta').maybeSingle();
+    if (!rec) return null;
+    const url = qrOf(rec.env === 'prod' ? 'prod' : 'test', rec);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const qr: string = await require('qrcode').toDataURL(url, { errorCorrectionLevel: 'M', margin: 3, width: 472 });
+    return { url, qr, legend: VF_LEGEND };
+  }
+
+  /**
+   * La factura emitida se pinta con los datos de emisor y cliente que tenía al emitirse, no con los
+   * de hoy: cambiar después la ficha del cliente o de la empresa no cambia una factura ya expedida.
+   */
+  private issuedView(invoice: any, tenant: any): { invoice: any; tenant: any } {
+    const snap = invoice.issue_snapshot;
+    if (!invoice.issued_at || !snap) return { invoice, tenant };
+    const e = snap.emitter ?? {}, c = snap.client;
+    return {
+      tenant: { ...tenant, name: e.name ?? tenant.name, nif_cif: e.nif ?? tenant.nif_cif, business_address: e.address ?? tenant.business_address },
+      invoice: {
+        ...invoice,
+        client: c ? { ...invoice.client, name: c.name, company: null, nif_cif: c.nif, email: c.email ?? invoice.client?.email,
+          address: [c.address, [c.postal_code, c.city].filter(Boolean).join(' '), c.country && c.country !== 'ES' ? c.country : ''].filter(Boolean).join(', ') } : invoice.client,
+      },
+    };
+  }
+
+  /** La factura tal como se enseña en el portal: con su QR y con los datos que tenía al emitirse. */
+  async portalView(invoice: any, company: any): Promise<{ invoice: any; company: any }> {
+    const mark = await this.verifactuMark(invoice).catch(() => null);
+    if (!mark) return { invoice, company };
+    const view = this.issuedView(invoice, company ?? {});
+    return { invoice: { ...view.invoice, verifactu: mark }, company: view.tenant };
+  }
+
   async generateAndStore(invoice: any, tenant: any): Promise<string> {
+    // La factura emitida tiene un único PDF: el que se generó entonces. No se vuelve a pintar.
+    if (invoice.issued_at && invoice.issued_pdf_path) {
+      const { data } = await this.sb.storage.from('invoices').createSignedUrl(invoice.issued_pdf_path, 60 * 60 * 24 * 7);
+      if (data?.signedUrl) return publicStorageUrl(data.signedUrl);
+    }
+    const mark = await this.verifactuMark(invoice);
+    const view = mark ? this.issuedView(invoice, tenant) : { invoice, tenant };
     const customTemplate = this.getCustomTemplate();
-    const html = customTemplate ? this.renderTemplate(customTemplate, invoice, tenant) : this.buildHtml(invoice, tenant);
+    const html = customTemplate ? this.renderTemplate(customTemplate, view.invoice, view.tenant, mark) : this.buildHtml(view.invoice, view.tenant, mark);
     const pdfBuffer = await this.renderPdf(html);
     const isPdf = pdfBuffer[0] === 0x25 && pdfBuffer[1] === 0x50; // %P = PDF magic
     const ext = isPdf ? 'pdf' : 'html';
-    const path = `${tenant.id}/${invoice.id}.${ext}`;
+    const path = mark ? `${tenant.id}/emitidas/${invoice.id}.${ext}` : `${tenant.id}/${invoice.id}.${ext}`;
     const { error } = await this.sb.storage.from('invoices').upload(path, pdfBuffer, {
       contentType: isPdf ? 'application/pdf' : 'text/html; charset=utf-8', upsert: true,
     });
@@ -37,7 +96,7 @@ export class PdfService {
     const { data } = await this.sb.storage.from('invoices').createSignedUrl(path, 60 * 60 * 24 * 7); // 7 days
     const url = publicStorageUrl(data?.signedUrl);
 
-    await this.sb.from('invoices').update({ pdf_url: url, pdf_storage_path: path })
+    await this.sb.from('invoices').update({ pdf_url: url, pdf_storage_path: path, ...(mark && isPdf ? { issued_pdf_path: path } : {}) })
       .eq('id', invoice.id);
 
     this.logger.log(`PDF generated for invoice ${invoice.invoice_number}: ${path}`);
@@ -70,7 +129,7 @@ export class PdfService {
     }
   }
 
-  private renderTemplate(template: string, invoice: any, tenant: any): string {
+  private renderTemplate(template: string, invoice: any, tenant: any, mark?: VerifactuMark | null): string {
     const primary   = tenant.primary_color   ?? '#6366f1';
     const secondary = tenant.secondary_color ?? '#1e293b';
     const items     = invoice.items ?? [];
@@ -93,7 +152,8 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
       overdue: { bg: '#fee2e2', color: '#991b1b' },
     };
     const sc = statusColors[invoice.status] ?? { bg: '#fef3c7', color: '#92400e' };
-    const statusBadge = `<span style="display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;background:${sc.bg};color:${sc.color}">${(invoice.status ?? '').toUpperCase()}</span>`;
+    // El PDF de una factura emitida es fijo: no lleva el estado de cobro, que cambia después.
+    const statusBadge = mark ? '' : `<span style="display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;background:${sc.bg};color:${sc.color}">${(invoice.status ?? '').toUpperCase()}</span>`;
 
     const vars: Record<string, string> = {
       primary_color:    primary,
@@ -105,9 +165,9 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
       company_email:    tenant.email ?? '',
       company_phone:    tenant.phone ?? '',
       company_footer:   tenant.footer_text ?? `${tenant.name ?? ''} · ${tenant.email ?? ''}`,
-      doc_type:         invoice.type === 'invoice' ? 'FACTURA' : 'PRESUPUESTO',
+      doc_type:         this.docType(invoice),
       invoice_number:   invoice.invoice_number ?? '',
-      invoice_date:     new Date(invoice.created_at).toLocaleDateString('es-ES'),
+      invoice_date:     this.docDate(invoice),
       invoice_due_date: invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('es-ES') : '',
       invoice_status:   statusBadge,
       client_name:      invoice.client?.name ?? '',
@@ -121,8 +181,13 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
       tax_amount:       this.fmt(invoice.tax_amount, invoice.currency),
       discount_amount:  invoice.discount_amount > 0 ? this.fmt(invoice.discount_amount, invoice.currency) : '',
       total:            this.fmt(invoice.total, invoice.currency),
-      notes:            invoice.notes ?? '',
+      notes:            [invoice.notes ?? '', this.fiscalNote(invoice)].filter(Boolean).join('\n'),
       payment_link:     '',
+      // Veri*factu: bloque completo, o sus piezas para colocarlas a medida en la plantilla
+      verifactu_block:  this.markHtml(mark),
+      verifactu_qr:     mark ? `<img src="${mark.qr}" alt="QR tributario" style="width:35mm;height:35mm">` : '',
+      verifactu_legend: mark?.legend ?? '',
+      tax_breakdown_html: this.totalRows(invoice, hasTax),
     };
 
     // Sin IVA: se quitan de la plantilla la columna «IVA» y la línea de IVA de los totales.
@@ -130,10 +195,12 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
       .replace(/<th[^>]*>\s*IVA\s*<\/th>/gi, '')
       .replace(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*\{\{tax_(?:rate|amount)\}\}(?:(?!<\/tr>)[\s\S])*<\/tr>/gi, '')
       .replace(/Base imponible/g, 'Subtotal');
-    return tpl.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? '');
+    // Una plantilla propia que no coloca el QR lo lleva igualmente, al principio de la factura.
+    const withMark = mark && !/\{\{verifactu_(block|qr)\}\}/.test(tpl) ? tpl.replace(/<body[^>]*>/i, m => `${m}{{verifactu_block}}`) : tpl;
+    return withMark.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? '');
   }
 
-  private buildHtml(invoice: any, tenant: any): string {
+  private buildHtml(invoice: any, tenant: any, mark?: VerifactuMark | null): string {
     const primary   = tenant.primary_color   ?? '#6366f1';
     const secondary = tenant.secondary_color ?? '#1e293b';
     const items     = invoice.items ?? [];
@@ -172,6 +239,7 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
         background:${invoice.status==='paid'?'#d1fae5':invoice.status==='overdue'?'#fee2e2':'#fef3c7'};
         color:${invoice.status==='paid'?'#065f46':invoice.status==='overdue'?'#991b1b':'#92400e'}; }
     </style></head><body>
+    ${this.markHtml(mark)}
     <div class="header">
       <div>
         ${tenant.logo_url ? `<img src="${tenant.logo_url}" style="max-height:50px;max-width:160px;object-fit:contain;margin-bottom:8px"><br>` : `<div class="logo">${tenant.name}</div>`}
@@ -179,13 +247,13 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
         <div style="color:rgba(255,255,255,.6);font-size:12px">${tenant.nif_cif ? `CIF/NIF: ${tenant.nif_cif}` : ''}</div>
       </div>
       <div style="text-align:right">
-        <div class="doc-type">${invoice.type === 'invoice' ? 'FACTURA' : 'PRESUPUESTO'}</div>
+        <div class="doc-type">${this.docType(invoice)}</div>
         <div class="doc-number">${invoice.invoice_number}</div>
         <div style="color:rgba(255,255,255,.6);font-size:12px;margin-top:4px">
-          Fecha: ${new Date(invoice.created_at).toLocaleDateString('es-ES')}
+          Fecha: ${this.docDate(invoice)}
           ${invoice.due_date ? `<br>Vencimiento: ${new Date(invoice.due_date).toLocaleDateString('es-ES')}` : ''}
         </div>
-        <div style="margin-top:8px"><span class="status-badge">${invoice.status?.toUpperCase()}</span></div>
+        ${mark ? '' : `<div style="margin-top:8px"><span class="status-badge">${invoice.status?.toUpperCase()}</span></div>`}
       </div>
     </div>
     <div class="body">
@@ -196,7 +264,7 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
         </div>
         <div class="party">
           <h3>Para</h3>
-          <p><strong>${invoice.client?.name ?? ''}</strong><br>${invoice.client?.email ?? ''}<br>${invoice.client?.company ? `${invoice.client.company}<br>` : ''}${invoice.client?.nif_cif ? `CIF/NIF: ${invoice.client.nif_cif}` : ''}</p>
+          <p><strong>${invoice.client?.name ?? ''}</strong><br>${invoice.client?.email ?? ''}<br>${invoice.client?.company ? `${invoice.client.company}<br>` : ''}${invoice.client?.nif_cif ? `CIF/NIF: ${invoice.client.nif_cif}` : ''}${mark && invoice.client?.address ? `<br>${esc(invoice.client.address)}` : ''}</p>
         </div>
       </div>
       <table>
@@ -204,15 +272,61 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
         <tbody>${itemRows}</tbody>
       </table>
       <div class="totals"><table>
-        <tr><td>Subtotal</td><td style="text-align:right">${this.fmt(invoice.subtotal, invoice.currency)}</td></tr>
-        ${hasTax ? `<tr><td>IVA (${invoice.tax_rate}%)</td><td style="text-align:right">${this.fmt(invoice.tax_amount, invoice.currency)}</td></tr>` : ''}
-        ${invoice.discount_amount > 0 ? `<tr><td>Descuento</td><td style="text-align:right">-${this.fmt(invoice.discount_amount, invoice.currency)}</td></tr>` : ''}
+        ${this.totalRows(invoice, hasTax)}
         <tr class="total-row"><td>TOTAL</td><td style="text-align:right">${this.fmt(invoice.total, invoice.currency)}</td></tr>
       </table></div>
-      ${invoice.notes ? `<p style="margin-top:20px;color:#6b7280;font-size:12px"><strong>Notas:</strong> ${invoice.notes}</p>` : ''}
+      ${invoice.notes ? `<p style="margin-top:20px;color:#6b7280;font-size:12px;white-space:pre-line"><strong>Notas:</strong> ${invoice.notes}</p>` : ''}
+      ${this.fiscalNote(invoice) ? `<p style="margin-top:12px;color:#374151;font-size:12px">${this.fiscalNote(invoice)}</p>` : ''}
     </div>
     <div class="footer">${tenant.footer_text ?? `${tenant.name} · ${tenant.email ?? ''} · ${tenant.nif_cif ? `CIF/NIF: ${tenant.nif_cif}` : ''}`}</div>
     </body></html>`;
+  }
+
+  /** Bloque del QR tributario: arriba de la factura, con su título encima y la leyenda debajo, a 35 mm. */
+  private markHtml(mark: VerifactuMark | null | undefined): string {
+    if (!mark) return '';
+    return `<div style="padding:14px 32px 10px;display:flex;align-items:center;gap:14px;background:#fff;color:#1f2937;font-family:-apple-system,'Segoe UI',sans-serif">
+      <div style="text-align:center;width:35mm">
+        <div style="font-size:11px;font-weight:600;margin-bottom:2px">QR tributario:</div>
+        <img src="${mark.qr}" alt="QR tributario" style="width:35mm;height:35mm;display:block">
+        <div style="font-size:11px;font-weight:700;margin-top:2px">VERI*FACTU</div>
+      </div>
+      <div style="font-size:13px;line-height:1.5">${mark.legend}</div>
+    </div>`;
+  }
+
+  private docType(invoice: any): string {
+    if (invoice.type !== 'invoice') return 'PRESUPUESTO';
+    const kind = String(invoice.invoice_kind ?? '');
+    return kind.startsWith('R') ? 'FACTURA RECTIFICATIVA' : kind === 'F2' ? 'FACTURA SIMPLIFICADA' : 'FACTURA';
+  }
+
+  /** Fecha del documento: la de emisión si está emitido (en la hora de la península), si no la de creación. */
+  private docDate(invoice: any): string {
+    return new Date(invoice.issued_at ?? invoice.created_at).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid' });
+  }
+
+  /** Filas de totales. La factura emitida con Veri*factu lleva el descuento en la base y una fila por tipo de IVA. */
+  private totalRows(invoice: any, hasTax: boolean): string {
+    const row = (label: string, value: string) => `<tr><td>${label}</td><td style="text-align:right">${value}</td></tr>`;
+    const f = (n: number) => this.fmt(n, invoice.currency);
+    const lines: any[] | null = Array.isArray(invoice.tax_breakdown) && invoice.issued_at ? invoice.tax_breakdown : null;
+    if (!lines) {
+      return row('Subtotal', f(invoice.subtotal))
+        + (hasTax ? row(`IVA (${invoice.tax_rate}%)`, f(invoice.tax_amount)) : '')
+        + (invoice.discount_amount > 0 ? row('Descuento', `-${f(invoice.discount_amount)}`) : '');
+    }
+    const base = lines.reduce((a, l) => a + Number(l.base), 0);
+    return (invoice.discount_amount > 0 ? row('Subtotal', f(invoice.subtotal)) + row('Descuento', `-${f(invoice.discount_amount)}`) : '')
+      + row('Base imponible', f(base))
+      + lines.map(l => row(`IVA ${l.rate}%${lines.length > 1 ? ` sobre ${f(Number(l.base))}` : ''}`, f(Number(l.amount)))).join('');
+  }
+
+  /** Menciones obligatorias: motivo de las líneas sin IVA y, en una rectificativa, qué rectifica (ya va en las notas). */
+  private fiscalNote(invoice: any): string {
+    const text = invoice.issued_at ? ZERO_TAX_TEXT[String(invoice.zero_tax_reason ?? '')] : '';
+    const opDate = invoice.issued_at && invoice.operation_date ? `Fecha de la operación: ${new Date(`${invoice.operation_date}T12:00:00Z`).toLocaleDateString('es-ES')}.` : '';
+    return [text, opDate].filter(Boolean).join(' ');
   }
 
   /** ¿El documento lleva IVA? Sin tipo ni cuota, no se muestra nada de IVA en el PDF. */

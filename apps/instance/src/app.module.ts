@@ -17,6 +17,7 @@ import { TemplatesModule } from './modules/templates/templates.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
 import { PdfModule } from './modules/pdf/pdf.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { VerifactuModule } from './modules/verifactu/verifactu.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
 import { SystemeModule } from './modules/systeme/systeme.module';
@@ -63,6 +64,7 @@ import { TokenQueryMiddleware } from './common/token-query.middleware';
     InvoicesModule,
     PdfModule,
     PaymentsModule,
+    VerifactuModule,
     WebhooksModule,
     WhatsappModule,
     SystemeModule,

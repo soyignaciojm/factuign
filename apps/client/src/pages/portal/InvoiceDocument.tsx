@@ -8,12 +8,28 @@ export function InvoiceDocument({ invoice, company }: { invoice: any; company: a
   // Documento sin IVA (p. ej. emisor fuera de la UE): no se muestra ni la columna ni la línea.
   const hasTax = Number(invoice.tax_rate) > 0 || Number(invoice.tax_amount) > 0;
 
+  // Factura emitida con Veri*factu: QR tributario, fecha de emisión y una línea por tipo de IVA.
+  const mark: { qr: string; legend: string } | null = invoice.verifactu ?? null;
+  const kind = String(invoice.invoice_kind ?? '');
+  const docType = invoice.type === 'quote' ? 'PRESUPUESTO' : kind.startsWith('R') ? 'FACTURA RECTIFICATIVA' : kind === 'F2' ? 'FACTURA SIMPLIFICADA' : 'FACTURA';
+  const breakdown: { rate: number; base: number; amount: number }[] | null = mark && Array.isArray(invoice.tax_breakdown) ? invoice.tax_breakdown : null;
+
   return (
     <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
       {/* Cabecera de color */}
       <div className="h-2" style={{ background: primary }} />
 
       <div className="p-8">
+        {mark && (
+          <div className="flex items-center gap-4 mb-8">
+            <div className="text-center shrink-0">
+              <p className="text-xs font-semibold text-gray-700 mb-1">QR tributario:</p>
+              <img src={mark.qr} alt="QR tributario" className="w-[132px] h-[132px]" />
+              <p className="text-xs font-bold text-gray-800 mt-1">VERI*FACTU</p>
+            </div>
+            <p className="text-sm text-gray-700">{mark.legend}</p>
+          </div>
+        )}
         {/* Logo + datos empresa */}
         <div className="flex justify-between items-start mb-10">
           <div>
@@ -32,11 +48,11 @@ export function InvoiceDocument({ invoice, company }: { invoice: any; company: a
           </div>
           <div className="text-right">
             <div className="inline-flex items-center px-4 py-1.5 rounded-full text-sm font-bold mb-3" style={{ background: primary + '18', color: primary }}>
-              {invoice.type === 'quote' ? 'PRESUPUESTO' : 'FACTURA'}
+              {docType}
             </div>
             <div className="space-y-1 text-sm">
               <p><span className="text-gray-400">Número:</span> <span className="font-bold text-gray-800 font-mono">{invoice.invoice_number}</span></p>
-              <p><span className="text-gray-400">Fecha:</span> <span className="text-gray-700">{formatDate(invoice.created_at)}</span></p>
+              <p><span className="text-gray-400">Fecha:</span> <span className="text-gray-700">{formatDate(invoice.issued_at ?? invoice.created_at)}</span></p>
               {invoice.due_date && <p><span className="text-gray-400">Vencimiento:</span> <span className="text-gray-700">{formatDate(invoice.due_date)}</span></p>}
             </div>
           </div>
@@ -88,7 +104,7 @@ export function InvoiceDocument({ invoice, company }: { invoice: any; company: a
             <div className="flex justify-between text-gray-600 py-1">
               <span>Subtotal</span><span className="font-mono">{fmt(invoice.subtotal)}</span>
             </div>
-            {invoice.tax_amount > 0 && (
+            {!breakdown && invoice.tax_amount > 0 && (
               <div className="flex justify-between text-gray-600 py-1">
                 <span>IVA ({invoice.tax_rate}%)</span><span className="font-mono">{fmt(invoice.tax_amount)}</span>
               </div>
@@ -97,6 +113,18 @@ export function InvoiceDocument({ invoice, company }: { invoice: any; company: a
               <div className="flex justify-between text-gray-600 py-1">
                 <span>Descuento</span><span className="font-mono">-{fmt(invoice.discount_amount)}</span>
               </div>
+            )}
+            {breakdown && (
+              <>
+                <div className="flex justify-between text-gray-600 py-1">
+                  <span>Base imponible</span><span className="font-mono">{fmt(breakdown.reduce((a, l) => a + Number(l.base), 0))}</span>
+                </div>
+                {breakdown.map(l => (
+                  <div key={l.rate} className="flex justify-between text-gray-600 py-1">
+                    <span>IVA {l.rate}%{breakdown.length > 1 ? ` sobre ${fmt(Number(l.base))}` : ''}</span><span className="font-mono">{fmt(Number(l.amount))}</span>
+                  </div>
+                ))}
+              </>
             )}
             <div className="flex justify-between font-bold text-base py-2 border-t-2 border-gray-200 mt-1"
               style={{ color: primary }}>
