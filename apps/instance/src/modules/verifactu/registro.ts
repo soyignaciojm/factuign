@@ -94,20 +94,28 @@ const chainOf = (head: ChainHead) => head.seq > 0
   ? { first: false, emitter_nif: head.emitter_nif, invoice_number: head.invoice_number, invoice_date: head.invoice_date, huella: head.huella }
   : { first: true };
 
-export interface AltaInput { tenant: Row; invoice: Row; client: Row | null; original?: Row | null; head: ChainHead; now: Date; env: 'test' | 'prod'; status: string }
+export interface AltaInput {
+  tenant: Row; invoice: Row; client: Row | null; original?: Row | null; head: ChainHead; now: Date; env: 'test' | 'prod'; status: string;
+  /**
+   * Registro que corrige a otro de la misma factura: 'X' si la Agencia Tributaria lo rechazó,
+   * 'N' si lo aceptó con errores. Lleva la fecha de expedición original, no la de hoy.
+   */
+  fix?: { previous: 'X' | 'N'; date: string };
+}
 /** Registro de alta de una factura y los datos con los que la factura queda emitida. */
 export function buildAlta(i: AltaInput) {
   const kind = kindOf(i.invoice);
   const totals = totalsOf(i.invoice);
   const snapshot = snapshotOf(i.tenant, needsRecipient(kind) ? i.client : null);
   const nif = snapshot.emitter.nif;
-  const date = fechaEs(i.now);
+  const date = i.fix?.date ?? fechaEs(i.now);
   const generatedAt = fechaHoraHuso(i.now);
   const taxTotal = amount(totals.tax_amount), total = amount(totals.total);
   const huella = huellaAlta({ emitterNif: nif, number: i.invoice.invoice_number, date, kind, taxTotal, total, previous: i.head.huella, generatedAt });
   const payload = {
     emitter: { nif, name: String(i.tenant.name).trim() },
     number: i.invoice.invoice_number, date, kind,
+    subsanacion: i.fix ? { previous: i.fix.previous } : null,
     operation_date: i.invoice.operation_date ? fechaEs(`${i.invoice.operation_date}T12:00:00Z`) : null,
     description: description(i.invoice),
     recipient: snapshot.client ? (snapshot.client.id_type
@@ -125,19 +133,19 @@ export function buildAlta(i: AltaInput) {
     generated_at: generatedAt, huella,
   };
   return {
-    record: { kind: 'alta', invoice_id: i.invoice.id, emitter_nif: nif, invoice_number: i.invoice.invoice_number, invoice_date: date, invoice_kind: kind, tax_total: taxTotal, total, prev_huella: i.head.huella ?? '', huella, generated_at: generatedAt, payload, env: i.env },
+    record: { kind: 'alta', invoice_id: i.invoice.id, emitter_nif: nif, invoice_number: i.invoice.invoice_number, invoice_date: date, invoice_kind: kind, tax_total: taxTotal, total, prev_huella: i.head.huella ?? '', huella, generated_at: generatedAt, payload, env: i.env, subsanacion: !!i.fix },
     patch: { status: i.status, issued_at: i.now.toISOString(), operation_date: i.invoice.operation_date ?? null, invoice_kind: kind, tax_breakdown: totals.tax_breakdown, issue_snapshot: snapshot },
     totals,
   };
 }
 
 /** Registro de anulación de una factura emitida. */
-export function buildAnulacion(i: { tenant: Row; invoice: Row; alta: Row; head: ChainHead; now: Date; env: 'test' | 'prod' }) {
+export function buildAnulacion(i: { tenant: Row; invoice: Row; alta: Row; head: ChainHead; now: Date; env: 'test' | 'prod'; fix?: boolean }) {
   const generatedAt = fechaHoraHuso(i.now);
   const { emitter_nif, invoice_number, invoice_date } = i.alta;
   const huella = huellaAnulacion({ emitterNif: emitter_nif, number: invoice_number, date: invoice_date, previous: i.head.huella, generatedAt });
-  const payload = { emitter: { nif: emitter_nif, name: String(i.tenant.name).trim() }, number: invoice_number, date: invoice_date, chain: chainOf(i.head), system: sistemaDe(i.tenant.id), generated_at: generatedAt, huella };
-  return { record: { kind: 'anulacion', invoice_id: i.invoice.id, emitter_nif, invoice_number, invoice_date, invoice_kind: null, tax_total: null, total: null, prev_huella: i.head.huella ?? '', huella, generated_at: generatedAt, payload, env: i.env }, patch: {} };
+  const payload = { emitter: { nif: emitter_nif, name: String(i.tenant.name).trim() }, number: invoice_number, date: invoice_date, subsanacion: i.fix ? { previous: 'S' } : null, chain: chainOf(i.head), system: sistemaDe(i.tenant.id), generated_at: generatedAt, huella };
+  return { record: { kind: 'anulacion', invoice_id: i.invoice.id, emitter_nif, invoice_number, invoice_date, invoice_kind: null, tax_total: null, total: null, prev_huella: i.head.huella ?? '', huella, generated_at: generatedAt, payload, env: i.env, subsanacion: !!i.fix }, patch: {} };
 }
 
 export async function chainHead(client: SupabaseClient, tenantId: string): Promise<ChainHead> {

@@ -45,6 +45,15 @@ BEGIN
     END IF;
     RETURN OLD;
   END IF;
+  -- Una subsanación (registro nuevo que corrige uno rechazado) puede actualizar los datos fiscales
+  -- congelados; solo la hace verifactu_append, que lo marca en la transacción.
+  IF OLD.issued_at IS NOT NULL AND current_setting('verifactu.subsanacion', true) = '1' THEN
+    IF NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.invoice_number IS DISTINCT FROM OLD.invoice_number
+       OR NEW.total IS DISTINCT FROM OLD.total OR NEW.tax_amount IS DISTINCT FROM OLD.tax_amount OR NEW.items IS DISTINCT FROM OLD.items THEN
+      RAISE EXCEPTION 'Una subsanación no cambia el número, la fecha ni los importes de la factura.' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF OLD.issued_at IS NOT NULL AND (
        NEW.issued_at       IS DISTINCT FROM OLD.issued_at
     OR NEW.invoice_number  IS DISTINCT FROM OLD.invoice_number
@@ -97,6 +106,7 @@ CREATE TABLE IF NOT EXISTS verifactu_records (
   env            VARCHAR(4) NOT NULL DEFAULT 'test',
   -- Envío a la Agencia Tributaria (lo único que cambia después de crear el registro)
   status         VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'accepted_with_errors', 'rejected')),
+  superseded     BOOLEAN NOT NULL DEFAULT FALSE,       -- un registro posterior lo ha subsanado
   tries          INT NOT NULL DEFAULT 0,
   next_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   sent_at        TIMESTAMPTZ,
@@ -142,6 +152,9 @@ DROP TRIGGER IF EXISTS verifactu_records_guard ON verifactu_records;
 CREATE TRIGGER verifactu_records_guard BEFORE UPDATE OR DELETE ON verifactu_records FOR EACH ROW EXECUTE FUNCTION verifactu_records_guard();
 
 -- Añade un registro al final de la cadena y, en la misma operación, deja la factura emitida o anulada.
+-- Con p_record.subsanacion = true es un registro que corrige a otro de la misma factura que la
+-- Agencia Tributaria rechazó o aceptó con errores: no emite de nuevo, solo actualiza los datos
+-- fiscales congelados de la factura y marca el anterior como subsanado.
 -- El programa calcula la huella a partir de la del último registro que ha leído (p_expected_seq): si
 -- entretanto la cadena ha avanzado, se rechaza (CHAIN_MOVED) y el programa lo reintenta.
 CREATE OR REPLACE FUNCTION verifactu_append(p_tenant UUID, p_expected_seq BIGINT, p_record JSONB, p_invoice JSONB)
@@ -150,6 +163,7 @@ DECLARE
   v_seq BIGINT;
   v_rec verifactu_records;
   v_inv UUID := (p_record->>'invoice_id')::uuid;
+  v_fix BOOLEAN := COALESCE((p_record->>'subsanacion')::boolean, FALSE);
 BEGIN
   INSERT INTO verifactu_chain (tenant_id) VALUES (p_tenant) ON CONFLICT (tenant_id) DO NOTHING;
   SELECT last_seq INTO v_seq FROM verifactu_chain WHERE tenant_id = p_tenant FOR UPDATE;
@@ -158,7 +172,12 @@ BEGIN
   END IF;
   PERFORM 1 FROM invoices WHERE id = v_inv AND tenant_id = p_tenant FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'La factura no existe.' USING ERRCODE = 'P0002'; END IF;
-  IF EXISTS (SELECT 1 FROM verifactu_records WHERE invoice_id = v_inv AND kind = p_record->>'kind') THEN
+  IF v_fix THEN
+    IF NOT EXISTS (SELECT 1 FROM verifactu_records WHERE invoice_id = v_inv AND kind = p_record->>'kind' AND NOT superseded AND status IN ('rejected', 'accepted_with_errors')) THEN
+      RAISE EXCEPTION 'NOTHING_TO_FIX' USING ERRCODE = 'P0001';
+    END IF;
+    UPDATE verifactu_records SET superseded = TRUE WHERE invoice_id = v_inv AND kind = p_record->>'kind' AND NOT superseded;
+  ELSIF EXISTS (SELECT 1 FROM verifactu_records WHERE invoice_id = v_inv AND kind = p_record->>'kind') THEN
     RAISE EXCEPTION 'ALREADY_REGISTERED' USING ERRCODE = '23505';
   END IF;
 
@@ -170,7 +189,13 @@ BEGIN
   RETURNING * INTO v_rec;
   UPDATE verifactu_chain SET last_seq = v_seq + 1, last_huella = v_rec.huella WHERE tenant_id = p_tenant;
 
-  IF p_record->>'kind' = 'alta' THEN
+  IF v_fix THEN
+    IF p_record->>'kind' = 'alta' THEN
+      PERFORM set_config('verifactu.subsanacion', '1', true);
+      UPDATE invoices SET issue_snapshot = p_invoice->'issue_snapshot', issued_pdf_path = NULL, updated_at = NOW() WHERE id = v_inv AND tenant_id = p_tenant;
+      PERFORM set_config('verifactu.subsanacion', '0', true);
+    END IF;
+  ELSIF p_record->>'kind' = 'alta' THEN
     UPDATE invoices SET
       status = COALESCE(p_invoice->>'status', status), issued_at = (p_invoice->>'issued_at')::timestamptz,
       sent_at = COALESCE(sent_at, (p_invoice->>'issued_at')::timestamptz),

@@ -97,4 +97,31 @@ Cómo se ha probado el SQL (en este servidor no hay PostgreSQL): con PGlite (Pos
 `db/factuign-instalacion.sql` entero dos veces y ejercitando candados, cadena, anulación y dos emisiones a la vez.
 El QR se ha comprobado pintando una factura y leyendo el código de vuelta.
 
-Pendiente: envío a la Agencia Tributaria (certificado, XML, cola, respuestas), pantallas y declaración responsable.
+### Envío a la Agencia Tributaria
+
+| Pieza | Dónde |
+|---|---|
+| XML de la petición y lectura de la respuesta | `verifactu/xml.ts` |
+| Certificado del cliente | `verifactu/cert.ts` |
+| Cola de envío, subsanación, avisos, ajustes | `verifactu/verifactu.service.ts` (`/v1/verifactu/*`) |
+
+- **Certificado**: el cliente sube su `.p12`/`.pfx` con la contraseña. Se abre con `node-forge` (los exportados con
+  cifrado antiguo RC2/3DES, habituales, Node no los lee) y se guarda ya convertido a PEM en
+  `<carpeta de datos>/verifactu/certificado.json` con permisos `0600`. No se conservan ni el fichero ni la
+  contraseña, y la clave no sale por la API. Los certificados de sello entran por `www10` / `prewww10`.
+- **Cola**: cada minuto (`@Cron`), los registros `pending` en orden de cadena, mil como mucho. Se respeta
+  `TiempoEsperaEnvio` (se guarda en `verifactu_chain.wait_seconds`). Si el envío falla entero (sin conexión, error
+  general del servicio) todos siguen pendientes y se reintenta a 1, 2, 4… minutos hasta 6 horas; al quinto intento
+  se avisa por correo. Un registro rechazado no frena a los siguientes.
+- **Subsanación**: un registro rechazado (o aceptado con errores) no se edita: tras corregir el dato en la ficha,
+  «Volver a enviar» añade a la cadena un registro nuevo de la misma factura con `Subsanacion=S` y `RechazoPrevio=X`
+  (o `N`), marca el anterior como `superseded` y actualiza los datos congelados de la factura. No cambia número,
+  fecha ni importes.
+- **Entornos**: `test` → `prewww1.aeat.es`; `prod` → `www1.agenciatributaria.gob.es`. Con registros ya creados no se
+  apaga Veri*factu ni se cambia de entorno. **Pasar de pruebas a real exige una instalación sin registros**: las
+  facturas de prueba llevan un QR del entorno de pruebas y están en la misma cadena.
+- El XML se ha validado contra `SuministroLR.xsd` y `SuministroInformacion.xsd` con `xmllint` para alta, alta con
+  varios tipos de IVA, exenta, no sujeta, inversión del sujeto pasivo, simplificada, rectificativa, subsanación y
+  anulación. **Nunca se ha enviado nada a la Agencia Tributaria**: falta un certificado español.
+
+Pendiente: pantallas, declaración responsable y la validación real.
