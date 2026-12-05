@@ -1,5 +1,6 @@
-import { IsString, IsEmail, IsOptional, IsObject, IsBoolean } from 'class-validator';
+import { IsString, IsEmail, IsOptional, IsObject, IsBoolean, IsIn } from 'class-validator';
 import { PartialType } from '@nestjs/mapped-types';
+import { Transform } from 'class-transformer';
 
 export class CreateClientDto {
   @IsString()               name: string;
@@ -11,6 +12,8 @@ export class CreateClientDto {
   @IsOptional() @IsString() city?: string;
   @IsOptional() @IsString() postal_code?: string;
   @IsOptional() @IsString() country?: string;
+  /** Cómo se identifica quien no tiene NIF español: 02 NIF-IVA, 03 pasaporte, 04 documento de su país, 05 certificado de residencia, 06 otro, 07 no censado. Vacío = NIF español. */
+  @Transform(({ value }) => (value === '' ? null : value)) @IsOptional() @IsIn(['02', '03', '04', '05', '06', '07']) id_type?: string | null;
   @IsOptional() @IsObject() custom_data?: Record<string, unknown>;
   // CRM fields
   @IsOptional() @IsString() website?: string;

@@ -266,7 +266,7 @@ export class VerifactuService {
       if (state === 'rejected') rejected.push(`${r.invoice_number}: ${errorText ?? 'rechazado'}`); else ok++;
     }
     this.logger.log(`Envío Veri*factu: ${ok} aceptados, ${rejected.length} rechazados de ${batch.length}`);
-    if (rejected.length) await this.alert(tenant, 'La Agencia Tributaria ha rechazado facturas', `Estos registros han sido rechazados y hay que corregirlos:\n\n${rejected.slice(0, 20).join('\n')}\n\nEntra en Facturación → Veri*factu, corrige el dato que se indica y pulsa «Volver a enviar».`);
+    if (rejected.length) await this.alert(tenant, 'La Agencia Tributaria ha rechazado facturas', `Estos registros han sido rechazados y hay que corregirlos:\n\n${rejected.slice(0, 20).join('\n')}\n\nEntra en Configuración → Veri*factu, corrige el dato que se indica y pulsa «Volver a enviar».`);
     return { sent: ok };
   }
 

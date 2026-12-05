@@ -158,6 +158,7 @@ const schema = z.object({
   phone_whatsapp: z.string().optional(),
   company:        z.string().optional(),
   nif_cif:        z.string().optional(),
+  id_type:        z.string().optional(),
   address:        z.string().optional(),
   city:           z.string().optional(),
   postal_code:    z.string().optional(),
@@ -229,6 +230,18 @@ function EditModal({ client, onClose }: { client: any; onClose: () => void }) {
                 <div>
                   <label className="label">CIF/NIF</label>
                   <input {...register('nif_cif')} className="input"/>
+                </div>
+                <div>
+                  <label className="label">Tipo de identificación</label>
+                  <select {...register('id_type')} className="input" title="Solo para clientes sin NIF español">
+                    <option value="">NIF español</option>
+                    <option value="02">NIF-IVA de otro país de la UE</option>
+                    <option value="03">Pasaporte</option>
+                    <option value="04">Documento oficial de su país</option>
+                    <option value="05">Certificado de residencia</option>
+                    <option value="06">Otro documento</option>
+                    <option value="07">No censado</option>
+                  </select>
                 </div>
                 <div className="col-span-2">
                   <label className="label">Web</label>

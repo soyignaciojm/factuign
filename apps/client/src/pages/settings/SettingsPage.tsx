@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { api } from '@/lib/api';
 import { applyTheme } from '@/components/layout/ThemeProvider';
-import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy, Check, Bot, ExternalLink, Building2, Printer, Plug, Link2, MessageCircle, CalendarDays, BookOpen, KeyRound, Sparkles, Search, UserPlus, FilePlus2, ClipboardList, Receipt, BarChart3, Mail, PenLine, Euro, RefreshCw, Lock, Briefcase, Megaphone, Eye, TrendingUp, Compass, ListOrdered, Pause, Users, UserMinus, SlidersHorizontal } from 'lucide-react';
+import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy, Check, Bot, ExternalLink, Building2, Printer, Plug, Link2, MessageCircle, CalendarDays, BookOpen, KeyRound, Sparkles, Search, UserPlus, FilePlus2, ClipboardList, Receipt, BarChart3, Mail, PenLine, Euro, RefreshCw, Lock, Briefcase, Megaphone, Eye, TrendingUp, Compass, ListOrdered, Pause, Users, UserMinus, SlidersHorizontal, ShieldCheck } from 'lucide-react';
 import BusinessSection from './BusinessSection';
 import PdfTemplateSection from './PdfTemplateSection';
 import AiKnowledgeSection from './AiKnowledgeSection';
@@ -12,6 +12,7 @@ import AgendaSection from './AgendaSection';
 import ApiKeysSection from './ApiKeysSection';
 import WhatsappLinksSection from './WhatsappLinksSection';
 import WebChatSection from './WebChatSection';
+import VerifactuSection from './VerifactuSection';
 import EmailInboxCard from './EmailInboxCard';
 
 function Section({ title, desc, children }: any) {
@@ -143,6 +144,7 @@ function CompanyForm({ tenant }: { tenant: any }) {
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2"><label className="label">Nombre *</label><input {...register('name')} className="input"/></div>
           <div><label className="label">CIF/NIF</label><input {...register('nif_cif')} className="input"/></div>
+          <div><label className="label">País</label><input {...register('country')} className="input uppercase" maxLength={2} placeholder="ES" title="Dos letras: ES, PT, FR, US…"/></div>
           <div><label className="label">Email</label><input {...register('email')} type="email" className="input"/></div>
           <div><label className="label">Teléfono</label><input {...register('phone')} className="input"/></div>
           <div><label className="label">Moneda</label>
@@ -815,6 +817,7 @@ const TABS = [
   { key: 'company', label: 'Empresa', Icon: Building2 },
   { key: 'business', label: 'Negocio y agente', Icon: Briefcase },
   { key: 'pdf', label: 'Plantilla PDF', Icon: Printer },
+  { key: 'verifactu', label: 'Veri*factu', Icon: ShieldCheck },
   { key: 'integrations', label: 'Integraciones', Icon: Plug },
   { key: 'agent', label: 'Agente IA WhatsApp', Icon: Bot },
   { key: 'wa-links', label: 'Enlaces de WhatsApp', Icon: Link2 },
@@ -845,6 +848,7 @@ export default function SettingsPage() {
         {tab === 'company'      && <CompanySection/>}
         {tab === 'business'     && <BusinessSection/>}
         {tab === 'pdf'          && <PdfTemplateSection />}
+        {tab === 'verifactu'    && <VerifactuSection/>}
         {tab === 'integrations' && <IntegrationsSection/>}
         {tab === 'agent'        && <AgentSettingsSection/>}
         {tab === 'wa-links'     && <WhatsappLinksSection/>}

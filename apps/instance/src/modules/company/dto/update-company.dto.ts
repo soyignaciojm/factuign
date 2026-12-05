@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEmail, IsHexColor, IsNumber, Min, Max } from 'class-validator';
+import { IsString, IsOptional, IsEmail, IsHexColor, IsNumber, Min, Max, Matches } from 'class-validator';
 import { Transform } from 'class-transformer';
 
 const emptyToUndefined = () => Transform(({ value }) => (value === '' || value === null) ? undefined : value);
@@ -9,6 +9,8 @@ export class UpdateCompanyDto {
   @IsOptional() @IsString()   logo_url?: string;
   @IsOptional() @IsString()   nif_cif?: string;
   @IsOptional() @IsString()   business_address?: string;
+  /** País de la empresa, dos letras (ES, PT, US…). */
+  @Transform(({ value }) => (value === '' || value == null) ? undefined : String(value).trim().toUpperCase()) @IsOptional() @Matches(/^[A-Z]{2}$/, { message: 'El país se escribe con dos letras (ES, PT, FR…)' }) country?: string;
   @IsOptional() @IsString()   phone?: string;
   @emptyToUndefined() @IsOptional() @IsEmail()    email?: string;
   @IsOptional()               bank_info?: Record<string, string>;

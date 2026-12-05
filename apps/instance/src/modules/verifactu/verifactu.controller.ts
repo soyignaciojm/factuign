@@ -3,6 +3,7 @@ import { VerifactuService } from './verifactu.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole, type AuthUser } from '../auth/types';
+import { declaracionResponsable } from './sistema';
 
 /** Veri*factu: quien lleva la facturación lo consulta y corrige; activarlo y el certificado, solo el administrador. */
 @Controller('verifactu')
@@ -10,6 +11,8 @@ import { UserRole, type AuthUser } from '../auth/types';
 export class VerifactuController {
   constructor(private svc: VerifactuService) {}
 
+  /** Declaración responsable del programa: tiene que poder consultarse desde el propio programa. */
+  @Get('declaration') declaration() { return declaracionResponsable(); }
   @Get('status') status(@CurrentUser() u: AuthUser) { return this.svc.status(u.tenantId); }
   @Put('settings') @Roles(UserRole.ADMIN) configure(@CurrentUser() u: AuthUser, @Body() dto: any) { return this.svc.configure(u.tenantId, dto ?? {}); }
   @Post('certificate') @HttpCode(200) @Roles(UserRole.ADMIN) upload(@CurrentUser() u: AuthUser, @Body() dto: any) { return this.svc.uploadCertificate(u.tenantId, dto ?? {}); }

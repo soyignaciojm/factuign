@@ -26,7 +26,25 @@ const schema = z.object({
   terms:           z.string().optional(),
   due_date:        z.string().optional(),
   payment_plan:    z.enum(['full', 'split_50_50']).default('full'),
+  // Datos fiscales (Veri*factu)
+  invoice_kind:    z.string().optional(),
+  operation_date:  z.string().optional(),
+  zero_tax_reason: z.string().optional(),
 });
+
+/** Por qué una línea va sin IVA (lo pide el registro de la factura). */
+const ZERO_TAX_OPTIONS: [string, string][] = [
+  ['E1', 'Exenta (art. 20: sanidad, educación, seguros, alquiler de vivienda…)'],
+  ['E2', 'Exenta (art. 21: exportación de bienes)'],
+  ['E5', 'Exenta (art. 25: entrega de bienes a otro país de la UE)'],
+  ['E6', 'Exenta por otra causa'],
+  ['N2', 'No sujeta: servicio a un cliente de fuera de España'],
+  ['N1', 'No sujeta por otra causa (arts. 7 y 14)'],
+  ['S2', 'Inversión del sujeto pasivo'],
+  ['E3', 'Exenta (art. 22)'], ['E4', 'Exenta (arts. 23 y 24)'],
+];
+/** Quita lo vacío antes de enviar: el servidor no admite cadenas vacías en estos campos. */
+const clean = (d: any) => { const o = { ...d }; for (const k of ['invoice_kind', 'operation_date', 'zero_tax_reason']) if (!o[k]) delete o[k]; return o; };
 type FormData = z.infer<typeof schema>;
 
 interface Props {
@@ -59,6 +77,9 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
       terms:           invoice.terms ?? '',
       due_date:        invoice.due_date?.slice(0, 10) ?? '',
       payment_plan:    (invoice as any).payment_plan ?? 'full',
+      invoice_kind:    (invoice as any).invoice_kind ?? 'F1',
+      operation_date:  (invoice as any).operation_date ?? '',
+      zero_tax_reason: (invoice as any).zero_tax_reason ?? '',
     } : {
       type:            defaultType,
       items:           [{ description: '', quantity: 1, unit_price: 0 }],
@@ -66,6 +87,7 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
       discount_amount: 0,
       currency:        'EUR',
       payment_plan:    'full',
+      invoice_kind:    'F1',
     },
   });
 
@@ -81,7 +103,7 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
   const taxRate   = Number(watch('tax_rate') ?? 0) || 0;
   const withTax   = taxRate > 0;
   // Tipo que se propone al activar el IVA: el de Ajustes → Empresa, o 21 si allí está a 0.
-  const { data: company } = useQuery<{ tax_rate?: number }>({ queryKey: ['company'], queryFn: () => api.get('/company').then(r => r.data), staleTime: 300_000 });
+  const { data: company } = useQuery<{ tax_rate?: number; verifactu?: { enabled?: boolean } }>({ queryKey: ['company'], queryFn: () => api.get('/company').then(r => r.data), staleTime: 300_000 });
   const defaultRate = Number(company?.tax_rate) > 0 ? Number(company?.tax_rate) : 21;
   const toggleTax = (on: boolean) => {
     setValue('tax_rate', on ? defaultRate : 0, { shouldDirty: true });
@@ -90,16 +112,26 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
   };
   const discount  = watch('discount_amount') ?? 0;
   const subtotal  = items.reduce((a, i) => a + (Number(i.quantity) || 0) * (Number(i.unit_price) || 0), 0);
-  const taxAmount = subtotal * (taxRate / 100);
-  const total     = subtotal + taxAmount - Number(discount);
+  // Con Veri*factu (solo facturas): IVA de cada línea, descuento sobre la base, número al emitir.
+  const vf = company?.verifactu?.enabled === true && defaultType === 'invoice';
+  const isRect = String((invoice as any)?.invoice_kind ?? '').startsWith('R');
+  const noNumber = !!invoice?.invoice_number?.startsWith('BORRADOR-');
+  const lineRate = (i: any) => (i.tax_rate === undefined || i.tax_rate === null || (i.tax_rate as any) === '' ? taxRate : Number(i.tax_rate) || 0);
+  const factor = subtotal > 0 ? (subtotal - Math.min(Math.max(0, Number(discount) || 0), subtotal)) / subtotal : 1;
+  const byRate = new Map<number, number>();
+  if (vf) for (const i of items) byRate.set(lineRate(i), (byRate.get(lineRate(i)) ?? 0) + (Number(i.quantity) || 0) * (Number(i.unit_price) || 0) * factor);
+  const vfLines = [...byRate.entries()].sort((a, b) => b[0] - a[0]).map(([rate, base]) => ({ rate, base, amount: base * rate / 100 }));
+  const hasZeroLine = vf && vfLines.some(l => l.rate === 0);
+  const taxAmount = vf ? vfLines.reduce((a, l) => a + l.amount, 0) : subtotal * (taxRate / 100);
+  const total     = vf ? vfLines.reduce((a, l) => a + l.base + l.amount, 0) : subtotal + taxAmount - Number(discount);
   const fmt = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: watch('currency') || 'EUR' }).format(n);
 
   const typeLabel = defaultType === 'invoice' ? 'Factura' : 'Presupuesto';
 
   const save = useMutation({
-    mutationFn: (data: FormData) => invoice
+    mutationFn: (raw: FormData) => { const data = clean(raw); return invoice
       ? api.put(`/invoices/${invoice.id}`, data)
-      : api.post('/invoices', data),
+      : api.post('/invoices', data); },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['invoices'] });
       qc.invalidateQueries({ queryKey: ['quotes'] });
@@ -108,7 +140,8 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
   });
 
   const emit = useMutation({
-    mutationFn: async (data: FormData) => {
+    mutationFn: async (raw: FormData) => {
+      const data = clean(raw);
       // Guarda primero (si hay cambios) y luego cambia estado a sent
       if (invoice) {
         await api.put(`/invoices/${invoice.id}`, data);
@@ -130,7 +163,7 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
       <div className="card p-6 w-full max-w-3xl my-4">
         <div className="flex justify-between items-center mb-5">
           <h2 className="font-bold text-gray-900 text-lg">
-            {invoice ? `${typeLabel} ${invoice.invoice_number}` : `${defaultType === 'quote' ? 'Nuevo' : 'Nueva'} ${typeLabel.toLowerCase()}`}
+            {invoice ? (noNumber ? `${isRect ? 'Factura rectificativa' : typeLabel} en borrador` : `${isRect ? 'Factura rectificativa' : typeLabel} ${invoice.invoice_number}`) : `${defaultType === 'quote' ? 'Nuevo' : 'Nueva'} ${typeLabel.toLowerCase()}`}
           </h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={20}/></button>
         </div>
@@ -170,8 +203,8 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
             </div>
             <div>
               <label className="label">Moneda</label>
-              <select {...register('currency')} className="input" disabled={isReadonly}>
-                {['EUR','USD','GBP','MXN','COP','ARS'].map(c => <option key={c}>{c}</option>)}
+              <select {...register('currency')} className="input" disabled={isReadonly || vf}>
+                {(vf ? ['EUR'] : ['EUR','USD','GBP','MXN','COP','ARS']).map(c => <option key={c}>{c}</option>)}
               </select>
             </div>
             <div>
@@ -195,6 +228,30 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
               <label className="label">Fecha vencimiento</label>
               <input {...register('due_date')} type="date" className="input" disabled={isReadonly}/>
             </div>
+            {vf && !isRect && (
+              <div>
+                <label className="label">Tipo de factura</label>
+                <select {...register('invoice_kind')} className="input" disabled={isReadonly}>
+                  <option value="F1">Completa</option>
+                  <option value="F2">Simplificada (sin datos del cliente)</option>
+                </select>
+              </div>
+            )}
+            {vf && (
+              <div>
+                <label className="label">Fecha de la operación</label>
+                <input {...register('operation_date')} type="date" className="input" disabled={isReadonly} title="Solo si no coincide con la fecha de emisión"/>
+              </div>
+            )}
+            {hasZeroLine && (
+              <div className={vf && !isRect ? '' : 'col-span-2'}>
+                <label className="label">Motivo de las líneas sin IVA *</label>
+                <select {...register('zero_tax_reason')} className="input" disabled={isReadonly}>
+                  <option value="">Elige el motivo…</option>
+                  {ZERO_TAX_OPTIONS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                </select>
+              </div>
+            )}
             {defaultType === 'invoice' && (
               <div className="col-span-3">
                 <label className="label">Plan de pago</label>
@@ -289,7 +346,7 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
             </div>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between py-1 text-gray-600"><span>Subtotal</span><span className="font-mono">{fmt(subtotal)}</span></div>
-              {withTax
+              {vf ? null : withTax
                 ? <div className="flex justify-between py-1 text-gray-600"><span>IVA ({taxRate}%)</span><span className="font-mono">{fmt(taxAmount)}</span></div>
                 : <div className="flex justify-between py-1 text-gray-400"><span>IVA</span><span>No se aplica</span></div>}
               <div className="flex items-center justify-between py-1">
@@ -301,6 +358,11 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
                     className="input py-1 text-sm text-right w-32 font-mono"/>
                 )}
               </div>
+              {vf && vfLines.map(l => (
+                <div key={l.rate} className="flex justify-between py-1 text-gray-600">
+                  <span>IVA {l.rate}% sobre {fmt(l.base)}</span><span className="font-mono">{fmt(l.amount)}</span>
+                </div>
+              ))}
               <div className="flex justify-between py-2 border-t border-gray-200 font-bold text-base">
                 <span>Total</span>
                 <span className="font-mono" style={{ color: 'var(--primary)' }}>{fmt(total)}</span>
@@ -327,7 +389,10 @@ export function InvoiceModal({ invoice, defaultType, onClose }: Props) {
                 <button
                   type="button"
                   disabled={isSubmitting || save.isPending || emit.isPending}
-                  onClick={handleSubmit(d => emit.mutate(d))}
+                  onClick={handleSubmit(d => {
+                    if (vf && !confirm('Al emitir, la factura recibe su número definitivo y se registra para enviarla a la Agencia Tributaria.\n\nDespués no se podrá modificar ni borrar: solo rectificar o anular.\n\n¿Emitir ahora?')) return;
+                    emit.mutate(d);
+                  })}
                   className="btn-primary"
                 >
                   {emit.isPending ? 'Emitiendo…' : defaultType === 'invoice' ? 'Emitir factura' : 'Emitir presupuesto'}

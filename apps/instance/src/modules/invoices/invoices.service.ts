@@ -86,7 +86,23 @@ export class InvoicesService {
     return `${prefix}-${year}-${String(data).padStart(4, '0')}`;
   }
 
-  list(tenantId: string, q: any) {
+  async list(tenantId: string, q: any) {
+    const page = await this.listPage(tenantId, q);
+    // Estado del registro de cada factura emitida ante la Agencia Tributaria (el último de cada una).
+    const issued = (page.data as any[]).filter(i => i.issued_at).map(i => i.id);
+    if (!issued.length) return page;
+    const { data: recs } = await this.client.from('verifactu_records').select('invoice_id,kind,status,seq,last_error')
+      .eq('tenant_id', tenantId).in('invoice_id', issued).eq('superseded', false).order('seq', { ascending: true });
+    const last = new Map<string, any>();
+    for (const r of (recs ?? []) as any[]) last.set(r.invoice_id, r);
+    for (const i of page.data as any[]) {
+      const r = last.get(i.id);
+      if (r) i.verifactu = { kind: r.kind, status: r.status, error: r.last_error ?? null };
+    }
+    return page;
+  }
+
+  private listPage(tenantId: string, q: any) {
     return this.sb.paginate(
       'invoices', tenantId,
       { ...q, searchFields: ['invoice_number'] },

@@ -5,6 +5,7 @@ import { formatCurrency, formatDate, statusBadgeClass, STATUS_LABELS } from '@/l
 import type { Invoice } from '@/types';
 import { Plus, Download, Trash2, Search, FileCheck, ShieldCheck, ExternalLink, FileMinus } from 'lucide-react';
 import { InvoiceModal } from './InvoiceModal';
+import { VerifactuBadge } from '../settings/VerifactuSection';
 
 const STATUS_OPTIONS = ['draft','sent','viewed','paid','overdue','cancelled'];
 
@@ -22,9 +23,15 @@ export default function InvoicesPage() {
     }).then(r => r.data),
   });
 
+  // Con Veri*factu activo la lista enseña cómo va el registro de cada factura ante la Agencia Tributaria.
+  const { data: company } = useQuery<{ verifactu?: { enabled?: boolean } }>({ queryKey: ['company'], queryFn: () => api.get('/company').then(r => r.data), staleTime: 300_000 });
+  const vf = company?.verifactu?.enabled === true;
+  const headers = ['Número', 'Cliente', 'Total', 'Estado', ...(vf ? ['Hacienda'] : []), 'Fecha', ''];
+
   const del = useMutation({
     mutationFn: (id: string) => api.delete(`/invoices/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['invoices'] }),
+    onError: (e: any) => alert(e.response?.data?.message ?? 'No se ha podido eliminar'),
   });
 
   const creditNote = useMutation({
@@ -81,22 +88,24 @@ export default function InvoicesPage() {
         <table className="w-full">
           <thead>
             <tr className="border-b border-gray-100">
-              {['Número','Cliente','Total','Estado','Fecha',''].map(h => (
+              {headers.map(h => (
                 <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-50">
             {isLoading ? [...Array(5)].map((_,i) => (
-              <tr key={i}><td colSpan={6} className="px-4 py-3"><div className="h-4 bg-gray-100 rounded animate-pulse"/></td></tr>
+              <tr key={i}><td colSpan={headers.length} className="px-4 py-3"><div className="h-4 bg-gray-100 rounded animate-pulse"/></td></tr>
             )) : invoices.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-12 text-center text-gray-400 text-sm">Sin facturas</td></tr>
+              <tr><td colSpan={headers.length} className="px-4 py-12 text-center text-gray-400 text-sm">Sin facturas</td></tr>
             ) : invoices.map(inv => (
               <tr key={inv.id} className="hover:bg-gray-50 transition-colors cursor-pointer"
                 onClick={() => setModal({ open: true, invoice: inv })}>
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-sm font-semibold">{inv.invoice_number}</span>
+                    {inv.invoice_number.startsWith('BORRADOR-')
+                      ? <span className="text-sm text-gray-400 italic" title="Recibirá su número al emitirla">Sin número</span>
+                      : <span className="font-mono text-sm font-semibold">{inv.invoice_number}</span>}
                     {inv.converted_from_id && (
                       <span title="Originada desde un presupuesto" className="text-purple-400">
                         <FileCheck size={13}/>
@@ -107,7 +116,8 @@ export default function InvoicesPage() {
                 <td className="px-4 py-3"><div className="text-sm font-medium">{inv.client?.name}</div><div className="text-xs text-gray-400">{inv.client?.email}</div></td>
                 <td className="px-4 py-3 font-mono text-sm font-bold">{formatCurrency(inv.total, inv.currency)}</td>
                 <td className="px-4 py-3"><span className={statusBadgeClass(inv.status)}>{STATUS_LABELS[inv.status]}</span></td>
-                <td className="px-4 py-3 text-xs text-gray-400">{formatDate(inv.created_at)}</td>
+                {vf && <td className="px-4 py-3">{(inv as any).verifactu ? <VerifactuBadge status={(inv as any).verifactu.status} title={(inv as any).verifactu.error ?? undefined}/> : <span className="text-xs text-gray-300">—</span>}</td>}
+                <td className="px-4 py-3 text-xs text-gray-400">{formatDate((inv as any).issued_at ?? inv.created_at)}</td>
                 <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                   <div className="flex items-center gap-1 justify-end">
                     <button
@@ -139,7 +149,7 @@ export default function InvoicesPage() {
                         <ShieldCheck size={14}/>
                       </button>
                     )}
-                    {['paid', 'sent', 'viewed', 'overdue', 'partially_paid'].includes(inv.status) && (
+                    {['paid', 'sent', 'viewed', 'overdue', 'partially_paid'].includes(inv.status) && !String((inv as any).invoice_kind ?? '').startsWith('R') && (
                       <button
                         onClick={() => {
                           if (confirm(`¿Crear una factura rectificativa para ${inv.invoice_number}?\n\nSe generará una factura rectificativa (serie R) con importes negativos que cancela la original. La factura original quedará marcada como "Reembolsada".`)) {
@@ -152,7 +162,7 @@ export default function InvoicesPage() {
                         <FileMinus size={14}/>
                       </button>
                     )}
-                    {inv.status === 'draft' && (
+                    {inv.status === 'draft' && !(inv as any).number_reserved_at && (
                       <button onClick={() => confirm('¿Eliminar factura?') && del.mutate(inv.id)}
                         className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded">
                         <Trash2 size={14}/>
