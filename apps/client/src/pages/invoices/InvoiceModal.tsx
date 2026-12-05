@@ -43,8 +43,8 @@ const ZERO_TAX_OPTIONS: [string, string][] = [
   ['S2', 'Inversión del sujeto pasivo'],
   ['E3', 'Exenta (art. 22)'], ['E4', 'Exenta (arts. 23 y 24)'],
 ];
-/** Quita lo vacío antes de enviar: el servidor no admite cadenas vacías en estos campos. */
-const clean = (d: any) => { const o = { ...d }; for (const k of ['invoice_kind', 'operation_date', 'zero_tax_reason']) if (!o[k]) delete o[k]; return o; };
+/** Quita lo vacío antes de enviar: el servidor no admite cadenas vacías en estos campos. El tipo de una rectificativa (R1, R5) lo fija el servidor y no se envía. */
+const clean = (d: any) => { const o = { ...d }; for (const k of ['invoice_kind', 'operation_date', 'zero_tax_reason']) if (!o[k]) delete o[k]; if (!['F1', 'F2'].includes(o.invoice_kind)) delete o.invoice_kind; return o; };
 type FormData = z.infer<typeof schema>;
 
 interface Props {

@@ -174,6 +174,8 @@ export class InvoicesService {
     // El número, el estado y los datos de la emisión no se cambian desde el formulario.
     for (const k of ['invoice_number', 'status', 'type', 'issued_at', 'number_reserved_at', 'annulled_at', 'issue_snapshot', 'tax_breakdown', 'converted_from_id']) delete payload[k];
     if (payload.operation_date === '') payload.operation_date = null;
+    // Una rectificativa no deja de serlo: su tipo lo fijó createCreditNote.
+    if (String((existing as any).invoice_kind ?? '').startsWith('R')) delete payload.invoice_kind;
 
     const vf = existing.type === 'invoice' && verifactuSettings(await this.tenantOf(tenantId)).enabled;
     if (vf && ((dto as any).currency ?? existing.currency ?? 'EUR') !== 'EUR') throw new BadRequestException('Con Veri*factu las facturas se emiten en euros.');
