@@ -130,13 +130,19 @@ function SequenceEditor() {
 }
 
 // ── Empresa ────────────────────────────────────────────────────
+const COMPANY_FIELDS = ['name', 'nif_cif', 'country', 'email', 'phone', 'currency', 'business_address', 'invoice_prefix', 'quote_prefix', 'tax_rate', 'payment_terms', 'primary_color', 'secondary_color', 'logo_url', 'footer_text'];
 function CompanyForm({ tenant }: { tenant: any }) {
   const qc = useQueryClient();
   const { register, handleSubmit, watch } = useForm({ defaultValues: tenant });
   const primary = watch('primary_color'); const secondary = watch('secondary_color');
   const save = useMutation({
-    mutationFn: ({ id, created_at, updated_at, ...d }: any) => api.put('/company', d),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['tenant-config'] }); if (primary && secondary) applyTheme(primary, secondary); },
+    // Solo los campos de este formulario: la ficha de la empresa trae además ajustes de otras pantallas
+    // (agente, calendario, Veri*factu…) que el servidor rechaza aquí, y con ellos no se guardaba nada.
+    mutationFn: (d: any) => api.put('/company', Object.fromEntries(COMPANY_FIELDS.filter(k => d[k] !== undefined && d[k] !== null).map(k => [k, d[k]]))),
+    onSuccess: () => {
+      for (const k of ['tenant-config', 'company', 'verifactu-status']) qc.invalidateQueries({ queryKey: [k] });
+      if (primary && secondary) applyTheme(primary, secondary);
+    },
   });
   return (
     <Section title="Datos de la empresa" desc="Información que aparece en facturas y PDFs.">
@@ -178,6 +184,7 @@ function CompanyForm({ tenant }: { tenant: any }) {
             {save.isPending ? <Loader2 size={15} className="animate-spin"/> : <Save size={15}/>} Guardar
           </button>
           {save.isSuccess && <span className="text-emerald-600 text-sm">✓ Guardado correctamente</span>}
+          {save.isError && <span className="text-red-600 text-sm" role="alert">{(() => { const m = (save.error as any)?.response?.data?.message; return Array.isArray(m) ? m.join(' ') : (m ?? 'No se ha podido guardar.'); })()}</span>}
         </div>
       </form>
     </Section>
