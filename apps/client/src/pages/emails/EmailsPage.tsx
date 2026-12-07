@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Mail, RefreshCw, Paperclip, Loader2, UserRound, Search, ArrowLeft, Sparkles, Send, Trash2 } from 'lucide-react';
 
+import { ask } from '@/lib/confirm';
 interface Addr { name: string; address: string; }
 interface Msg { uid: number; subject: string; date: string; from: Addr[]; to: Addr[]; unread: boolean; has_attachments: boolean; client: { id: string; name: string } | null; draft?: 'ready' | 'sent' | null; }
 interface Draft { text: string; subject: string; to: string; at: string; sent_at?: string; }
@@ -48,7 +49,7 @@ function ReplyBox({ msg, initial, draftKey }: { msg: Msg; initial: Draft | null;
           {draft?.sent_at && <span className="ml-2 text-xs font-normal text-gray-400">{new Date(draft.sent_at).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })}</span>}
         </h3>
         <button type="button" disabled={busy} className="btn-ghost text-xs py-1.5 px-3"
-          onClick={() => (!draft || window.confirm('Se va a escribir un borrador nuevo y se perderá el texto actual. ¿Seguir?')) && build.mutate(!!draft)}>
+          onClick={async () => { if (!draft || await ask('Se va a escribir un borrador nuevo y se perderá el texto actual. ¿Seguir?', 'Seguir')) build.mutate(!!draft); }}>
           {build.isPending ? <Loader2 size={13} className="animate-spin"/> : <Sparkles size={13}/>} {draft ? 'Volver a preparar' : 'Preparar borrador'}
         </button>
       </div>
@@ -65,7 +66,7 @@ function ReplyBox({ msg, initial, draftKey }: { msg: Msg; initial: Draft | null;
       )}
       <div className="flex items-center gap-2 mt-3 flex-wrap">
         <button type="button" className="btn-primary text-sm" disabled={busy || !text.trim() || gaps.length > 0}
-          onClick={() => window.confirm(`Se va a enviar este correo a ${msg.from[0]?.address ?? 'el remitente'}. ¿Enviar?`) && send.mutate()}>
+          onClick={async () => { if (await ask(`Se va a enviar este correo a ${msg.from[0]?.address ?? 'el remitente'}. ¿Enviar?`, 'Enviar')) send.mutate(); }}>
           {send.isPending ? <Loader2 size={14} className="animate-spin"/> : <Send size={14}/>} Enviar respuesta
         </button>
         {draft && <button type="button" className="btn-ghost text-sm" disabled={busy} onClick={() => save.mutate()}>Guardar borrador</button>}
@@ -81,6 +82,7 @@ function Reader({ folder, msg, onBack }: { folder: Folder; msg: Msg; onBack: () 
   const remove = useMutation({
     mutationFn: () => api.delete('/email-inbox/message', { params: { folder, uid: msg.uid } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['email-mailbox'] }); onBack(); },
+    onError: (e: any) => { void ask(`No se ha podido borrar: ${e?.response?.data?.message ?? e?.message ?? 'error desconocido'}`, 'Entendido'); },
   });
   const { data, isLoading, isError, error } = useQuery<{ key: string; draft: Draft | null; text: string; attachments: { name: string; size: number }[] }>({
     queryKey: ['email-message', folder, msg.uid],
@@ -94,7 +96,7 @@ function Reader({ folder, msg, onBack }: { folder: Folder; msg: Msg; onBack: () 
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-lg font-bold text-gray-900 break-words min-w-0">{msg.subject}</h2>
           <button type="button" disabled={remove.isPending} className="btn-ghost text-xs py-1.5 px-3 text-red-600 shrink-0"
-            onClick={() => window.confirm(`¿Borrar este correo? Se mueve a la papelera de tu buzón.${msg.client ? ' La copia guardada en la ficha del cliente se conserva.' : ''}`) && remove.mutate()}>
+            onClick={async () => { if (await ask(`¿Borrar este correo? Se mueve a la papelera de tu buzón.${msg.client ? ' La copia guardada en la ficha del cliente se conserva.' : ''}`, 'Borrar', true)) remove.mutate(); }}>
             {remove.isPending ? <Loader2 size={13} className="animate-spin"/> : <Trash2 size={13}/>} Borrar
           </button>
         </div>
@@ -159,6 +161,7 @@ export default function EmailsPage() {
   const removeMany = useMutation({
     mutationFn: async () => { for (const uid of picked) await api.delete('/email-inbox/message', { params: { folder, uid } }); },
     onSettled: () => { setPicked([]); setOpen(null); qc.invalidateQueries({ queryKey: ['email-mailbox'] }); },
+    onError: (e: any) => { void ask(`No se han podido borrar todos: ${e?.response?.data?.message ?? e?.message ?? 'error desconocido'}`, 'Entendido'); },
   });
   const drafts = (data?.messages ?? []).filter(m => m.draft === 'ready').length;
   const list = (data?.messages ?? []).filter(m => (!onlyClients || m.client) && (!onlyDrafts || m.draft === 'ready') && (!q || `${m.subject} ${who(m.from)} ${who(m.to)} ${m.client?.name ?? ''}`.toLowerCase().includes(q)));
@@ -204,7 +207,7 @@ export default function EmailsPage() {
           {picked.length > 0 && (
             <div className="flex items-center gap-2 mt-2">
               <button type="button" disabled={removeMany.isPending} className="btn-ghost text-xs py-1.5 px-3 text-red-600"
-                onClick={() => window.confirm(`¿Borrar ${picked.length === 1 ? 'el correo marcado' : `los ${picked.length} correos marcados`}? Se mueven a la papelera de tu buzón.`) && removeMany.mutate()}>
+                onClick={async () => { if (await ask(`¿Borrar ${picked.length === 1 ? 'el correo marcado' : `los ${picked.length} correos marcados`}? Se mueven a la papelera de tu buzón.`, 'Borrar', true)) removeMany.mutate(); }}>
                 {removeMany.isPending ? <Loader2 size={13} className="animate-spin"/> : <Trash2 size={13}/>} Borrar {picked.length} {picked.length === 1 ? 'marcado' : 'marcados'}
               </button>
               <button type="button" className="btn-ghost text-xs py-1.5 px-2" onClick={() => setPicked([])}>Quitar marcas</button>
