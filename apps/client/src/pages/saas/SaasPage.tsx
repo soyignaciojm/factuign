@@ -4,20 +4,29 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import {
   KeyRound, Plus, ExternalLink, Trash2, PauseCircle, PlayCircle, RefreshCw, LogIn, Clock, AlertTriangle, CheckCircle2,
-  Server, Copy, X, Power, DatabaseBackup, CalendarPlus, Mail, CreditCard, Loader2, ShieldCheck, Code2,
+  Server, Copy, X, Power, DatabaseBackup, CalendarPlus, Mail, CreditCard, Loader2, ShieldCheck, Code2, Users,
 } from 'lucide-react';
 
+type ProductKey = 'oneway' | 'wayp';
+type Capacity = { instances: number; max_instances: number; mem_available_mb: number; disk_free_mb: number; can_create: boolean };
+interface ProductInfo {
+  key: ProductKey; name: string; users: boolean; default_users: number | null; suggested: { month: string; year: string; setup: string };
+  table: boolean; provisioner: boolean; license_key: boolean; domain: string; stripe: boolean; trial_days: number; ready: boolean;
+  env: { url: string; secret: string; domain: string }; capacity: Capacity | null;
+}
 interface Instance {
   id: string; slug: string; status: string; name: string | null; company: string | null; email: string | null; phone: string | null;
   url: string | null; provision_error: string | null; stopped: boolean; source: string; marketing: boolean;
   license_kind: 'trial' | 'subscription' | null; license_valid_until: string | null; trial_ends_at: string | null; delete_after: string | null;
   suspended_reason: string | null; client_id: string | null; stripe_subscription_id: string | null; days_left: number | null;
   created_at: string; ready_at: string | null; deleted_at: string | null; deletion_report: any; consent_at: string | null;
+  product: ProductKey; max_users?: number | null;
 }
 interface Overview {
   setup: { table: boolean; provisioner: boolean; license_key: boolean; domain: string; stripe: boolean; trial_days: number; grace_days: number; form_url: string; missing: string | null };
   instances: Instance[];
-  capacity: { instances: number; max_instances: number; mem_available_mb: number; disk_free_mb: number; can_create: boolean } | null;
+  products?: ProductInfo[];
+  capacity: Capacity | null;
 }
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -39,7 +48,7 @@ const EVENTS: Record<string, string> = {
   licencia_activada: 'Licencia activada', suspendida: 'Suspendida', reanudada: 'Reanudada', parada: 'Instalación parada', arrancada: 'Instalación arrancada',
   copia: 'Copia de seguridad', acceso_del_proveedor: 'Entraste en su plataforma', acceso_reenviado: 'Acceso reenviado', pago_iniciado: 'Abrió la página de pago',
   contratada: 'Contratada', factura_creada: 'Factura creada', factura_fallida: 'La factura no se pudo crear', cobro_fallido: 'Cobro fallido',
-  suscripcion_cancelada: 'Suscripción cancelada', suscripcion_terminada: 'Suscripción terminada', borrado_fallido: 'El borrado ha fallado', borrado_incompleto: 'Borrado incompleto', borrada: 'Instalación borrada',
+  suscripcion_cancelada: 'Suscripción cancelada', suscripcion_terminada: 'Suscripción terminada', usuarios: 'Tope de usuarios cambiado', borrado_fallido: 'El borrado ha fallado', borrado_incompleto: 'Borrado incompleto', borrada: 'Instalación borrada',
 };
 
 const fmt = (iso: string | null, time = false) => iso ? new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: 'short', year: 'numeric', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}) }) : '—';
@@ -77,8 +86,15 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
   );
 }
 
-function Setup({ s }: { s: Overview['setup'] }) {
-  const items: [boolean, string, string][] = [
+function Setup({ s, product }: { s: Overview['setup']; product?: ProductInfo }) {
+  const wayp = product?.key === 'wayp';
+  const items: [boolean, string, string][] = wayp ? [
+    [s.table, 'Tabla de instalaciones', 'Pega en Supabase la migración 034_saas.sql.'],
+    [product!.table, 'Columna de producto', 'Pega en Supabase la migración 036_saas_productos.sql.'],
+    [product!.license_key, 'Clave de licencias', 'Sirve la misma de OneWay (LICENSE_PRIVATE_KEY) o una propia en SAAS_WAYP_LICENSE_PRIVATE_KEY. La clave pública es la que pide el instalador de Wayp.'],
+    [product!.provisioner && !!product!.domain, 'Servidor de instalaciones de Wayp', `Instala el VPS de Wayp (deploy/instalar-base.sh) y pon ${product!.env.url}, ${product!.env.secret} y ${product!.env.domain} en el .env.`],
+    [product!.stripe, 'Cobro con Stripe', 'Opcional: pulsa «Preparar Stripe» aquí debajo. Sin ello, las licencias de Wayp se activan a mano.'],
+  ] : [
     [s.table, 'Tabla de instalaciones', 'Pega en Supabase la migración 034_saas.sql.'],
     [s.license_key, 'Clave de licencias', 'Genera el par con scripts/generate-license-keys.js y pon LICENSE_PRIVATE_KEY en el .env.'],
     [s.provisioner && !!s.domain, 'Servidor de instalaciones', 'Instala el servidor nuevo y pon SAAS_PROV_URL, SAAS_PROV_SECRET y SAAS_INSTANCE_DOMAIN.'],
@@ -87,7 +103,7 @@ function Setup({ s }: { s: Overview['setup'] }) {
   if (items.every(i => i[0])) return null;
   return (
     <section className="card p-5 mb-5">
-      <h2 className="font-semibold text-gray-900 mb-3 flex items-center gap-2"><ShieldCheck size={16} className="text-amber-500"/>Puesta en marcha</h2>
+      <h2 className="font-semibold text-gray-900 mb-3 flex items-center gap-2"><ShieldCheck size={16} className="text-amber-500"/>Puesta en marcha{product ? ` de ${product.name}` : ''}</h2>
       <ul className="space-y-2">
         {items.map(([ok, label, help]) => (
           <li key={label} className="flex items-start gap-2 text-sm">
@@ -116,18 +132,33 @@ function FormSnippet({ url, onClose }: { url: string; onClose: () => void }) {
   );
 }
 
-function NewInstance({ onClose }: { onClose: () => void }) {
+function NewInstance({ onClose, product }: { onClose: () => void; product?: ProductInfo }) {
   const qc = useQueryClient();
+  const wayp = product?.key === 'wayp';
   const [f, setF] = useState({ name: '', company: '', email: '', phone: '' });
-  const create = useMutation({ mutationFn: () => api.post('/saas', f), onSuccess: () => { qc.invalidateQueries({ queryKey: ['saas'] }); onClose(); } });
+  const [users, setUsers] = useState(String(product?.default_users ?? 2));
+  const [start, setStart] = useState<'trial' | 'paid'>(wayp ? 'paid' : 'trial');
+  const [months, setMonths] = useState('1');
+  const create = useMutation({
+    mutationFn: () => api.post('/saas', { ...f, product: product?.key ?? 'oneway', ...(product?.users ? { max_users: Number(users) } : {}), ...(start === 'paid' ? { months: Number(months) } : {}) }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['saas'] }); onClose(); },
+  });
   const field = (k: keyof typeof f, label: string, type = 'text') => (
     <div><label className="label" htmlFor={`new-${k}`}>{label}</label><input id={`new-${k}`} type={type} className="input" value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })}/></div>
   );
   return (
-    <Modal title="Nueva instalación" onClose={onClose}>
+    <Modal title={`Nueva instalación${product ? ` de ${product.name}` : ''}`} onClose={onClose}>
       <form className="space-y-4" onSubmit={e => { e.preventDefault(); create.mutate(); }}>
-        <p className="text-sm text-gray-600">Se crea al momento, sin pasar por el formulario ni confirmar el correo. El titular recibe el correo de bienvenida con su acceso y empieza la prueba.</p>
+        <p className="text-sm text-gray-600">Se crea al momento, sin pasar por el formulario ni confirmar el correo. El titular recibe el correo de bienvenida con su acceso.</p>
         {field('name', 'Nombre del titular')}{field('company', 'Empresa')}{field('email', 'Correo', 'email')}{field('phone', 'Teléfono (opcional)', 'tel')}
+        {product?.users && (
+          <div><label className="label" htmlFor="new-users">Usuarios incluidos en la licencia</label><input id="new-users" type="number" min={1} max={500} className="input w-28" value={users} onChange={e => setUsers(e.target.value)}/><p className="text-xs text-gray-500 mt-1">La instalación no deja crear más usuarios que estos. Se puede cambiar después.</p></div>
+        )}
+        <fieldset>
+          <legend className="label">Cómo empieza</legend>
+          <label className="flex items-start gap-2 text-sm text-gray-700 mb-2"><input type="radio" name="new-start" className="mt-1" checked={start === 'paid'} onChange={() => setStart('paid')}/><span>Ya pagada: licencia activa durante <input aria-label="Meses pagados" type="number" min={1} max={36} className="input mx-1" style={{ width: '4.5rem', display: 'inline-block', padding: '0.25rem 0.5rem' }} value={months} onChange={e => { setMonths(e.target.value); setStart('paid'); }}/> meses, sin fecha de borrado</span></label>
+          <label className="flex items-start gap-2 text-sm text-gray-700"><input type="radio" name="new-start" className="mt-1" checked={start === 'trial'} onChange={() => setStart('trial')}/><span>En prueba de {product?.trial_days ?? 14} días: si no contrata, se bloquea y se borran sus datos</span></label>
+        </fieldset>
         {create.isError && <p className="text-red-600 text-sm" role="alert">{errorText(create.error)}</p>}
         <div className="flex justify-end gap-3 pt-1">
           <button type="button" onClick={onClose} className="btn-ghost">Cancelar</button>
@@ -142,7 +173,8 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery<{ instance: Instance; events: any[]; payments: any[]; server: any }>({ queryKey: ['saas', id], queryFn: () => api.get(`/saas/${id}`).then(r => r.data), refetchInterval: 15000 });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [panel, setPanel] = useState<'' | 'activate' | 'extend' | 'delete'>('');
+  const [panel, setPanel] = useState<'' | 'activate' | 'extend' | 'delete' | 'users'>('');
+  const [seats, setSeats] = useState('');
   const [months, setMonths] = useState('1'); const [until, setUntil] = useState(''); const [days, setDays] = useState('7');
   const [confirm, setConfirm] = useState(''); const [notify, setNotify] = useState(true);
 
@@ -170,6 +202,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <Modal title={i.company || i.slug} onClose={onClose} wide>
       <div className="flex flex-wrap items-center gap-3 mb-4">
+        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-900 text-white">{i.product === 'wayp' ? 'Wayp' : 'OneWay'}</span>
         <Badge status={i.status}/><Remaining i={i}/>
         {i.stopped && <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Parada</span>}
         {i.url && <a href={i.url} target="_blank" rel="noreferrer" className="text-sm text-gray-500 hover:underline inline-flex items-center gap-1 ml-auto">{i.url.replace('https://', '')}<ExternalLink size={13}/></a>}
@@ -184,6 +217,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
         <div><dt className="text-gray-400 text-xs">Teléfono</dt><dd className="text-gray-900">{i.phone ?? '—'}</dd></div>
         <div><dt className="text-gray-400 text-xs">Alta</dt><dd className="text-gray-900">{fmt(i.created_at, true)} · {i.source === 'panel' ? 'desde el panel' : 'formulario'}</dd></div>
         <div><dt className="text-gray-400 text-xs">Licencia</dt><dd className="text-gray-900">{i.license_kind === 'trial' ? 'Prueba' : i.license_kind === 'subscription' ? 'Suscripción' : '—'}{i.license_valid_until ? ` hasta el ${fmt(i.license_valid_until, true)}` : ''}</dd></div>
+        {i.product === 'wayp' && <div><dt className="text-gray-400 text-xs">Usuarios en la licencia</dt><dd className="text-gray-900">{i.max_users ?? 2}</dd></div>}
         <div><dt className="text-gray-400 text-xs">Borrado previsto</dt><dd className={i.delete_after && i.license_kind === 'trial' ? 'text-red-600 font-medium' : 'text-gray-900'}>{i.delete_after && i.license_kind === 'trial' ? fmt(i.delete_after, true) : 'No'}</dd></div>
         {data.server && <div className="col-span-2"><dt className="text-gray-400 text-xs">Servidor</dt><dd className="text-gray-900 inline-flex items-center gap-1.5"><Server size={14} className="text-gray-400"/>{data.server.containers_running ?? 0} de {data.server.containers_total ?? 0} servicios en marcha · {data.server.disk_mb ?? 0} MB en disco{data.server.step && data.server.status !== 'ready' ? ` · paso «${data.server.step}»` : ''}</dd></div>}
         {i.client_id && <div className="col-span-2"><dt className="text-gray-400 text-xs">Cliente en factuIGN</dt><dd><Link to={`/clients/${i.client_id}`} className="text-[color:var(--primary)] hover:underline">Abrir su ficha y sus facturas</Link></dd></div>}
@@ -193,6 +227,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="flex flex-wrap gap-2 mb-2">
           {usable && <Btn icon={LogIn} onClick={() => act('enter', 'Se ha abierto su plataforma en otra pestaña. El acceso queda anotado en el historial.', { open: true })}>Entrar en su plataforma</Btn>}
           {alive && i.status !== 'provisioning' && <Btn icon={KeyRound} onClick={() => setPanel(panel === 'activate' ? '' : 'activate')}>Activar licencia</Btn>}
+          {i.product === 'wayp' && alive && <Btn icon={Users} onClick={() => { setSeats(String(i.max_users ?? 2)); setPanel(panel === 'users' ? '' : 'users'); }}>Cambiar usuarios</Btn>}
           {['trial', 'expired'].includes(i.status) && i.license_kind === 'trial' && <Btn icon={CalendarPlus} onClick={() => setPanel(panel === 'extend' ? '' : 'extend')}>Ampliar prueba</Btn>}
           {['trial', 'active', 'expired'].includes(i.status) && <Btn icon={PauseCircle} onClick={() => act('suspend', 'Licencia desactivada: el cliente ve su instalación bloqueada. Sus datos se conservan.')}>Desactivar licencia</Btn>}
           {i.status === 'suspended' && <Btn icon={PlayCircle} onClick={() => act('resume', 'Licencia reactivada.')}>Reactivar licencia</Btn>}
@@ -211,6 +246,13 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
           <div><label className="label" htmlFor="act-until">o hasta el día</label><input id="act-until" type="date" className="input" value={until} onChange={e => setUntil(e.target.value)}/></div>
           <button type="submit" disabled={run.isPending} className="btn-primary">Activar</button>
           <p className="text-xs text-gray-500 basis-full">Úsalo cuando cobres por otra vía (transferencia, cortesía). Con Stripe la licencia se renueva sola con cada cuota. Al activarla desaparece la fecha de borrado.</p>
+        </form>
+      )}
+      {panel === 'users' && (
+        <form className="mt-3 p-4 rounded-xl border border-gray-200 bg-gray-50 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); act('users', 'Tope de usuarios cambiado. La instalación recibe la licencia nueva en unos segundos.', { body: { max_users: Number(seats) } }); }}>
+          <div><label className="label" htmlFor="seat-n">Usuarios incluidos</label><input id="seat-n" type="number" min={1} max={500} className="input w-24" value={seats} onChange={e => setSeats(e.target.value)}/></div>
+          <button type="submit" disabled={run.isPending} className="btn-primary">Guardar</button>
+          <p className="text-xs text-gray-500 basis-full">El tope va dentro de la licencia. Si lo bajas por debajo de los usuarios que ya tiene, conserva los que hay pero no puede crear ni reactivar ninguno. La cuota de Stripe no cambia sola.</p>
         </form>
       )}
       {panel === 'extend' && (
@@ -282,9 +324,11 @@ function PriceField({ id, label, value, onChange, placeholder, hint }: { id: str
   );
 }
 
-function PriceCard() {
+function PriceCard({ product }: { product?: ProductInfo }) {
   const qc = useQueryClient();
-  const { data, error } = useQuery<Price>({ queryKey: ['saas-price'], queryFn: () => api.get('/saas/price').then(r => r.data), retry: false });
+  const pk = product?.key ?? 'oneway', pname = product?.name ?? 'OneWay', sug = product?.suggested ?? { month: '99', year: '950', setup: '350' };
+  const key = ['saas-price', pk], params = { product: pk };
+  const { data, error } = useQuery<Price>({ queryKey: key, queryFn: () => api.get('/saas/price', { params }).then(r => r.data), retry: false });
   const [month, setMonth] = useState('');
   const [year, setYear] = useState('');
   const [setup, setSetup] = useState('');
@@ -292,31 +336,31 @@ function PriceCard() {
   const clear = () => { setMonth(''); setYear(''); setSetup(''); };
   const touch = (fn: (v: string) => void) => (v: string) => { fn(v); setDone(''); };
   const save = useMutation({
-    mutationFn: (body: Record<string, unknown>) => api.put('/saas/price', body).then(r => r.data as Price),
-    onSuccess: p => { qc.setQueryData(['saas-price'], p); clear(); setDone('Precios guardados.'); },
+    mutationFn: (body: Record<string, unknown>) => api.put('/saas/price', body, { params }).then(r => r.data as Price),
+    onSuccess: p => { qc.setQueryData(key, p); clear(); setDone('Precios guardados.'); },
   });
   const prepare = useMutation({
-    mutationFn: (body: Record<string, unknown>) => api.post('/saas/stripe-setup', body).then(r => r.data as Price),
-    onSuccess: p => { qc.setQueryData(['saas-price'], p); qc.invalidateQueries({ queryKey: ['saas'] }); clear(); setDone('Stripe está listo para cobrar.'); },
+    mutationFn: (body: Record<string, unknown>) => api.post('/saas/stripe-setup', body, { params }).then(r => r.data as Price),
+    onSuccess: p => { qc.setQueryData(key, p); qc.invalidateQueries({ queryKey: ['saas'] }); clear(); setDone('Stripe está listo para cobrar.'); },
   });
   if (error || !data) return null;
-  const title = <h2 className="font-semibold text-gray-900 flex items-center gap-2"><CreditCard size={16} style={{ color: 'var(--primary)' }}/>Precios de la suscripción</h2>;
+  const title = <h2 className="font-semibold text-gray-900 flex items-center gap-2"><CreditCard size={16} style={{ color: 'var(--primary)' }}/>Precios de la suscripción de {pname}</h2>;
 
   // Stripe sin preparar: se crean el producto, las cuotas y el aviso de pagos con un clic.
   if (!data.configured || !data.webhook) {
     if (!data.configured && !data.can_setup) return null; // falta la clave de Stripe: lo dice «Puesta en marcha»
-    const m = month || '99', y = year || '950', st = setup || '350';
+    const m = month || sug.month, y = year || sug.year, st = setup || sug.setup;
     const valid = data.configured || (okAmount(m, 1) && okAmount(y, 1) && okAmount(st, 0));
     return (
       <section className="card p-5 mb-5">
         {title}
         <p className="text-sm text-gray-600 mt-1">{data.configured ? 'Falta conectar el aviso de pagos de Stripe: sin él, un pago no activa la licencia.' : 'Todavía no se puede cobrar en línea. Indica los precios y se crea todo en tu cuenta de Stripe.'}</p>
-        <form className="mt-4" onSubmit={e => { e.preventDefault(); if (valid && window.confirm(data.configured ? '¿Crear en tu cuenta de Stripe el aviso de pagos hacia este programa?' : `¿Crear en tu cuenta de Stripe el producto «OneWay» con ${m} al mes y ${y} al año, y el aviso de pagos? Se hace en la cuenta de Stripe que tienes conectada.`)) prepare.mutate({ amount: m, year: y, setup: st }); }}>
+        <form className="mt-4" onSubmit={e => { e.preventDefault(); if (valid && window.confirm(data.configured ? '¿Crear en tu cuenta de Stripe el aviso de pagos hacia este programa?' : `¿Crear en tu cuenta de Stripe el producto «${pname}» con ${m} al mes y ${y} al año, y el aviso de pagos? Se hace en la cuenta de Stripe que tienes conectada.`)) prepare.mutate({ amount: m, year: y, setup: st }); }}>
           {!data.configured && (
             <div className="grid sm:grid-cols-3 gap-3 mb-4">
-              <PriceField id="saas-m" label="Cuota al mes" value={month} onChange={touch(setMonth)} placeholder="99"/>
-              <PriceField id="saas-y" label="Cuota al año" value={year} onChange={touch(setYear)} placeholder="950"/>
-              <PriceField id="saas-s" label="Configuración inicial (una vez)" value={setup} onChange={touch(setSetup)} placeholder="350" hint="0 = no se cobra"/>
+              <PriceField id="saas-m" label="Cuota al mes" value={month} onChange={touch(setMonth)} placeholder={sug.month}/>
+              <PriceField id="saas-y" label="Cuota al año" value={year} onChange={touch(setYear)} placeholder={sug.year}/>
+              <PriceField id="saas-s" label="Configuración inicial (una vez)" value={setup} onChange={touch(setSetup)} placeholder={sug.setup} hint="0 = no se cobra"/>
             </div>
           )}
           <button type="submit" disabled={!valid || prepare.isPending} className="btn-primary">{prepare.isPending ? <Loader2 size={16} className="animate-spin"/> : <CreditCard size={16}/>} Preparar Stripe</button>
@@ -364,29 +408,50 @@ export default function SaasPage() {
   const [open, setOpen] = useState<string | null>(null);
   const [modal, setModal] = useState<'' | 'new' | 'form'>('');
   const [filter, setFilter] = useState<'live' | 'all'>('live');
+  const [tab, setTab] = useState<ProductKey>(() => (localStorage.getItem('saas_product') === 'wayp' ? 'wayp' : 'oneway'));
+  const pick = (k: ProductKey) => { setTab(k); localStorage.setItem('saas_product', k); };
 
   if (error) return <div className="p-6"><div className="card p-5 text-sm text-red-700" role="alert">{errorText(error)}</div></div>;
-  const all = data?.instances ?? [];
+  const products = data?.products ?? [];
+  const product = products.find(p => p.key === tab);
+  const everything = data?.instances ?? [];
+  const all = everything.filter(i => (i.product ?? 'oneway') === tab);
   const rows = filter === 'live' ? all.filter(i => i.status !== 'deleted') : all;
   const count = (s: string[]) => all.filter(i => s.includes(i.status)).length;
-  const ready = !!data && data.setup.table && data.setup.license_key && data.setup.provisioner && !!data.setup.domain;
-  const cap = data?.capacity;
+  const live = (k: ProductKey) => everything.filter(i => (i.product ?? 'oneway') === k && !['deleted'].includes(i.status)).length;
+  const ready = product ? product.ready : (!!data && data.setup.table && data.setup.license_key && data.setup.provisioner && !!data.setup.domain);
+  const cap = product ? product.capacity : data?.capacity;
+  const provOn = product ? product.provisioner : data?.setup.provisioner;
+  const trialDays = product?.trial_days ?? data?.setup.trial_days ?? 14;
 
   return (
     <div className="p-6">
       <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <div>
           <h1 className="text-xl font-bold text-gray-900">Licencias</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Instalaciones de clientes: pruebas de {data?.setup.trial_days ?? 14} días y suscripciones</p>
+          <p className="text-sm text-gray-500 mt-0.5">Instalaciones de clientes: pruebas de {trialDays} días y suscripciones</p>
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={() => setModal('form')} disabled={!ready} className="btn-outline"><Code2 size={16}/> Formulario para la web</button>
+          {tab === 'oneway' && <button type="button" onClick={() => setModal('form')} disabled={!ready} className="btn-outline"><Code2 size={16}/> Formulario para la web</button>}
           <button type="button" onClick={() => setModal('new')} disabled={!ready} className="btn-primary"><Plus size={16}/> Nueva instalación</button>
         </div>
       </div>
 
-      {data && <Setup s={data.setup}/>}
-      {data?.setup.table && <PriceCard/>}
+      {products.length > 1 && (
+        <div className="flex gap-2 mb-5" role="tablist" aria-label="Producto">
+          {products.map(p => (
+            <button key={p.key} type="button" role="tab" aria-selected={tab === p.key} onClick={() => pick(p.key)}
+              className={`text-sm px-4 py-2 rounded-xl border inline-flex items-center gap-2 ${tab === p.key ? 'font-semibold text-white border-transparent' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`} style={tab === p.key ? { background: 'var(--primary)' } : undefined}>
+              {p.name}
+              <span className={`text-xs px-1.5 py-0.5 rounded-full ${tab === p.key ? 'bg-white/25' : 'bg-gray-100 text-gray-500'}`}>{live(p.key)}</span>
+              {!p.ready && <span className={`text-xs ${tab === p.key ? 'text-white/80' : 'text-amber-600'}`}>sin configurar</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {data && <Setup s={data.setup} product={product}/>}
+      {data?.setup.table && <PriceCard key={tab} product={product}/>}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <div className="card p-4"><p className="text-xs text-gray-500">En prueba</p><p className="text-2xl font-bold text-gray-900">{count(['trial'])}</p></div>
@@ -398,7 +463,7 @@ export default function SaasPage() {
             <p className="text-2xl font-bold text-gray-900">{cap.instances}<span className="text-base font-medium text-gray-400"> de {cap.max_instances}</span></p>
             <div className="h-1.5 rounded-full bg-gray-100 mt-2 overflow-hidden" role="progressbar" aria-valuenow={cap.instances} aria-valuemin={0} aria-valuemax={cap.max_instances} aria-label="Plazas ocupadas"><div className="h-full rounded-full" style={{ width: `${Math.min(100, (cap.instances / Math.max(1, cap.max_instances)) * 100)}%`, background: cap.can_create ? 'var(--primary)' : '#dc2626' }}/></div>
             <p className="text-xs text-gray-400 mt-1">{(cap.mem_available_mb / 1024).toFixed(1)} GB de memoria y {(cap.disk_free_mb / 1024).toFixed(0)} GB de disco libres</p>
-          </>) : <p className="text-sm text-gray-400 mt-1">{data?.setup.provisioner ? 'No responde' : 'Sin configurar'}</p>}
+          </>) : <p className="text-sm text-gray-400 mt-1">{provOn ? 'No responde' : 'Sin configurar'}</p>}
         </div>
       </div>
 
@@ -415,7 +480,7 @@ export default function SaasPage() {
           </tr></thead>
           <tbody>
             {isLoading && <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400">Cargando…</td></tr>}
-            {!isLoading && rows.length === 0 && <tr><td colSpan={5} className="px-4 py-10 text-center text-gray-400">Todavía no hay instalaciones. Pega el formulario en tu web o crea una a mano.</td></tr>}
+            {!isLoading && rows.length === 0 && <tr><td colSpan={5} className="px-4 py-10 text-center text-gray-400">{tab === 'wayp' ? (ready ? 'Todavía no hay instalaciones de Wayp. Crea la primera con «Nueva instalación».' : 'Todavía no hay instalaciones de Wayp. Cuando el servidor de Wayp esté instalado y configurado, se dan de alta desde aquí.') : 'Todavía no hay instalaciones. Pega el formulario en tu web o crea una a mano.'}</td></tr>}
             {rows.map(i => (
               <tr key={i.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50 cursor-pointer" onClick={() => setOpen(i.id)}>
                 <td className="px-4 py-3">
@@ -435,7 +500,7 @@ export default function SaasPage() {
       </div>
 
       {open && <Detail id={open} onClose={() => setOpen(null)}/>}
-      {modal === 'new' && <NewInstance onClose={() => setModal('')}/>}
+      {modal === 'new' && <NewInstance product={product} onClose={() => setModal('')}/>}
       {modal === 'form' && data && <FormSnippet url={data.setup.form_url} onClose={() => setModal('')}/>}
     </div>
   );

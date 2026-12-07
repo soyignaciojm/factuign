@@ -39,7 +39,7 @@ function money(n: number, currency: string): string {
 }
 
 /** Página para elegir entre pago mensual y anual antes de ir al pago. Mismo aspecto cristal; sin emojis. */
-export function plansPage(opts: { color?: string; logo?: string; company: string; monthHref: string; yearHref: string; offer: { currency: string; month: number; year: number; setup_month: number; setup_year: number } }): string {
+export function plansPage(opts: { color?: string; logo?: string; brand?: string; company: string; monthHref: string; yearHref: string; offer: { currency: string; month: number; year: number; setup_month: number; setup_year: number } }): string {
   const color = /^#[0-9a-f]{6}$/i.test(opts.color ?? '') ? opts.color! : '#6366f1';
   const o = opts.offer, cur = o.currency;
   const saved = +(o.month * 12 - o.year).toFixed(2);
@@ -70,7 +70,7 @@ ul{list-style:none;margin:1rem 0 0;padding:0;font-size:.92rem;line-height:1.55;c
 .btn:hover{filter:brightness(1.06)}.btn:focus-visible{outline:3px solid ${color}88;outline-offset:2px}
 .foot{margin:1.3rem 0 0;text-align:center;color:#64748b;font-size:.82rem;line-height:1.6}
 </style></head><body><main>
-${opts.logo ? `<img class="logo" src="${esc(opts.logo)}" alt="OneWay" width="180" height="40">` : ''}
+${opts.logo ? `<img class="logo" src="${esc(opts.logo)}" alt="${esc(opts.brand ?? 'OneWay')}" width="180" height="40">` : (opts.brand ? `<p style="margin:0 0 1.2rem;text-align:center;font-weight:800;font-size:1.3rem;letter-spacing:-.01em;color:#0f172a">${esc(opts.brand)}</p>` : '')}
 <h1>Elige cómo pagar</h1>
 <p class="sub">${opts.company ? `Licencia para <strong>${esc(opts.company)}</strong>. ` : ''}Conservas todo lo que tienes en tu instalación.</p>
 <div class="grid">

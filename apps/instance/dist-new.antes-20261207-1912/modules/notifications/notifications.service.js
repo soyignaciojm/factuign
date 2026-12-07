@@ -1,0 +1,873 @@
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __decorate = (this && this.__decorate) || function (decorators, target, key, desc) {
+    var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
+    if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
+    else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
+    return c > 3 && r && Object.defineProperty(target, key, r), r;
+};
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __metadata = (this && this.__metadata) || function (k, v) {
+    if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
+};
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+var NotificationsService_1;
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.NotificationsService = void 0;
+const common_1 = require("@nestjs/common");
+const supabase_js_1 = require("@supabase/supabase-js");
+const config_1 = require("@nestjs/config");
+const nodemailer = __importStar(require("nodemailer"));
+const axios_1 = __importDefault(require("axios"));
+const meeting_report_1 = require("../reports/meeting-report");
+function photoSignature(companyName) {
+    const base = (process.env.APP_URL ?? '').replace(/\/$/, '');
+    const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const photo = base ? `<td style="padding-right:12px;vertical-align:middle"><img src="${base}/wa/foto.jpg" width="52" height="52" alt="Ignacio Jiménez" style="display:block;width:52px;height:52px;border-radius:50%;object-fit:cover"></td>` : '';
+    return `<table cellpadding="0" cellspacing="0" style="margin-top:4px"><tr>${photo}<td style="vertical-align:middle">
+    <p style="margin:0;color:#111827;font-size:14px;font-weight:600">Ignacio Jiménez</p>
+    ${companyName ? `<p style="margin:2px 0 0;color:#9ca3af;font-size:13px">${esc(companyName)}</p>` : ''}
+  </td></tr></table>`;
+}
+let NotificationsService = NotificationsService_1 = class NotificationsService {
+    config;
+    logger = new common_1.Logger(NotificationsService_1.name);
+    transporter = null;
+    constructor(config) {
+        this.config = config;
+        this.initTransporter();
+    }
+    initTransporter() {
+        const host = process.env.SMTP_HOST || this.config.get('SMTP_HOST');
+        const user = process.env.SMTP_USER || this.config.get('SMTP_USER');
+        const pass = process.env.SMTP_PASS || this.config.get('SMTP_PASS');
+        if (!host || !user || !pass)
+            return;
+        const port = +(process.env.SMTP_PORT || this.config.get('SMTP_PORT') || '587');
+        this.transporter = nodemailer.createTransport({
+            host,
+            port,
+            secure: port === 465,
+            auth: { user, pass },
+            tls: { rejectUnauthorized: false },
+        });
+        const raw = this.transporter.sendMail.bind(this.transporter);
+        this.transporter.sendMail = async (mail) => raw(await this.brand(mail));
+        this.logger.log(`SMTP transporter inicializado: ${host}:${port} (secure=${port === 465})`);
+    }
+    brandColor = null;
+    async getBrandColor() {
+        if (this.brandColor && Date.now() - this.brandColor.at < 10 * 60000)
+            return this.brandColor.value || null;
+        try {
+            const url = process.env.SUPABASE_URL || this.config.get('SUPABASE_URL');
+            const key = process.env.SUPABASE_SERVICE_KEY || this.config.get('SUPABASE_SERVICE_KEY');
+            if (!url || !key)
+                return null;
+            const { data } = await (0, supabase_js_1.createClient)(url, key).from('tenants').select('primary_color').limit(1).single();
+            const value = /^#[0-9a-f]{6}$/i.test(String(data?.primary_color ?? '')) ? String(data.primary_color) : '';
+            this.brandColor = { value, at: Date.now() };
+            return value || null;
+        }
+        catch {
+            return null;
+        }
+    }
+    async brand(mail) {
+        let html = typeof mail?.html === 'string' ? mail.html : '';
+        if (!html)
+            return mail;
+        const color = await this.getBrandColor();
+        if (color)
+            html = html.replace(/#6366f1/gi, color);
+        if (!html.includes('/wa/foto.jpg')) {
+            const textSignature = /<p[^>]*>\s*Un saludo,\s*<br\s*\/?>\s*<strong[^>]*>([^<]*)<\/strong>\s*<\/p>/i;
+            const lastCell = /<\/td>\s*<\/tr>\s*<\/table>\s*<\/body>/i;
+            const rule = '<hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">';
+            if (textSignature.test(html)) {
+                html = html.replace(textSignature, (_m, company) => photoSignature(company.trim()));
+            }
+            else if (lastCell.test(html)) {
+                html = html.replace(lastCell, (m) => `${rule}${photoSignature('')}${m}`);
+            }
+            else if (/<\/body>/i.test(html)) {
+                html = html.replace(/<\/body>/i, `<div style="max-width:600px;margin:0 auto;padding:0 28px 24px">${rule}${photoSignature('')}</div></body>`);
+            }
+        }
+        return { ...mail, html };
+    }
+    getTransporter() {
+        if (!this.transporter)
+            this.initTransporter();
+        return this.transporter;
+    }
+    async sendInvoiceEmail(opts) {
+        if (!this.getTransporter()) {
+            this.logger.warn('SMTP no configurado — email no enviado');
+            return;
+        }
+        const label = opts.type === 'invoice' ? 'factura' : 'presupuesto';
+        const Label = label.charAt(0).toUpperCase() + label.slice(1);
+        const amount = new Intl.NumberFormat('es-ES', { style: 'currency', currency: opts.currency }).format(opts.total);
+        const color = opts.primaryColor ?? '#6366f1';
+        const attachments = [];
+        if (opts.pdfUrl) {
+            try {
+                const res = await axios_1.default.get(opts.pdfUrl, { responseType: 'arraybuffer', timeout: 15000 });
+                attachments.push({
+                    filename: `${opts.invoiceNumber}.pdf`,
+                    content: Buffer.from(res.data),
+                    contentType: 'application/pdf',
+                });
+            }
+            catch (e) {
+                this.logger.warn(`No se pudo adjuntar PDF: ${e.message}`);
+            }
+        }
+        const payBtn = opts.portalLink
+            ? `<a href="${opts.portalLink}" style="display:inline-block;background:${color};color:#ffffff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;margin-top:8px">Ver y pagar factura →</a>`
+            : '';
+        const html = `
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 16px">
+    <tr><td align="center">
+      <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
+
+        <!-- Cabecera -->
+        <tr><td style="background:${color};border-radius:12px 12px 0 0;padding:28px 36px">
+          <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">${opts.companyName}</p>
+          <h1 style="margin:6px 0 0;color:#ffffff;font-size:22px;font-weight:700">${Label} ${opts.invoiceNumber}</h1>
+        </td></tr>
+
+        <!-- Cuerpo -->
+        <tr><td style="background:#ffffff;padding:36px;border-radius:0 0 12px 12px">
+          <p style="margin:0 0 16px;color:#374151;font-size:15px">Hola <strong>${opts.clientName}</strong>,</p>
+          <p style="margin:0 0 24px;color:#374151;font-size:15px;line-height:1.6">
+            Te adjuntamos tu <strong>${label} ${opts.invoiceNumber}</strong> por un importe de
+            <strong style="color:${color}">${amount}</strong>.
+            ${opts.pdfUrl ? 'Encontrarás el PDF adjunto a este correo.' : ''}
+          </p>
+
+          ${payBtn ? `
+          <table cellpadding="0" cellspacing="0" style="margin:0 0 28px">
+            <tr><td style="border-radius:8px">${payBtn}</td></tr>
+          </table>
+          <p style="margin:0 0 24px;color:#6b7280;font-size:13px">
+            Desde el portal puedes ver la factura, descargarla en PDF e realizar el pago con tarjeta de forma segura.
+          </p>
+          ` : ''}
+
+          <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
+          <p style="margin:0;color:#9ca3af;font-size:13px">
+            Un saludo,<br>
+            <strong style="color:#374151">${opts.companyName}</strong>
+          </p>
+        </td></tr>
+
+        <!-- Footer -->
+        <tr><td style="padding:20px 0;text-align:center">
+          <p style="margin:0;color:#9ca3af;font-size:12px">Este correo ha sido enviado automáticamente. Por favor no respondas a este mensaje.</p>
+        </td></tr>
+
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+        await this.send(opts.to, `${Label} ${opts.invoiceNumber} — ${opts.companyName}`, html, attachments);
+        this.logger.log(`Invoice email → ${opts.to} (${opts.invoiceNumber})`);
+    }
+    async sendQuoteEmail(opts) {
+        if (!this.getTransporter()) {
+            this.logger.warn('SMTP no configurado — email de presupuesto no enviado');
+            return;
+        }
+        const amount = new Intl.NumberFormat('es-ES', { style: 'currency', currency: opts.currency }).format(opts.total);
+        const color = opts.primaryColor ?? '#6366f1';
+        const payBtn = opts.portalLink
+            ? `<a href="${opts.portalLink}" style="display:inline-block;background:${color};color:#ffffff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;margin-top:8px">Ver y aceptar presupuesto →</a>`
+            : '';
+        const html = `
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 16px">
+    <tr><td align="center">
+      <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
+        <tr><td style="background:${color};border-radius:12px 12px 0 0;padding:28px 36px">
+          <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">${opts.companyName}</p>
+          <h1 style="margin:6px 0 0;color:#ffffff;font-size:22px;font-weight:700">Presupuesto ${opts.quoteNumber}</h1>
+        </td></tr>
+        <tr><td style="background:#ffffff;padding:36px;border-radius:0 0 12px 12px">
+          <p style="margin:0 0 16px;color:#374151;font-size:15px">Hola <strong>${opts.clientName}</strong>,</p>
+          <p style="margin:0 0 24px;color:#374151;font-size:15px;line-height:1.6">
+            Te enviamos el presupuesto <strong>${opts.quoteNumber}</strong> por un importe de
+            <strong style="color:${color}">${amount}</strong>.
+            ${opts.pdfUrl ? 'Encontrarás el documento PDF adjunto a este correo.' : ''}
+          </p>
+          <p style="margin:0 0 20px;color:#374151;font-size:15px;line-height:1.6">
+            Puedes revisarlo en detalle y <strong>aceptarlo digitalmente</strong> desde el siguiente botón.
+            Tu aceptación quedará registrada con fecha, hora y firma electrónica.
+          </p>
+          ${payBtn ? `
+          <table cellpadding="0" cellspacing="0" style="margin:0 0 28px">
+            <tr><td style="border-radius:8px">${payBtn}</td></tr>
+          </table>` : ''}
+          <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
+          <p style="margin:0;color:#9ca3af;font-size:13px">Un saludo,<br><strong style="color:#374151">${opts.companyName}</strong></p>
+        </td></tr>
+        <tr><td style="padding:20px 0;text-align:center">
+          <p style="margin:0;color:#9ca3af;font-size:12px">Este correo ha sido enviado automáticamente. Por favor no respondas a este mensaje.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+        const attachments = [];
+        if (opts.pdfUrl) {
+            try {
+                const res = await axios_1.default.get(opts.pdfUrl, { responseType: 'arraybuffer', timeout: 15000 });
+                attachments.push({
+                    filename: `${opts.quoteNumber}.pdf`,
+                    content: Buffer.from(res.data),
+                    contentType: 'application/pdf',
+                });
+            }
+            catch (e) {
+                this.logger.warn(`No se pudo adjuntar PDF del presupuesto: ${e.message}`);
+            }
+        }
+        await this.send(opts.to, `Presupuesto ${opts.quoteNumber} — ${opts.companyName}`, html, attachments);
+        this.logger.log(`Quote email → ${opts.to} (${opts.quoteNumber})`);
+    }
+    async sendQuoteAcceptedEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const color = opts.primaryColor ?? '#6366f1';
+        const fecha = new Date(opts.acceptedAt).toLocaleString('es-ES', { dateStyle: 'full', timeStyle: 'medium' });
+        const html = `
+<!DOCTYPE html><html lang="es">
+<head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 16px">
+<tr><td align="center">
+<table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
+  <tr><td style="background:${color};border-radius:12px 12px 0 0;padding:28px 36px">
+    <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase">Firma digital recibida</p>
+    <h1 style="margin:6px 0 0;color:#fff;font-size:22px;font-weight:700">✓ Presupuesto aceptado</h1>
+  </td></tr>
+  <tr><td style="background:#fff;padding:36px;border-radius:0 0 12px 12px">
+    <p style="margin:0 0 20px;color:#374151;font-size:15px">
+      El cliente <strong>${opts.clientName}</strong> ha aceptado el presupuesto
+      <strong>${opts.quoteNumber}</strong> mediante firma digital.
+    </p>
+    <div style="background:#f9fafb;border-radius:10px;padding:20px;border:1px solid #e5e7eb;margin-bottom:20px">
+      <p style="margin:0 0 8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af">Datos de la firma</p>
+      <table style="width:100%;font-size:14px">
+        <tr><td style="color:#6b7280;padding:4px 0;width:140px">Aceptado por:</td><td style="font-weight:600;color:#111827">${opts.clientName}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0">Presupuesto:</td><td style="font-family:monospace;color:#374151">${opts.quoteNumber}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0">Fecha y hora:</td><td style="color:#374151">${fecha}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0">IP registrada:</td><td style="font-family:monospace;color:#374151">${opts.acceptedIp}</td></tr>
+      </table>
+    </div>
+    <p style="margin:0 0 4px;color:#374151;font-size:14px">Puedes convertirlo en factura desde el panel de Presupuestos.</p>
+    <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
+    <p style="margin:0;color:#9ca3af;font-size:13px">${opts.companyName}</p>
+  </td></tr>
+</table>
+</td></tr>
+</table>
+</body></html>`;
+        await this.send(opts.to, `✓ ${opts.quoteNumber} aceptado por ${opts.clientName}`, html);
+        this.logger.log(`Quote accepted email → ${opts.to} (${opts.quoteNumber})`);
+    }
+    async sendCallEmail(opts) {
+        const transporter = this.getTransporter();
+        if (!transporter) {
+            this.logger.warn(`SMTP no disponible — correo de cita no enviado a ${opts.to}`);
+            return false;
+        }
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.primaryColor ?? '#6366f1';
+        const inPerson = opts.mode === 'in_person';
+        const what = inPerson ? 'cita' : 'videollamada';
+        const h = Number.isFinite(opts.hours) && opts.hours >= 1 ? Math.round(opts.hours) : 1;
+        const inHours = h === 1 ? 'una hora' : `${h} horas`;
+        const head = {
+            confirm: inPerson ? 'Cita confirmada' : 'Videollamada confirmada',
+            day_before: `Mañana tenemos la ${what}`,
+            hour_before: `La ${what} empieza en ${inHours}`,
+        }[opts.kind];
+        const intro = {
+            confirm: `Queda confirmada nuestra ${what} para el <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+            day_before: `Te recuerdo que tenemos la ${what} el <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+            hour_before: `En ${inHours} empezamos: <strong>${esc(opts.when)}</strong> (hora de Madrid).`,
+        }[opts.kind];
+        const where = inPerson
+            ? (opts.address ? `<p style="margin:0 0 18px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${color};border-radius:6px"><strong>Dirección:</strong> ${esc(opts.address)}</p>` : '')
+            : (opts.meetLink ? `<p style="margin:0 0 8px"><a href="${esc(opts.meetLink)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:8px">Entrar a la videollamada</a></p>
+  <p style="margin:0 0 18px;color:#6b7280;font-size:13px">O copia este enlace: ${esc(opts.meetLink)}</p>` : '<p style="margin:0 0 18px">Te enviaremos el enlace para conectarte antes de la reunión.</p>');
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <h1 style="margin:0;color:#fff;font-size:20px">${head}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:15px;line-height:1.55">
+  <p style="margin:0 0 12px">Hola${opts.name ? ` ${esc(opts.name)}` : ''},</p>
+  <p style="margin:0 0 18px">${intro}${opts.subject ? ` Hablaremos de: ${esc(opts.subject)}.` : ''}</p>
+  ${where}
+  <p style="margin:0;color:#6b7280;font-size:13px">Si necesitas cambiar la hora, responde a este correo o escríbeme por WhatsApp.</p>
+  <hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">
+  ${photoSignature(opts.companyName)}
+</td></tr></table></body></html>`;
+        const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+        const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+        try {
+            await transporter.sendMail({ from: { name: 'Ignacio Jiménez', address }, to: opts.to, subject: `${head} · ${opts.when}`, html });
+            this.logger.log(`Call email (${opts.kind}) → ${opts.to}`);
+            return true;
+        }
+        catch (err) {
+            this.logger.error(`Call email to ${opts.to}: ${err.message}`);
+            return false;
+        }
+    }
+    async sendOwnerAppointmentEmail(opts) {
+        if (!this.getTransporter()) {
+            this.logger.warn('Correo saliente sin configurar: aviso de cita no enviado');
+            return false;
+        }
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = (await this.getBrandColor()) ?? '#6366f1';
+        const row = (k, v) => v ? `<tr><td style="padding:4px 14px 4px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${k}</td><td style="padding:4px 0;color:#111827">${v}</td></tr>` : '';
+        const title = opts.kind === 'new' ? `Cita nueva: ${esc(opts.who)}` : `${esc(opts.who)} quiere cambiar su cita`;
+        const intro = opts.kind === 'new'
+            ? 'Se ha confirmado una cita por WhatsApp. Ya está en tu Google Calendar.'
+            : 'Ha pulsado «Cambiar cita». La hora ha quedado libre en tu Google Calendar y se le han ofrecido otros huecos; si elige uno, recibirás el aviso de la cita nueva.';
+        const body = `<p style="margin:0 0 14px">${intro}</p>
+  <table cellpadding="0" cellspacing="0" style="font-size:14px">
+    ${row(opts.kind === 'new' ? 'Cuándo' : 'Cita que deja', `<strong>${esc(opts.when)}</strong>`)}
+    ${row('Tipo', opts.mode === 'in_person' ? 'Presencial' : 'En línea')}
+    ${row(opts.mode === 'in_person' ? 'Dirección' : 'Enlace', opts.kind === 'new' ? esc(opts.where) : '')}
+    ${row('Motivo', esc(opts.subject))}
+    ${row('Teléfono', esc(opts.phone))}
+  </table>`;
+        const html = this.agentNotice(color, 'Agenda', title, body, esc(opts.inboxUrl));
+        await this.send(opts.to, opts.kind === 'new' ? `Cita nueva: ${opts.who} · ${opts.when}` : `Cambio de cita: ${opts.who} · ${opts.when}`, html);
+        return true;
+    }
+    async sendHandoffEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.primaryColor ?? '#6366f1';
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">WhatsApp</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">Tengo dudas con lo que plantea ${esc(opts.who)}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 12px">El agente no tiene claro qué hacer con lo que propone este contacto (no encaja en lo que sabe responder ni en los casos en los que puede dar cita). Le ha dicho que pasa nota al departamento y que os pondréis en contacto con él. Esto es lo que ha escrito:</p>
+  <blockquote style="margin:0 0 18px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${color};border-radius:6px;white-space:pre-wrap">${esc(opts.message)}</blockquote>
+  <p style="margin:0 0 18px;color:#6b7280">Teléfono: ${esc(opts.phone)}</p>
+  <a href="${esc(opts.inboxUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a>
+  <p style="margin:20px 0 0;color:#9ca3af;font-size:12px">El agente sigue activo en esa conversación. ${esc(opts.companyName)}</p>
+</td></tr></table></body></html>`;
+        await this.send(opts.to, `WhatsApp: dudas con lo que plantea ${opts.who}`, html, [], 'Ignacio Jiménez');
+        this.logger.log(`Handoff email → ${opts.to}`);
+    }
+    async sendTicketEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.primaryColor ?? '#6366f1';
+        const first = String(opts.clientName ?? '').trim().split(/\s+/)[0] ?? '';
+        const title = opts.toTeam ? `${esc(opts.clientName)} ha escrito en un ticket` : 'Hemos respondido a tu consulta';
+        const intro = opts.toTeam ? 'El cliente ha escrito desde su portal:' : `Hola${first ? ` ${esc(first)}` : ''}, esta es nuestra respuesta:`;
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Ticket nº ${opts.number}</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${title}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 6px;color:#6b7280">Asunto: <strong style="color:#111827">${esc(opts.subject)}</strong></p>
+  <p style="margin:0 0 12px">${intro}</p>
+  <blockquote style="margin:0 0 18px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${color};border-radius:6px;white-space:pre-wrap">${esc(opts.text)}</blockquote>
+  <a href="${esc(opts.link)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">${opts.toTeam ? 'Abrir el ticket' : 'Ver y responder'}</a>
+  <p style="margin:20px 0 0;color:#9ca3af;font-size:12px">${esc(opts.companyName)}</p>
+</td></tr></table></body></html>`;
+        await this.send(opts.to, opts.toTeam ? `Ticket nº ${opts.number}: ${opts.subject}` : `Respuesta a tu consulta: ${opts.subject}`, html, [], opts.toTeam ? 'Ignacio Jiménez' : undefined);
+        this.logger.log(`Ticket ${opts.number} → ${opts.to}`);
+    }
+    async sendCourseAccessEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.primaryColor ?? '#6366f1';
+        const first = String(opts.name ?? '').trim().split(/\s+/)[0] ?? '';
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Pago recibido</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">Ya tienes acceso a «${esc(opts.course)}»</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.6">
+  <p style="margin:0 0 12px">Hola${first ? ` ${esc(first)}` : ''}:</p>
+  <p style="margin:0 0 12px">Hemos recibido tu pago de <strong>${esc(opts.training)}</strong> y tu acceso al curso ya está activado.</p>
+  ${opts.courseUrl ? `<p style="margin:0 0 20px"><a href="${esc(opts.courseUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 24px;border-radius:8px">Entrar al curso</a></p>
+  <p style="margin:0 0 12px;color:#6b7280;font-size:13px">Si el botón no funciona, copia esta dirección en tu navegador:<br><a href="${esc(opts.courseUrl)}" style="color:${color}">${esc(opts.courseUrl)}</a></p>` : ''}
+  <p style="margin:0 0 12px">Entras con este mismo correo. Si es tu primera vez, recibirás aparte otro mensaje de la plataforma con tu contraseña; si no lo ves, mira en la carpeta de correo no deseado.</p>
+  <p style="margin:0 0 4px">Si tienes cualquier problema para entrar, responde a este correo.</p>
+  ${photoSignature(opts.companyName)}
+</td></tr></table></body></html>`;
+        await this.send(opts.to, `Ya tienes acceso a ${opts.course}`, html, [], 'Ignacio Jiménez');
+        this.logger.log(`Course access email → ${opts.to}`);
+    }
+    async sendTrainingReminderEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.primaryColor ?? '#6366f1';
+        const first = String(opts.name ?? '').trim().split(/\s+/)[0] ?? '';
+        const row = (label, value) => value ? `<tr><td style="padding:6px 16px 6px 0;color:#6b7280;font-size:13px;vertical-align:top;white-space:nowrap">${label}</td><td style="padding:6px 0;color:#111827;font-size:14px;font-weight:600">${esc(value)}</td></tr>` : '';
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">${opts.kind === '2h' ? 'Empezamos en 2 horas' : 'Recordatorio'}</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(opts.training)}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.6">
+  <p style="margin:0 0 12px">Hola${first ? ` ${esc(first)}` : ''}:</p>
+  <p style="margin:0 0 16px">Te recuerdo que <strong>${esc(opts.training)}</strong> empieza <strong>${esc(opts.when)}</strong>.</p>
+  <table cellpadding="0" cellspacing="0" style="margin:0 0 18px">
+    ${row('Modalidad', opts.online ? 'Online' : 'Presencial')}
+    ${row('Hora', opts.time)}
+    ${row(opts.online ? 'Plataforma' : 'Lugar', opts.place)}
+  </table>
+  ${opts.link ? `<p style="margin:0 0 20px"><a href="${esc(opts.link)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 24px;border-radius:8px">${opts.online ? 'Entrar al curso' : 'Conectarme online'}</a></p>
+  <p style="margin:0 0 12px;color:#6b7280;font-size:13px">Si el botón no funciona, copia esta dirección en tu navegador:<br><a href="${esc(opts.link)}" style="color:${color}">${esc(opts.link)}</a></p>` : ''}
+  <p style="margin:0 0 4px">Si te surge cualquier imprevisto, responde a este correo o escríbeme por WhatsApp.</p>
+  <hr style="border:none;border-top:1px solid #e5e7eb;margin:22px 0 12px">
+  ${photoSignature(opts.companyName)}
+</td></tr></table></body></html>`;
+        await this.send(opts.to, `${opts.kind === '2h' ? 'En 2 horas' : 'Recordatorio'}: ${opts.training} empieza ${opts.when}`, html, [], 'Ignacio Jiménez');
+        this.logger.log(`Training reminder (${opts.kind}) → ${opts.to}`);
+    }
+    agentNotice(color, kicker, title, body, inboxUrl) {
+        return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">${kicker}</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${title}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  ${body}
+  <p style="margin:18px 0 0"><a href="${inboxUrl}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a></p>
+</td></tr></table></body></html>`;
+    }
+    async sendFollowupNoReplyEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const when = (iso) => iso ? new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '—';
+        const body = `<p style="margin:0 0 12px">Le pasé la información que pidió, al día siguiente le pregunté si la había visto y <strong>no ha contestado</strong>${opts.delivered ? '' : ' (el mensaje de seguimiento no se pudo entregar por WhatsApp)'}.</p>
+  <table cellpadding="0" cellspacing="0" style="font-size:14px;margin:0 0 6px">
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Quién</td><td style="padding:5px 0;font-weight:600;color:#111827">${esc(opts.who)} · ${esc(opts.phone)}</td></tr>
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Qué pidió</td><td style="padding:5px 0">${esc(opts.asked) || '—'}</td></tr>
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Cuándo</td><td style="padding:5px 0">${esc(when(opts.askedAt))}</td></tr>
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Enlace enviado</td><td style="padding:5px 0;word-break:break-all">${esc(opts.link) || '—'}</td></tr>
+    <tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">Seguimiento</td><td style="padding:5px 0">${esc(when(opts.followupAt))}</td></tr>
+  </table>`;
+        await this.send(opts.to, `Sin respuesta al seguimiento: ${opts.who}`, this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · seguimiento', `${esc(opts.who)} no ha contestado`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+        this.logger.log(`Followup no-reply email → ${opts.to}`);
+    }
+    async sendPhoneCallRequestEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.primaryColor ?? '#6366f1';
+        const tel = (p) => `<a href="tel:${esc(p.replace(/[^\d+]/g, ''))}" style="color:${color};font-weight:700;text-decoration:none">${esc(p)}</a>`;
+        const day = (iso) => iso ? new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric', month: 'short' }) : '';
+        const row = (l, v) => v ? `<tr><td style="padding:5px 14px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">${l}</td><td style="padding:5px 0">${v}</td></tr>` : '';
+        const others = opts.pending.length ? `<p style="margin:20px 0 6px;font-weight:700;color:#111827">Otras llamadas que siguen pendientes (${opts.pending.length})</p>
+  <table cellpadding="0" cellspacing="0" style="font-size:13px;width:100%">${opts.pending.map(p => `<tr style="border-top:1px solid #e5e7eb"><td style="padding:7px 8px 7px 0;font-weight:600">${esc(p.who)}</td><td style="padding:7px 8px;white-space:nowrap">${tel(p.phone)}</td><td style="padding:7px 8px;color:#374151">${esc(p.about)}</td><td style="padding:7px 0 7px 8px;color:#6b7280;white-space:nowrap">${esc(day(p.at))}</td></tr>`).join('')}</table>` : '';
+        const body = `<p style="margin:0 0 12px">Quiere que le concretes por teléfono lo de una formación. Le he dicho que le llamas tú.</p>
+  <table cellpadding="0" cellspacing="0" style="font-size:14px">
+    ${row('Quién', `<strong style="color:#111827">${esc(opts.who)}</strong>${opts.isClient ? ' · ya es cliente' : ''}`)}
+    ${row('Teléfono', tel(opts.phone))}
+    ${row('Correo', opts.email ? `<a href="mailto:${esc(opts.email)}" style="color:${color}">${esc(opts.email)}</a>` : '<span style="color:#b45309">No lo ha dado</span>')}
+    ${row('Empresa', esc(opts.company))}
+    ${row('Qué necesita', esc(opts.about))}
+    ${row('Cuándo llamarle', esc(opts.when) || 'No lo ha dicho')}
+  </table>${others}
+  <p style="margin:16px 0 0;color:#6b7280;font-size:12px">Cuando le hayas llamado, márcalo en la conversación («Ya le he llamado») y dejará de salir como pendiente.</p>`;
+        await this.send(opts.to, `Llamar por teléfono: ${opts.who}${opts.when ? ` (${opts.when})` : ''}`, this.agentNotice(color, 'WhatsApp · llamada pendiente', `Llamar a ${esc(opts.who)}`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+        this.logger.log(`Phone call request email → ${opts.to}`);
+    }
+    async sendReplyEmail(opts) {
+        const transporter = this.getTransporter();
+        if (!transporter)
+            return { ok: false, error: 'El correo saliente (SMTP) no está configurado.' };
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const paragraphs = String(opts.text ?? '').trim().split(/\n{2,}/).map(p => `<p style="margin:0 0 14px">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2937;font-size:15px;line-height:1.6">
+<div style="max-width:640px">${paragraphs}
+<div style="margin-top:22px">${photoSignature('')}</div></div></body></html>`;
+        const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+        const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+        const mail = {
+            from: { name: process.env.SMTP_FROM_NAME || 'Ignacio Jiménez', address }, to: opts.to, subject: opts.subject, html, text: String(opts.text ?? '').trim(),
+            ...(opts.inReplyTo ? { inReplyTo: opts.inReplyTo, references: [opts.references, opts.inReplyTo].filter(Boolean).join(' ') } : {}),
+        };
+        try {
+            const info = await transporter.sendMail(mail);
+            let raw;
+            try {
+                const MailComposer = require('nodemailer/lib/mail-composer');
+                raw = await new MailComposer({ ...(await this.brand(mail)), messageId: info?.messageId, date: new Date() }).compile().build();
+            }
+            catch { }
+            this.logger.log(`Reply email → ${opts.to}`);
+            return { ok: true, raw, messageId: info?.messageId };
+        }
+        catch (err) {
+            this.logger.error(`Reply email to ${opts.to}: ${err.message}`);
+            return { ok: false, error: err.message };
+        }
+    }
+    async sendNoContactEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const day = (iso) => iso ? new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'long' }) : 'nunca';
+        const n = opts.clients.length;
+        const rows = opts.clients.map(c => `<tr style="border-top:1px solid #e5e7eb;vertical-align:top">
+      <td style="padding:10px 8px 10px 0"><a href="${esc(opts.appUrl)}/clients/${esc(c.id)}" style="color:#111827;font-weight:700;text-decoration:none">${esc(c.name)}</a>${c.company ? `<br><span style="color:#6b7280;font-size:12px">${esc(c.company)}</span>` : ''}
+        <br><span style="color:#6b7280;font-size:12px">${[c.phone, c.email].filter(Boolean).map(esc).join(' · ')}</span></td>
+      <td style="padding:10px 8px;white-space:nowrap"><span style="display:inline-block;background:#fee2e2;color:#b91c1c;font-weight:700;font-size:12px;padding:3px 8px;border-radius:999px">${c.days} días sin responder</span></td>
+      <td style="padding:10px 0 10px 8px;color:#374151;font-size:13px">${c.attempts} ${c.attempts === 1 ? 'intento' : 'intentos'} por ${esc(c.channels.join(' y '))}<br><span style="color:#6b7280">Último intento: ${esc(day(c.last_attempt))} · Su última respuesta: ${esc(day(c.last_reply))}</span></td></tr>`).join('');
+        const body = n
+            ? `<p style="margin:0 0 14px">${n === 1 ? 'Este cliente no ha contestado' : `Estos ${n} clientes no han contestado`} ni por WhatsApp ni por correo desde hace una semana o más:</p>
+  <table cellpadding="0" cellspacing="0" width="100%" style="font-size:14px">${rows}</table>
+  <p style="margin:16px 0 0;color:#6b7280;font-size:12px">Salen de la lista solos en cuanto contestan. Si a alguno ya no hay que perseguirle, márcalo como «Congelado» o «No quiere la formación» en su ficha.</p>`
+            : '<p style="margin:0">Esta semana no hay ningún cliente en «no contacto».</p>';
+        const color = opts.primaryColor ?? '#6366f1';
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;margin:0 auto"><tr><td style="background:#b91c1c;border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Resumen semanal</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${n ? `${n} ${n === 1 ? 'cliente' : 'clientes'} en NO CONTACTO` : 'Ningún cliente en no contacto'}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  ${body}
+  <p style="margin:18px 0 0"><a href="${esc(opts.appUrl)}/clients" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Ver clientes</a></p>
+</td></tr></table></body></html>`;
+        await this.send(opts.to, n ? `NO CONTACTO: ${n} ${n === 1 ? 'cliente no responde' : 'clientes no responden'}` : 'NO CONTACTO: ninguno esta semana', html, [], 'Ignacio Jiménez');
+        this.logger.log(`No-contact weekly email → ${opts.to} (${n})`);
+    }
+    async sendSecurityAlertEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const blocked = opts.kind === 'blocked';
+        const body = `<p style="margin:0 0 12px"><strong>${esc(opts.reason)}.</strong></p>
+  <p style="margin:0 0 12px">${blocked
+            ? 'He bloqueado a este número: el agente ya no le contesta. Sus mensajes siguen llegando a la bandeja. Si ha sido un error, vuelve a activar el agente en su conversación y quedará desbloqueado.'
+            : 'Le he dicho que un responsable se pondrá en contacto con él y no le he dado ningún dato. Sin verificación el agente no enseña facturas ni presupuestos; podrá volver a intentarlo dentro de una hora.'}</p>
+  ${opts.detail ? `<blockquote style="margin:0 0 6px;padding:12px 16px;background:#f9fafb;border-left:3px solid #dc2626;border-radius:6px;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">${esc(opts.detail)}</blockquote>` : ''}
+  <p style="margin:8px 0 0;color:#6b7280">${esc(opts.who)} · ${esc(opts.phone)} · ${opts.isClient ? 'es cliente' : 'no es cliente'}</p>`;
+        await this.send(opts.to, blocked ? `Contacto bloqueado en WhatsApp: ${opts.who}` : `No se ha podido verificar a ${opts.who}`, this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · seguridad', blocked ? `He bloqueado a ${esc(opts.who)}` : `${esc(opts.who)} no ha podido verificarse`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+        this.logger.log(`Security alert (${opts.kind}) → ${opts.to}`);
+    }
+    async sendNoInterestEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const body = `<p style="margin:0 0 12px">Ha dicho que no le interesa${opts.about ? ` <strong>${esc(opts.about)}</strong>` : ''} y le he preguntado el motivo.</p>
+  <p style="margin:0 0 6px"><strong>Motivo:</strong> ${esc(opts.reason)}</p>
+  <blockquote style="margin:0 0 6px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${opts.primaryColor ?? '#6366f1'};border-radius:6px;white-space:pre-wrap">${esc(opts.detail)}</blockquote>
+  <p style="margin:8px 0 0;color:#6b7280">${esc(opts.who)} · ${esc(opts.phone)}</p>`;
+        await this.send(opts.to, `No le interesa (${opts.reason.toLowerCase()}): ${opts.who}`, this.agentNotice(opts.primaryColor ?? '#6366f1', 'WhatsApp · motivo', `Por qué no le interesa a ${esc(opts.who)}`, body, esc(opts.inboxUrl)), [], 'Ignacio Jiménez');
+        this.logger.log(`No-interest email → ${opts.to}`);
+    }
+    async sendEnrollmentEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.primaryColor ?? '#6366f1';
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Nueva inscripción por WhatsApp</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(opts.who)} se ha apuntado a «${esc(opts.training)}»</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 12px">El agente le ha dado de alta como alumno${opts.newClient ? ' y lo ha creado como cliente nuevo' : ''}.</p>
+  <p style="margin:0 0 12px">${opts.invoice ? `Se le ha enviado por correo la factura <strong>${esc(opts.invoice)}</strong> (${esc(opts.amount ?? '')}) con el enlace de pago. Todavía no ha pagado: la factura figura como enviada.` : 'La formación es gratuita: no se ha emitido factura.'}</p>
+  <p style="margin:0 0 18px;color:#6b7280">Teléfono: ${esc(opts.phone)}</p>
+  <a href="${esc(opts.projectUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Ver la formación</a>
+</td></tr></table></body></html>`;
+        await this.send(opts.to, `Inscripción: ${opts.who} → ${opts.training}`, html, [], 'Ignacio Jiménez');
+        this.logger.log(`Enrollment email → ${opts.to}`);
+    }
+    async sendNewLeadEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.primaryColor ?? '#6366f1';
+        const row = (label, value) => value
+            ? `<tr><td style="color:#6b7280;padding:4px 0;width:110px">${label}</td><td style="font-weight:600;color:#111827">${esc(value)}</td></tr>` : '';
+        const html = `
+<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 16px"><tr><td align="center">
+<table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
+  <tr><td style="background:${color};border-radius:12px 12px 0 0;padding:28px 36px">
+    <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase">WhatsApp</p>
+    <h1 style="margin:6px 0 0;color:#fff;font-size:22px;font-weight:700">Nuevo lead: ${esc(opts.name)}</h1>
+  </td></tr>
+  <tr><td style="background:#fff;padding:36px;border-radius:0 0 12px 12px">
+    <p style="margin:0 0 20px;color:#374151;font-size:15px">El agente de WhatsApp ha recogido los datos de una persona interesada ${opts.pending ? 'y los ha dejado en la ficha de la conversación.' : 'y ya es cliente.'}</p>
+    <div style="border-radius:10px;padding:14px 18px;margin-bottom:16px;font-size:14px;${opts.pending ? 'background:#fffbeb;border:1px solid #fde68a;color:#92400e' : opts.systemeOk ? 'background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46' : 'background:#fef2f2;border:1px solid #fecaca;color:#991b1b'}">
+      ${opts.pending
+            ? `<strong>Pendiente de convertir en cliente.</strong> No se ha enviado a Systeme.io: se enviará cuando lo conviertas desde la conversación.<br>Pipeline que propone el agente: <strong>${esc(opts.pipeline)}</strong>`
+            : opts.systemeOk
+                ? `<strong>Enviado a Systeme.io</strong> (${opts.systemeCreated ? 'contacto nuevo' : 'el contacto ya existía'}) · Pipeline: <strong>${esc(opts.pipeline)}</strong> · etiqueta ${esc(opts.pipelineTag)}${opts.systemeMissingTags?.length ? `<br>No se ha podido poner la etiqueta: ${esc(opts.systemeMissingTags.join(', '))}` : ''}`
+                : `<strong>NO se ha enviado a Systeme.io</strong>: ${esc(opts.systemeError ?? 'error desconocido')}<br>Pipeline que le corresponde: <strong>${esc(opts.pipeline)}</strong>`}
+    </div>
+    <div style="background:#f9fafb;border-radius:10px;padding:20px;border:1px solid #e5e7eb;margin-bottom:24px">
+      <table style="width:100%;font-size:14px">
+        ${row('Nombre', opts.name)}${row('Teléfono', opts.phone)}${row('Email', opts.email)}${row('Interés', opts.subject)}${row('Pipeline', opts.pipeline)}${row('Origen', opts.origin ?? 'WhatsApp directo')}
+      </table>
+    </div>
+    <a href="${esc(opts.inboxUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px;margin-right:8px">Abrir la conversación</a>
+    ${opts.systemeUrl ? `<a href="${esc(opts.systemeUrl)}" style="display:inline-block;color:${color};text-decoration:none;font-weight:600;font-size:14px;padding:11px 12px">Ver en Systeme.io</a>` : ''}
+    <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
+    <p style="margin:0;color:#9ca3af;font-size:13px">${esc(opts.companyName)}</p>
+  </td></tr>
+</table></td></tr></table></body></html>`;
+        await this.send(opts.to, opts.pending ? `Nuevo lead por WhatsApp: ${opts.name} (pendiente de convertir)` : `Cliente de WhatsApp: ${opts.name} → ${opts.pipeline}${opts.systemeOk ? ' (enviado a Systeme.io)' : ' (NO enviado a Systeme.io)'}`, html, [], 'Ignacio Jiménez');
+        this.logger.log(`New lead email → ${opts.to}`);
+    }
+    async sendProjectDeadlinesEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.primaryColor ?? '#6366f1';
+        const when = (d) => d === 0 ? 'Hoy' : d === 1 ? 'Mañana' : d > 1 ? `En ${d} días` : d === -1 ? 'Venció ayer' : `Retraso de ${-d} días`;
+        const fmt = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }); };
+        const rows = opts.items.map(i => `<tr style="border-top:1px solid #e5e7eb;vertical-align:top">
+      <td style="padding:10px 8px;white-space:nowrap;font-weight:700;color:${i.days < 0 ? '#b91c1c' : i.days <= 1 ? '#b45309' : '#111827'}">${when(i.days)}</td>
+      <td style="padding:10px 8px"><a href="${esc(opts.appUrl)}${i.link ? esc(i.link) : `/projects/${esc(i.project_id)}`}" style="color:#111827;font-weight:600;text-decoration:none">${esc(i.project)}</a>${i.client ? `<br><span style="color:#6b7280;font-size:12px">${esc(i.client)}</span>` : ''}</td>
+      <td style="padding:10px 8px;color:#374151">${esc(i.what)}</td>
+      <td style="padding:10px 8px;color:#6b7280;white-space:nowrap">${esc(fmt(i.date))}</td></tr>`).join('');
+        const late = opts.items.filter(i => i.days < 0).length;
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:720px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:13px;font-weight:600;text-transform:uppercase">Proyectos y reuniones</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:21px">Fechas y plazos próximos</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px">
+  <table width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse">${rows}</table>
+  <p style="margin:20px 0 0;color:#9ca3af;font-size:12px">Avisos: una semana antes, tres días antes, la víspera, el mismo día y cada semana si hay retraso. Solo proyectos sin terminar. ${esc(opts.companyName)}</p>
+</td></tr></table></body></html>`;
+        const subject = late
+            ? `Proyectos: ${late} ${late === 1 ? 'entrega con retraso' : 'entregas con retraso'}${opts.items.length > late ? ` y ${opts.items.length - late} próximas` : ''}`
+            : `Proyectos: ${opts.items.length} ${opts.items.length === 1 ? 'entrega próxima' : 'entregas próximas'}`;
+        await this.send(opts.to, subject, html, [], 'Ignacio Jiménez');
+        this.logger.log(`Project deadlines email → ${opts.to} (${opts.items.length})`);
+    }
+    async sendMeetingReportEmail(opts) {
+        const transporter = this.getTransporter();
+        if (!transporter)
+            return { ok: false, error: 'El correo saliente (SMTP) no está configurado en Ajustes → Integraciones.' };
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const r = opts.report ?? {};
+        const color = opts.primaryColor ?? '#6366f1';
+        const d = (v) => /^\d{4}-\d{2}-\d{2}/.test(v ?? '') ? new Date(Date.UTC(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10))).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }) + v.slice(10) : (v ?? '');
+        const h = (t) => `<h2 style="font-size:15px;color:${color};margin:22px 0 8px">${t}</h2>`;
+        const year = /^\d{4}/.test(r.meeting_date ?? '') ? Number(String(r.meeting_date).slice(0, 4)) : undefined;
+        const agreed = [...(r.key_points ?? []), ...(r.decisions ?? [])].filter(Boolean).map((k) => {
+            const m = /^([^:]{2,40}):\s*(.+)$/s.exec(String(k));
+            return `<li style="margin-bottom:5px">${m ? `<strong>${esc(m[1])}:</strong> ${esc(m[2])}` : esc(k)}</li>`;
+        }).join('');
+        const steps = (0, meeting_report_1.meetingSteps)(r).map((x, n) => `<tr style="border-top:1px solid #e5e7eb;vertical-align:top"><td style="padding:8px 8px 8px 0;color:#9ca3af">${n + 1}</td><td style="padding:8px">${esc(x.what)}</td><td style="padding:8px;white-space:nowrap">${esc(x.who) || '—'}</td><td style="padding:8px 0 8px 8px;font-weight:600;white-space:nowrap">${esc((0, meeting_report_1.shortMeetingDate)(x.due, year)) || '—'}</td></tr>`).join('');
+        const people = (r.participants ?? []).filter((p) => p.name).map((p) => `${esc(p.name)}${p.role ? ` (${esc(p.role)})` : ''}`).join(', ');
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#374151;font-size:14px;line-height:1.55">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Informe de reunión</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(r.title)}</h1>
+  ${r.meeting_date ? `<p style="margin:4px 0 0;color:rgba(255,255,255,.85);font-size:13px">${esc(d(r.meeting_date))}</p>` : ''}
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px">
+  ${opts.message ? `<p style="margin:0 0 16px;white-space:pre-wrap">${esc(opts.message)}</p>` : ''}
+  ${people ? `<p style="margin:0 0 4px;color:#6b7280;font-size:13px"><strong style="color:#374151">Asistentes:</strong> ${people}</p>` : ''}
+  ${r.summary ? h('En resumen') + String(r.summary).split(/\n+/).map((p) => `<p style="margin:0 0 8px">${esc(p)}</p>`).join('') : ''}
+  ${agreed ? h('Lo que hemos acordado') + `<ul style="margin:0;padding-left:18px">${agreed}</ul>` : ''}
+  ${steps ? h('Próximos pasos') + `<table cellpadding="0" cellspacing="0" width="100%" style="font-size:14px"><tr style="text-align:left;color:#6b7280;font-size:11px;text-transform:uppercase"><th style="padding:0 8px 6px 0">#</th><th style="padding:0 8px 6px">Qué</th><th style="padding:0 8px 6px">Quién</th><th style="padding:0 0 6px 8px">Antes del</th></tr>${steps}</table>` : ''}
+  <p style="margin:24px 0 12px;color:#9ca3af;font-size:12px">${opts.pdf ? 'El informe completo va adjunto en PDF.' : ''}</p>
+  ${photoSignature('')}
+</td></tr></table></body></html>`;
+        const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+        const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+        const slug = String(r.title || 'reunion').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'reunion';
+        try {
+            await transporter.sendMail({
+                from: { name: 'Ignacio Jiménez', address }, to: opts.to, subject: `Informe de reunión: ${r.title ?? ''}`.trim(), html,
+                attachments: opts.pdf ? [{ filename: `informe-${slug}.pdf`, content: opts.pdf, contentType: 'application/pdf' }] : [],
+            });
+            this.logger.log(`Meeting report email → ${opts.to.length} destinatarios`);
+            return { ok: true };
+        }
+        catch (err) {
+            this.logger.error(`Meeting report email: ${err.message}`);
+            return { ok: false, error: `El servidor de correo ha rechazado el envío: ${err.message}` };
+        }
+    }
+    async sendQuoteSignedConfirmationEmail(opts) {
+        if (!this.getTransporter())
+            return;
+        const color = opts.primaryColor ?? '#6366f1';
+        const fecha = new Date(opts.acceptedAt).toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'medium' });
+        const html = `
+<!DOCTYPE html><html lang="es">
+<head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 16px">
+<tr><td align="center">
+<table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
+  <tr><td style="background:${color};border-radius:12px 12px 0 0;padding:28px 36px">
+    <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase">${opts.companyName}</p>
+    <h1 style="margin:6px 0 0;color:#fff;font-size:22px;font-weight:700">✓ Presupuesto aceptado</h1>
+  </td></tr>
+  <tr><td style="background:#fff;padding:36px;border-radius:0 0 12px 12px">
+    <p style="margin:0 0 16px;color:#374151;font-size:15px">Hola <strong>${opts.clientName}</strong>,</p>
+    <p style="margin:0 0 24px;color:#374151;font-size:15px;line-height:1.6">
+      Hemos recibido tu aceptación del presupuesto <strong>${opts.quoteNumber}</strong>.
+      A continuación se muestran los datos de tu firma digital:
+    </p>
+    <div style="background:#f9fafb;border-radius:10px;padding:20px;border:1px solid #e5e7eb;margin-bottom:24px">
+      <p style="margin:0 0 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af">Certificado de aceptación</p>
+      <table style="width:100%;font-size:14px">
+        <tr><td style="color:#6b7280;padding:4px 0;width:140px">Aceptado por:</td><td style="font-weight:600;color:#111827">${opts.clientName}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0">Presupuesto:</td><td style="font-family:monospace;color:#374151">${opts.quoteNumber}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0">Fecha y hora:</td><td style="color:#374151">${fecha}</td></tr>
+      </table>
+    </div>
+    <p style="margin:0 0 4px;color:#374151;font-size:14px">
+      Nos pondremos en contacto contigo para coordinar los próximos pasos. ¡Gracias por confiar en nosotros!
+    </p>
+    <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
+    <p style="margin:0;color:#9ca3af;font-size:13px">Un saludo,<br><strong style="color:#374151">${opts.companyName}</strong></p>
+  </td></tr>
+</table>
+</td></tr>
+</table>
+</body></html>`;
+        await this.send(opts.to, `✓ Confirmación de aceptación — ${opts.quoteNumber}`, html);
+        this.logger.log(`Quote signed confirmation → ${opts.to} (${opts.quoteNumber})`);
+    }
+    async sendPaymentConfirmation(opts) {
+        if (!this.getTransporter())
+            return;
+        const amount = new Intl.NumberFormat('es-ES', { style: 'currency', currency: opts.currency }).format(opts.total);
+        await this.send(opts.to, `✅ Pago recibido — ${opts.invoiceNumber}`, `<p>Hola ${opts.clientName},</p>
+       <p>Hemos recibido correctamente tu pago de <strong>${amount}</strong> para la factura <strong>${opts.invoiceNumber}</strong>. ¡Muchas gracias!</p>
+       <p>Un saludo,<br><strong>${opts.companyName}</strong></p>`);
+    }
+    async sendPasswordResetEmail(to, resetLink) {
+        if (!this.getTransporter())
+            return;
+        await this.send(to, 'Recupera tu contraseña de factuIGN', `<p>Hemos recibido una solicitud para restablecer tu contraseña.</p>
+       <p><a href="${resetLink}" style="display:inline-block;padding:10px 20px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;">Crear nueva contraseña</a></p>
+       <p>Si no has solicitado esto, puedes ignorar este email — tu contraseña actual seguirá funcionando.</p>
+       <p style="color:#888;font-size:12px;">Este enlace caduca en 1 hora.</p>`);
+    }
+    async sendSaasEmail(opts) {
+        const transporter = this.getTransporter();
+        if (!transporter) {
+            this.logger.warn(`SMTP no disponible — correo de instalación no enviado a ${opts.to}`);
+            return false;
+        }
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const color = opts.tone === 'warning' ? '#b91c1c' : '#6366f1';
+        const para = (p) => esc(p).replace(/&lt;(\/?)strong&gt;/g, '<$1strong>');
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">${esc(opts.kicker)}</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(opts.title)}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.6">
+  ${opts.paragraphs.map(p => `<p style="margin:0 0 12px">${para(p)}</p>`).join('\n  ')}
+  ${opts.button ? `<p style="margin:18px 0 6px"><a href="${esc(opts.button.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px">${esc(opts.button.label)}</a></p>
+  <p style="margin:0 0 12px;color:#9ca3af;font-size:12px;word-break:break-all">Si el botón no funciona, copia esta dirección: ${esc(opts.button.url)}</p>` : ''}
+  ${opts.note ? `<p style="margin:16px 0 0;color:#6b7280;font-size:12px">${para(opts.note)}</p>` : ''}
+</td></tr></table></body></html>`;
+        const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+        try {
+            const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+            await transporter.sendMail({ from: { name: process.env.SMTP_FROM_NAME || 'Ignacio Jiménez', address }, to: opts.to, subject: opts.subject, html });
+            this.logger.log(`Instalación: «${opts.subject}» → ${opts.to}`);
+            return true;
+        }
+        catch (err) {
+            this.logger.error(`Correo de instalación a ${opts.to}: ${err.message}`);
+            return false;
+        }
+    }
+    async send(to, subject, html, attachments = [], fromName) {
+        const transporter = this.getTransporter();
+        if (!transporter) {
+            this.logger.warn(`SMTP no disponible — email no enviado a ${to}`);
+            return;
+        }
+        const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+        try {
+            const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+            const name = fromName || process.env.SMTP_FROM_NAME || 'Ignacio Jiménez';
+            await transporter.sendMail({ from: { name, address }, to, subject, html, attachments });
+        }
+        catch (err) {
+            this.logger.error(`Email to ${to}: ${err.message}`);
+        }
+    }
+};
+exports.NotificationsService = NotificationsService;
+exports.NotificationsService = NotificationsService = NotificationsService_1 = __decorate([
+    (0, common_1.Injectable)(),
+    __metadata("design:paramtypes", [config_1.ConfigService])
+], NotificationsService);
+//# sourceMappingURL=notifications.service.js.map

@@ -6,12 +6,14 @@ import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SaasLicensesService } from './saas-licenses.service';
 import { ProvisionerClient, ProvisionerError, ProvCapacity, ProvStatus } from './provisioner.client';
+import { PRODUCT, PRODUCTS, SaasProduct, productOf, penv, envName, defaultUsers, validUsers } from './saas.products';
 import {
   DAY, HOUR, SaasInstance, SaasStatus, slugify, validSlug, validEmail, normalizeEmail, emailHash, sha256,
   isDisposable, isFreeDomain, signToken, readToken, daysLeft, lifecycleStep, fmtDate, madridHour,
 } from './saas.util';
 
 const T = 'saas_instances';
+const MISSING_PRODUCTS = 'Para dar de alta instalaciones de Wayp falta ejecutar en Supabase la migración 036_saas_productos.sql.';
 const MISSING = 'Las licencias de clientes todavía no están disponibles: falta ejecutar en Supabase la migración 034_saas.sql.';
 export const CONSENT_TEXT = 'Acepto las condiciones de la prueba gratuita y entiendo que, si no contrato, a los {days} días se borrarán todos mis datos de forma irreversible.';
 
@@ -40,15 +42,36 @@ export class SaasService {
   // ── Configuración ───────────────────────────────────────────
   private env(k: string): string { return String(process.env[k] ?? '').trim(); }
   private num(k: string, def: number): number { const n = Number(this.env(k)); return this.env(k) !== '' && Number.isFinite(n) && n >= 0 ? n : def; }
-  trialDays(): number { return this.num('SAAS_TRIAL_DAYS', 14) || 14; }
+  trialDays(p: SaasProduct = 'oneway'): number { return (p === 'wayp' ? this.num('SAAS_WAYP_TRIAL_DAYS', 0) : 0) || this.num('SAAS_TRIAL_DAYS', 14) || 14; }
   graceDays(): number { return this.num('SAAS_GRACE_DAYS', 0); }
-  domain(): string { return this.env('SAAS_INSTANCE_DOMAIN').toLowerCase(); }
+  domain(p: SaasProduct = 'oneway'): string { return penv(p, 'INSTANCE_DOMAIN').toLowerCase(); }
+  productOf(inst: Pick<SaasInstance, 'product'> | null | undefined): SaasProduct { return productOf(inst?.product); }
   appUrl(): string { return this.env('APP_URL').replace(/\/+$/, ''); }
   secret(): string { return this.env('JWT_SECRET'); }
   ownerEmail(): string { return this.env('SAAS_NOTIFY_EMAIL') || this.env('LEAD_NOTIFY_EMAIL'); }
   consentText(): string { return CONSENT_TEXT.replace('{days}', String(this.trialDays())); }
   /** Todo lo necesario para dar altas: servidor de instalaciones, clave de licencias y dominio. */
-  configured(): boolean { return this.prov.configured() && this.licenses.configured() && !!this.domain(); }
+  configured(p: SaasProduct = 'oneway'): boolean { return this.prov.configured(p) && this.licenses.configured(p) && !!this.domain(p); }
+
+  /** ¿Está la columna `product` (migración 036)? Sin ella solo hay OneWay y nada se filtra por producto. */
+  private productsOk: boolean | null = null;
+  async productsReady(): Promise<boolean> {
+    if (this.productsOk) return true;
+    const { error } = await this.sb.from(T).select('product').limit(1);
+    this.productsOk = !error;
+    return this.productsOk;
+  }
+  /**
+   * Limita una consulta a un producto (el correo y el nombre son únicos por producto). No es asíncrona a
+   * propósito: una consulta de Supabase se ejecuta en cuanto se la espera con await.
+   */
+  private scope(q: any, p: SaasProduct, productsOk: boolean): any { return productsOk ? q.eq('product', p) : q; }
+  /** Licencia de una instalación, con lo que lleve su producto (tope de usuarios en Wayp). */
+  private issueFor(inst: SaasInstance, kind: 'trial' | 'subscription', validUntil: Date, deleteAfter?: Date | null): string {
+    const p = this.productOf(inst);
+    return this.licenses.issue({ instanceId: inst.id, tenantName: inst.company ?? inst.name ?? inst.slug, kind, validUntil, deleteAfter, product: p,
+      maxUsers: PRODUCT[p].users ? (inst.max_users ?? defaultUsers(p)) : null });
+  }
 
   async isReady(): Promise<boolean> {
     if (this.ready) return true;
@@ -115,12 +138,12 @@ export class SaasService {
     if (this.ipHits.size > 5000) this.ipHits.delete(this.ipHits.keys().next().value!);
   }
 
-  private async freeSlug(company: string): Promise<string> {
-    const base = slugify(company);
+  private async freeSlug(company: string, p: SaasProduct = 'oneway'): Promise<string> {
+    const base = slugify(company), ok = await this.productsReady();
     for (let i = 0; i < 40; i++) {
       const candidate = i === 0 ? base : `${base.slice(0, 26)}-${i + 1}`;
       if (!validSlug(candidate)) continue;
-      const { data } = await this.sb.from(T).select('id').eq('slug', candidate).maybeSingle();
+      const { data } = await this.scope(this.sb.from(T).select('id').eq('slug', candidate), p, ok).maybeSingle();
       if (!data) return candidate;
     }
     return `cliente-${randomBytes(4).toString('hex')}`;
@@ -149,7 +172,7 @@ export class SaasService {
     }
 
     const hash = emailHash(email, this.secret());
-    const { data: existing } = await this.sb.from(T).select('*').eq('email_hash', hash).maybeSingle();
+    const { data: existing } = await this.scope(this.sb.from(T).select('*').eq('email_hash', hash), 'oneway', await this.productsReady()).maybeSingle();
     const token = randomBytes(32).toString('hex');
     const pending = { name, company, email, phone: phone || null, verify_token_hash: sha256(token), verify_expires_at: new Date(Date.now() + 2 * DAY).toISOString(),
       consent_at: new Date().toISOString(), consent_ip: input.ip || null, consent_text: this.consentText(), marketing: input.marketing === true };
@@ -216,14 +239,15 @@ export class SaasService {
   async provision(id: string, actor = 'sistema'): Promise<SaasInstance> {
     let inst = await this.get(id);
     if (!['pending_verification', 'waiting', 'failed'].includes(inst.status)) throw new BadRequestException('Esta instalación ya está creada o en marcha.');
-    if (!this.configured()) throw new ServiceUnavailableException('Falta configurar el servidor de instalaciones.');
+    const p = this.productOf(inst), prov = this.prov.of(p);
+    if (!this.configured(p)) throw new ServiceUnavailableException(`Falta configurar el servidor de instalaciones de ${PRODUCT[p].name}.`);
     if (!inst.email) throw new BadRequestException('La instalación no tiene correo del titular.');
 
     let capacity;
-    try { capacity = await this.prov.capacity(); }
+    try { capacity = await prov.capacity(); }
     catch (err: any) {
       inst = await this.patch(id, { status: 'failed', provision_error: err.message });
-      await this.tellOwner('No se puede crear una instalación', 'El servidor de instalaciones no responde', [`No se ha podido crear la instalación de <strong>${inst.company ?? inst.email}</strong>: ${err.message}`, 'Cuando el servidor vuelva a responder, pulsa «Reintentar» en el panel.']);
+      await this.tellOwner('No se puede crear una instalación', 'El servidor de instalaciones no responde', [`No se ha podido crear la instalación de ${PRODUCT[p].name} de <strong>${inst.company ?? inst.email}</strong>: ${err.message}`, 'Cuando el servidor vuelva a responder, pulsa «Reintentar» en el panel.']);
       return inst;
     }
     if (!capacity.can_create) {
@@ -231,21 +255,25 @@ export class SaasService {
       inst = await this.patch(id, { status: 'waiting', provision_error: null });
       if (!wasWaiting) {
         await this.log(id, 'lista_de_espera', { instances: capacity.instances, max: capacity.max_instances });
-        await this.mail(inst, 'lista_de_espera', { subject: 'Estás en la lista de espera', kicker: 'Prueba gratuita', title: 'Correo confirmado: te avisamos enseguida',
-          paragraphs: ['Ahora mismo todas las plazas de prueba están ocupadas. Te hemos apuntado en la lista de espera.', 'En cuanto quede una libre crearemos tu instalación y te llegará un correo con el acceso. No tienes que hacer nada más.'] });
-        await this.tellOwner('Lista de espera: no quedan plazas', 'Un cliente espera plaza de prueba', [`<strong>${inst.company ?? ''}</strong> (${inst.email}) ha confirmado su correo, pero el servidor está lleno: ${capacity.instances} de ${capacity.max_instances} instalaciones, ${capacity.mem_available_mb} MB de memoria libre.`, 'Borra alguna instalación terminada o sube el máximo; entrará sola cuando haya sitio.']);
+        await this.mail(inst, 'lista_de_espera', { subject: 'Estás en la lista de espera', kicker: PRODUCT[p].name, title: 'Te avisamos enseguida',
+          paragraphs: ['Ahora mismo todas las plazas están ocupadas. Te hemos apuntado en la lista de espera.', 'En cuanto quede una libre crearemos tu instalación y te llegará un correo con el acceso. No tienes que hacer nada más.'] });
+        await this.tellOwner('Lista de espera: no quedan plazas', 'Un cliente espera plaza de prueba', [`<strong>${inst.company ?? ''}</strong> (${inst.email}) espera su instalación de ${PRODUCT[p].name}, pero el servidor está lleno: ${capacity.instances} de ${capacity.max_instances} instalaciones, ${capacity.mem_available_mb} MB de memoria libre.`, 'Borra alguna instalación terminada o sube el máximo; entrará sola cuando haya sitio.']);
       }
       return inst;
     }
 
-    const trialEnds = new Date(Date.now() + this.trialDays() * DAY);
+    // Alta ya pagada desde el panel (la fila trae la suscripción): nace con licencia de pago, sin fecha de borrado.
+    const paidUntil = inst.license_kind === 'subscription' && inst.license_valid_until && Date.parse(inst.license_valid_until) > Date.now() ? new Date(inst.license_valid_until) : null;
+    const trialEnds = new Date(Date.now() + this.trialDays(p) * DAY);
     const deleteAfter = new Date(trialEnds.getTime() + this.graceDays() * DAY);
-    const license = this.licenses.issue({ instanceId: inst.id, tenantName: inst.company ?? inst.name ?? inst.slug, kind: 'trial', validUntil: trialEnds, deleteAfter });
-    const url = `https://${inst.slug}.${this.domain()}`;
-    inst = await this.patch(id, { status: 'provisioning', provision_error: null, url, license_key: license, license_kind: 'trial', license_valid_until: trialEnds.toISOString(),
-      trial_ends_at: trialEnds.toISOString(), delete_after: deleteAfter.toISOString(), notices: {}, delete_warned_at: null, verify_token_hash: null });
+    const license = paidUntil ? this.issueFor(inst, 'subscription', paidUntil) : this.issueFor(inst, 'trial', trialEnds, deleteAfter);
+    const url = `https://${inst.slug}.${this.domain(p)}`;
+    inst = await this.patch(id, { status: 'provisioning', provision_error: null, url, license_key: license, notices: {}, delete_warned_at: null, verify_token_hash: null,
+      ...(paidUntil
+        ? { license_kind: 'subscription', license_valid_until: paidUntil.toISOString(), trial_ends_at: null, delete_after: null }
+        : { license_kind: 'trial', license_valid_until: trialEnds.toISOString(), trial_ends_at: trialEnds.toISOString(), delete_after: deleteAfter.toISOString() }) });
     try {
-      await this.prov.create({ slug: inst.slug, email: inst.email!, name: inst.name ?? '', company: inst.company ?? inst.name ?? inst.slug, license_key: license });
+      await prov.create({ slug: inst.slug, email: inst.email!, name: inst.name ?? '', company: inst.company ?? inst.name ?? inst.slug, license_key: license });
       await this.log(id, 'creacion_iniciada', { slug: inst.slug }, actor);
     } catch (err: any) {
       inst = await this.patch(id, { status: 'failed', provision_error: err.message });
@@ -257,22 +285,28 @@ export class SaasService {
 
   /** Comprueba cómo va una instalación que se está creando y la da por lista o por fallida. */
   private async watchProvisioning(inst: SaasInstance) {
+    const p = this.productOf(inst);
+    if (!this.prov.configured(p)) return;
     let st;
-    try { st = await this.prov.status(inst.slug); } catch { return; }
+    try { st = await this.prov.of(p).status(inst.slug); } catch { return; }
     if (st.status === 'ready') {
-      const updated = await this.patch(inst.id, { status: 'trial', ready_at: new Date().toISOString(), provision_error: null });
+      const paid = inst.license_kind === 'subscription';
+      const updated = await this.patch(inst.id, { status: paid ? 'active' : 'trial', ready_at: new Date().toISOString(), provision_error: null });
       await this.log(inst.id, 'lista', { url: inst.url });
       await this.mail(updated, 'bienvenida', {
-        subject: 'Tu instalación está lista', kicker: `Prueba gratuita de ${this.trialDays()} días`, title: 'Ya puedes entrar',
+        subject: 'Tu instalación está lista', kicker: paid ? PRODUCT[p].name : `Prueba gratuita de ${this.trialDays(p)} días`, title: 'Ya puedes entrar',
         paragraphs: [
-          `Tu instalación privada está en <strong>${inst.url}</strong>.`,
-          'Pulsa el botón para crear tu contraseña y entrar. Dentro, en Ajustes, puedes conectar tu WhatsApp, tu correo y tu cuenta de cobros.',
-          `La prueba termina el <strong>${fmtDate(updated.trial_ends_at)}</strong>. Si para entonces no has contratado, la instalación se bloquea y <strong>todos tus datos se borran de forma definitiva</strong>${this.graceDays() ? ` el ${fmtDate(updated.delete_after)}` : ' ese mismo día'}. Te avisaremos antes.`,
+          `Tu instalación privada de ${PRODUCT[p].name} está en <strong>${inst.url}</strong>.`,
+          `Pulsa el botón para crear tu contraseña y entrar. ${PRODUCT[p].firstSteps}`,
+          paid
+            ? `Tu licencia está activa hasta el <strong>${fmtDate(updated.license_valid_until, false)}</strong>.`
+            : `La prueba termina el <strong>${fmtDate(updated.trial_ends_at)}</strong>. Si para entonces no has contratado, la instalación se bloquea y <strong>todos tus datos se borran de forma definitiva</strong>${this.graceDays() ? ` el ${fmtDate(updated.delete_after)}` : ' ese mismo día'}. Te avisaremos antes.`,
         ],
         button: { label: 'Crear mi contraseña y entrar', url: this.accessLink(updated) },
-        note: `Guarda este correo: el botón te sirve para entrar durante toda la prueba. Tu usuario es ${inst.email}.`,
+        note: `Guarda este correo: el botón te sirve para entrar durante ${paid ? 'los próximos 30 días' : 'toda la prueba'}. Tu usuario es ${inst.email}.`,
       });
-      await this.tellOwner('Nueva prueba en marcha', 'Un cliente ha empezado la prueba', [`<strong>${inst.company ?? ''}</strong> — ${inst.name ?? ''} (${inst.email})`, `Instalación: ${inst.url}. Termina el ${fmtDate(updated.trial_ends_at)}.`]);
+      await this.tellOwner(paid ? `Nueva instalación de ${PRODUCT[p].name}` : `Nueva prueba de ${PRODUCT[p].name} en marcha`, paid ? 'Instalación lista' : 'Un cliente ha empezado la prueba',
+        [`<strong>${inst.company ?? ''}</strong> — ${inst.name ?? ''} (${inst.email})`, paid ? `Instalación: ${inst.url}. Licencia hasta el ${fmtDate(updated.license_valid_until, false)}.` : `Instalación: ${inst.url}. Termina el ${fmtDate(updated.trial_ends_at)}.`]);
       return;
     }
     // Una creación normal tarda de 2 a 5 minutos; pasados 45 se da por fallida.
@@ -287,7 +321,7 @@ export class SaasService {
   // ── Tareas programadas ──────────────────────────────────────
   @Cron('30 * * * * *')
   async tick() {
-    if (this.running || !this.prov.configured() || !(await this.isReady())) return;
+    if (this.running || !PRODUCTS.some(p => this.prov.configured(p)) || !(await this.isReady())) return;
     this.running = true;
     try {
       const { data } = await this.sb.from(T).select('*').eq('status', 'provisioning').limit(20);
@@ -299,17 +333,21 @@ export class SaasService {
   /** Cada hora: avisos de la prueba, caducidad, borrado, lista de espera y solicitudes sin confirmar. */
   @Cron('0 5 * * * *')
   async lifecycle(now = Date.now()) {
-    if (!this.configured() || !(await this.isReady())) return;
+    if (!PRODUCTS.some(p => this.configured(p)) || !(await this.isReady())) return;
     try {
       const { data } = await this.sb.from(T).select('*').in('status', ['trial', 'expired', 'deleting']);
       for (const inst of (data ?? []) as SaasInstance[]) {
+        if (!this.configured(this.productOf(inst))) continue; // su servidor no está configurado: no se avisa ni se borra nada
         try { await this.step(inst, now); } catch (err: any) { this.logger.error(`ciclo de ${inst.slug}: ${err.message}`); }
       }
       // Lista de espera: entra la más antigua si hay sitio.
-      const { data: waiting } = await this.sb.from(T).select('id').eq('status', 'waiting').order('created_at', { ascending: true }).limit(3);
-      for (const w of (waiting ?? []) as { id: string }[]) {
+      const { data: waiting } = await this.sb.from(T).select('*').eq('status', 'waiting').order('created_at', { ascending: true }).limit(6);
+      const full = new Set<SaasProduct>();
+      for (const w of (waiting ?? []) as SaasInstance[]) {
+        const wp = this.productOf(w);
+        if (full.has(wp) || !this.configured(wp)) continue;
         const after = await this.provision(w.id);
-        if (after.status === 'waiting') break;
+        if (after.status === 'waiting') full.add(wp);
       }
       // Solicitudes que nunca confirmaron el correo: no se guardan datos de quien no siguió adelante.
       await this.sb.from(T).delete().eq('status', 'pending_verification').lt('created_at', new Date(now - 7 * DAY).toISOString());
@@ -319,6 +357,7 @@ export class SaasService {
   private async step(inst: SaasInstance, now: number) {
     if (inst.status === 'deleting') { await this.destroy(inst, 'sistema', { notify: true, reason: inst.license_kind === 'trial' ? 'trial' : 'manual' }); return; }
     const todo = lifecycleStep(inst, now);
+    const p = this.productOf(inst);
     const hour = madridHour(new Date(now));
     const mailHours = hour >= 8 && hour < 21; // los avisos no se mandan de madrugada
     const deleteWhen = fmtDate(inst.delete_after ?? inst.trial_ends_at);
@@ -332,7 +371,7 @@ export class SaasService {
         title: d === 1 ? 'Tu prueba termina mañana' : `Te quedan ${d} días de prueba`,
         paragraphs: [
           `Tu prueba en <strong>${inst.url}</strong> termina el <strong>${fmtDate(inst.trial_ends_at)}</strong>.`,
-          `Si no contratas antes, la instalación se bloquea y <strong>todo lo que hayas guardado se borra de forma definitiva el ${deleteWhen}</strong>: clientes, facturas, conversaciones y ficheros. No se puede recuperar.`,
+          `Si no contratas antes, la instalación se bloquea y <strong>todo lo que hayas guardado se borra de forma definitiva el ${deleteWhen}</strong>: ${PRODUCT[p].data}. No se puede recuperar.`,
           'Si contratas, sigues trabajando con todo lo que ya tienes, sin interrupción.',
         ],
         button: { label: 'Contratar y conservar mis datos', url: this.payLink(inst) },
@@ -345,7 +384,7 @@ export class SaasService {
       await this.patch(inst.id, { status: 'expired' });
       await this.log(inst.id, 'prueba_terminada');
       // Que la instalación lo sepa ya, sin esperar a su comprobación de cada hora.
-      this.prov.restart(inst.slug).catch(() => undefined);
+      this.prov.of(p).restart(inst.slug).catch(() => undefined);
       return;
     }
 
@@ -376,7 +415,7 @@ export class SaasService {
     await this.patch(inst.id, { status: 'deleting' });
     let report: any = { slug: inst.slug, deleted: true, nothing_to_delete: true, at: new Date().toISOString() };
     if (everCreated || inst.status === 'failed' || inst.status === 'deleting') {
-      try { report = await this.prov.remove(inst.slug); }
+      try { report = await this.prov.of(this.productOf(inst)).remove(inst.slug); }
       catch (err: any) {
         if (err instanceof ProvisionerError && err.status === 404) report = { slug: inst.slug, deleted: true, already_gone: true, at: new Date().toISOString() };
         else {
@@ -419,7 +458,7 @@ export class SaasService {
   // ── Licencia: activar, suspender, ampliar ───────────────────
   private async pushLicense(inst: SaasInstance) {
     if (!inst.license_key || !inst.url) return;
-    try { await this.prov.setLicense(inst.slug, inst.license_key); }
+    try { await this.prov.of(this.productOf(inst)).setLicense(inst.slug, inst.license_key); }
     catch (err: any) { this.logger.warn(`licencia de ${inst.slug} no entregada (${err.message}); la recogerá sola en su próxima comprobación`); }
   }
 
@@ -428,7 +467,7 @@ export class SaasService {
     const inst = await this.get(id);
     if (['deleted', 'deleting', 'pending_verification', 'waiting'].includes(inst.status)) throw new BadRequestException('Esta instalación no se puede activar en su estado actual.');
     if (Number.isNaN(validUntil.getTime()) || validUntil.getTime() <= Date.now()) throw new BadRequestException('La fecha de fin de la licencia tiene que ser futura.');
-    const license = this.licenses.issue({ instanceId: inst.id, tenantName: inst.company ?? inst.slug, kind: 'subscription', validUntil });
+    const license = this.issueFor(inst, 'subscription', validUntil);
     const updated = await this.patch(id, { status: inst.status === 'provisioning' || inst.status === 'failed' ? inst.status : 'active',
       license_key: license, license_kind: 'subscription', license_valid_until: validUntil.toISOString(), delete_after: null, suspended_reason: null, notices: {}, delete_warned_at: null });
     await this.log(id, 'licencia_activada', { valid_until: validUntil.toISOString(), ...detail }, actor);
@@ -441,7 +480,7 @@ export class SaasService {
     if (!['trial', 'active', 'expired'].includes(inst.status)) return inst;
     const updated = await this.patch(id, { status: 'suspended', suspended_reason: reason });
     await this.log(id, 'suspendida', { reason }, actor);
-    this.prov.restart(inst.slug).catch(() => undefined); // para que lo compruebe ya
+    this.prov.of(this.productOf(inst)).restart(inst.slug).catch(() => undefined); // para que lo compruebe ya
     return updated;
   }
 
@@ -452,7 +491,7 @@ export class SaasService {
     const status: SaasStatus = inst.license_kind === 'trial' ? (valid ? 'trial' : 'expired') : 'active';
     const updated = await this.patch(id, { status, suspended_reason: null });
     await this.log(id, 'reanudada', {}, actor);
-    this.prov.restart(inst.slug).catch(() => undefined);
+    this.prov.of(this.productOf(inst)).restart(inst.slug).catch(() => undefined);
     return updated;
   }
 
@@ -462,7 +501,7 @@ export class SaasService {
     if (!Number.isInteger(days) || days < 1 || days > 90) throw new BadRequestException('Indica entre 1 y 90 días.');
     const from = Math.max(Date.now(), Date.parse(inst.trial_ends_at ?? ''));
     const ends = new Date(from + days * DAY), deleteAfter = new Date(ends.getTime() + this.graceDays() * DAY);
-    const license = this.licenses.issue({ instanceId: inst.id, tenantName: inst.company ?? inst.slug, kind: 'trial', validUntil: ends, deleteAfter });
+    const license = this.issueFor(inst, 'trial', ends, deleteAfter);
     const updated = await this.patch(id, { status: 'trial', license_key: license, license_valid_until: ends.toISOString(), trial_ends_at: ends.toISOString(), delete_after: deleteAfter.toISOString(), notices: {}, delete_warned_at: null });
     await this.log(id, 'prueba_ampliada', { days, until: ends.toISOString() }, actor);
     await this.pushLicense(updated);
@@ -507,7 +546,7 @@ export class SaasService {
     if (hits.length >= 3) return { ok: true };
     hits.push(Date.now()); this.recoverHits.set(inst.id, hits);
     try {
-      const link = await this.prov.accessLink(inst.slug, 'recovery');
+      const link = await this.prov.of(this.productOf(inst)).accessLink(inst.slug, 'recovery');
       await this.mail(inst, 'recuperar_contrasena', { subject: 'Crea una contraseña nueva', kicker: 'Tu instalación', title: 'Recuperar el acceso',
         paragraphs: [`Has pedido cambiar la contraseña de <strong>${inst.url}</strong>.`, 'Pulsa el botón para crear una nueva. Si no lo has pedido tú, no hagas nada: tu contraseña sigue siendo la misma.'],
         button: { label: 'Crear contraseña nueva', url: link.url }, note: 'El enlace caduca en 1 hora y solo sirve una vez.' });
@@ -518,25 +557,40 @@ export class SaasService {
   /** Dirección para que el titular fije su contraseña y entre (se genera en el momento del clic). */
   async ownerEntryUrl(inst: SaasInstance): Promise<string> {
     if (!['trial', 'active'].includes(inst.status) || !inst.url) throw new BadRequestException('La instalación no está disponible.');
-    return (await this.prov.accessLink(inst.slug, 'recovery')).url;
+    return (await this.prov.of(this.productOf(inst)).accessLink(inst.slug, 'recovery')).url;
   }
 
   // ── Panel ───────────────────────────────────────────────────
   private view(i: SaasInstance) {
     const { license_key, verify_token_hash, email_hash, ...rest } = i as any;
     void license_key; void verify_token_hash; void email_hash;
-    return { ...rest, days_left: i.license_kind === 'trial' && ['trial'].includes(i.status) ? daysLeft(i.trial_ends_at) : i.status === 'active' ? daysLeft(i.license_valid_until) : null };
+    return { ...rest, product: this.productOf(i), days_left: i.license_kind === 'trial' && ['trial'].includes(i.status) ? daysLeft(i.trial_ends_at) : i.status === 'active' ? daysLeft(i.license_valid_until) : null };
+  }
+
+  /** Qué tiene y qué le falta a un producto para poder dar altas. */
+  private productSetup(p: SaasProduct, productsOk: boolean) {
+    return {
+      key: p, name: PRODUCT[p].name, users: PRODUCT[p].users, default_users: defaultUsers(p), suggested: PRODUCT[p].suggested,
+      table: p === 'oneway' || productsOk, provisioner: this.prov.configured(p), license_key: this.licenses.configured(p), domain: this.domain(p),
+      stripe: !!penv(p, 'STRIPE_PRICE_ID') && !!this.env('SAAS_STRIPE_WEBHOOK_SECRET'), trial_days: this.trialDays(p),
+      ready: (p === 'oneway' || productsOk) && this.configured(p),
+      env: { url: envName(p, 'PROV_URL'), secret: envName(p, 'PROV_SECRET'), domain: envName(p, 'INSTANCE_DOMAIN') },
+    };
   }
 
   async overview() {
     const ready = await this.isReady();
+    const productsOk = ready && (await this.productsReady());
     const setup = { table: ready, provisioner: this.prov.configured(), license_key: this.licenses.configured(), domain: this.domain(), stripe: !!this.env('SAAS_STRIPE_PRICE_ID') && !!this.env('SAAS_STRIPE_WEBHOOK_SECRET'),
       trial_days: this.trialDays(), grace_days: this.graceDays(), form_url: `${this.appUrl()}/api/saas/formulario.js`, missing: ready ? null : MISSING };
-    if (!ready) return { setup, instances: [], capacity: null };
+    const products = PRODUCTS.map(p => ({ ...this.productSetup(p, productsOk), capacity: null as ProvCapacity | null }));
+    if (!ready) return { setup, products, instances: [], capacity: null };
     const { data } = await this.sb.from(T).select('*').order('created_at', { ascending: false }).limit(500);
-    let capacity: ProvCapacity | null = null;
-    if (this.prov.configured()) { try { capacity = await this.prov.capacity(); } catch { capacity = null; } }
-    return { setup, instances: ((data ?? []) as SaasInstance[]).map(i => this.view(i)), capacity };
+    await Promise.all(products.map(async pr => {
+      if (!pr.provisioner) return;
+      try { pr.capacity = await this.prov.of(pr.key).capacity(); } catch { pr.capacity = null; }
+    }));
+    return { setup, products, instances: ((data ?? []) as SaasInstance[]).map(i => this.view(i)), capacity: products[0].capacity };
   }
 
   async detail(id: string) {
@@ -546,25 +600,72 @@ export class SaasService {
       this.sb.from('saas_payments').select('*, invoice:invoices(id, invoice_number, total, status)').eq('instance_id', id).order('created_at', { ascending: false }).limit(50),
     ]);
     let server: ProvStatus | null = null;
-    if (inst.url && this.prov.configured() && inst.status !== 'deleted') { try { server = await this.prov.status(inst.slug); } catch { server = null; } }
+    const p = this.productOf(inst);
+    if (inst.url && this.prov.configured(p) && inst.status !== 'deleted') { try { server = await this.prov.of(p).status(inst.slug); } catch { server = null; } }
     return { instance: this.view(inst), events: events ?? [], payments: payments ?? [], server };
   }
 
-  /** Alta a mano desde el panel: sin formulario ni confirmación de correo. */
+  /**
+   * Alta a mano desde el panel: sin formulario ni confirmación de correo.
+   * `product` elige el programa; `months` (o `until`) la da de alta ya pagada, sin prueba ni fecha de borrado;
+   * `max_users` es el tope de usuarios que irá en la licencia (solo Wayp).
+   */
   async createManual(body: any, actor: string): Promise<SaasInstance> {
     if (!(await this.isReady())) throw new BadRequestException(MISSING);
+    const p = productOf(body?.product);
+    const productsOk = await this.productsReady();
+    if (p !== 'oneway' && !productsOk) throw new BadRequestException(MISSING_PRODUCTS);
+    if (!this.configured(p)) throw new ServiceUnavailableException(`Falta configurar el servidor de instalaciones de ${PRODUCT[p].name}.`);
     const name = String(body?.name ?? '').trim().slice(0, 120), company = String(body?.company ?? '').trim().slice(0, 160) || name;
     const email = String(body?.email ?? '').trim().toLowerCase();
     if (name.length < 2 || !validEmail(email)) throw new BadRequestException('Indica el nombre y un correo válido.');
+
+    let users: number | null = null;
+    if (PRODUCT[p].users) {
+      users = body?.max_users === undefined || body?.max_users === null || body?.max_users === '' ? defaultUsers(p) : validUsers(body.max_users);
+      if (!users) throw new BadRequestException('El número de usuarios tiene que estar entre 1 y 500.');
+    }
+    let paidUntil: Date | null = null;
+    if (body?.until) paidUntil = new Date(`${String(body.until).slice(0, 10)}T23:59:59Z`);
+    else if (body?.months !== undefined && body?.months !== null && body?.months !== '' && Number(body.months) !== 0) {
+      const months = Number(body.months);
+      if (!Number.isInteger(months) || months < 1 || months > 36) throw new BadRequestException('Indica los meses ya pagados (1-36) o déjalo vacío para empezar en prueba.');
+      paidUntil = new Date(); paidUntil.setMonth(paidUntil.getMonth() + months);
+    }
+    if (paidUntil && (Number.isNaN(paidUntil.getTime()) || paidUntil.getTime() <= Date.now())) throw new BadRequestException('La fecha de fin de la licencia tiene que ser futura.');
+
     const hash = emailHash(email, this.secret());
-    const { data: existing } = await this.sb.from(T).select('id, status').eq('email_hash', hash).maybeSingle();
-    if (existing && (existing as any).status !== 'deleted') throw new BadRequestException('Ya hay una instalación con ese correo.');
+    const { data: existing } = await this.scope(this.sb.from(T).select('id, status').eq('email_hash', hash), p, productsOk).maybeSingle();
+    if (existing && (existing as any).status !== 'deleted') throw new BadRequestException(`Ya hay una instalación de ${PRODUCT[p].name} con ese correo.`);
     if (existing) await this.sb.from(T).delete().eq('id', (existing as any).id); // constancia de una prueba antigua: el proveedor decide repetir
-    const { data, error } = await this.sb.from(T).insert({ tenant_id: await this.ownerTenantId(), slug: await this.freeSlug(company), status: 'pending_verification', name, company, email,
-      phone: String(body?.phone ?? '').trim().slice(0, 30) || null, email_hash: hash, email_domain: email.split('@')[1], source: 'panel', consent_text: 'Alta hecha por el proveedor desde el panel.' }).select().single();
+    const { data, error } = await this.sb.from(T).insert({ tenant_id: await this.ownerTenantId(), slug: await this.freeSlug(company, p), status: 'pending_verification', name, company, email,
+      phone: String(body?.phone ?? '').trim().slice(0, 30) || null, email_hash: hash, email_domain: email.split('@')[1], source: 'panel', consent_text: 'Alta hecha por el proveedor desde el panel.',
+      ...(productsOk ? { product: p, max_users: users } : {}),
+      ...(paidUntil ? { license_kind: 'subscription', license_valid_until: paidUntil.toISOString() } : {}) }).select().single();
     if (error) throw new BadRequestException(error.message);
-    await this.log((data as any).id, 'alta_manual', {}, actor);
+    await this.log((data as any).id, 'alta_manual', { product: p, ...(paidUntil ? { paid_until: paidUntil.toISOString() } : {}), ...(users ? { max_users: users } : {}) }, actor);
     return this.provision((data as any).id, actor);
+  }
+
+  /** Cambia el tope de usuarios de una instalación de Wayp: se emite la licencia de nuevo y se le entrega. */
+  async setUsers(id: string, value: unknown, actor: string): Promise<SaasInstance> {
+    const inst = await this.get(id);
+    const p = this.productOf(inst);
+    if (!PRODUCT[p].users) throw new BadRequestException(`${PRODUCT[p].name} no lleva tope de usuarios.`);
+    if (!(await this.productsReady())) throw new BadRequestException(MISSING_PRODUCTS);
+    if (['deleted', 'deleting'].includes(inst.status)) throw new BadRequestException('Esta instalación ya no existe.');
+    const users = validUsers(value);
+    if (!users) throw new BadRequestException('El número de usuarios tiene que estar entre 1 y 500.');
+    if (users === inst.max_users) return inst;
+    const withUsers = { ...inst, max_users: users };
+    let license: string | null = inst.license_key;
+    if (inst.license_key && inst.license_kind && inst.license_valid_until) {
+      license = this.issueFor(withUsers, inst.license_kind, new Date(inst.license_valid_until), inst.delete_after ? new Date(inst.delete_after) : null);
+    }
+    const updated = await this.patch(id, { max_users: users, license_key: license });
+    await this.log(id, 'usuarios', { from: inst.max_users ?? null, to: users }, actor);
+    if (!['pending_verification', 'waiting', 'provisioning', 'failed'].includes(updated.status)) await this.pushLicense(updated);
+    return updated;
   }
 
   async retry(id: string, actor: string): Promise<SaasInstance> {
@@ -573,9 +674,10 @@ export class SaasService {
     if (inst.status !== 'failed') throw new BadRequestException('Solo se reintenta una creación que ha fallado.');
     if (!inst.license_key) return this.provision(id, actor);
     try {
-      const st = await this.prov.status(inst.slug);
-      if (st.status === 'missing') await this.prov.create({ slug: inst.slug, email: inst.email!, name: inst.name ?? '', company: inst.company ?? inst.slug, license_key: inst.license_key });
-      else if (st.status !== 'ready') await this.prov.retry(inst.slug);
+      const prov = this.prov.of(this.productOf(inst));
+      const st = await prov.status(inst.slug);
+      if (st.status === 'missing') await prov.create({ slug: inst.slug, email: inst.email!, name: inst.name ?? '', company: inst.company ?? inst.slug, license_key: inst.license_key });
+      else if (st.status !== 'ready') await prov.retry(inst.slug);
     } catch (err: any) { throw new ServiceUnavailableException(`No se ha podido reintentar: ${err.message}`); }
     await this.log(id, 'reintento', {}, actor);
     return this.patch(id, { status: 'provisioning', provision_error: null });
@@ -584,7 +686,8 @@ export class SaasService {
   async power(id: string, on: boolean, actor: string): Promise<SaasInstance> {
     const inst = await this.get(id);
     if (!inst.url || ['deleted', 'deleting', 'provisioning'].includes(inst.status)) throw new BadRequestException('La instalación no está creada.');
-    try { on ? await this.prov.start(inst.slug) : await this.prov.stop(inst.slug); }
+    const prov = this.prov.of(this.productOf(inst));
+    try { on ? await prov.start(inst.slug) : await prov.stop(inst.slug); }
     catch (err: any) { throw new ServiceUnavailableException(err.message); }
     await this.log(id, on ? 'arrancada' : 'parada', {}, actor);
     return this.patch(id, { stopped: !on });
@@ -593,7 +696,7 @@ export class SaasService {
   async backup(id: string, actor: string) {
     const inst = await this.get(id);
     if (!inst.url) throw new BadRequestException('La instalación no está creada.');
-    try { const r = await this.prov.backup(inst.slug); await this.log(id, 'copia', r, actor); return r; }
+    try { const r = await this.prov.of(this.productOf(inst)).backup(inst.slug); await this.log(id, 'copia', r, actor); return r; }
     catch (err: any) { throw new ServiceUnavailableException(err.message); }
   }
 
@@ -602,7 +705,7 @@ export class SaasService {
     const inst = await this.get(id);
     if (!inst.url || ['deleted', 'deleting', 'provisioning', 'failed'].includes(inst.status)) throw new BadRequestException('La instalación no está disponible.');
     try {
-      const link = await this.prov.accessLink(inst.slug, 'magiclink');
+      const link = await this.prov.of(this.productOf(inst)).accessLink(inst.slug, 'magiclink');
       await this.log(id, 'acceso_del_proveedor', {}, actor);
       return { url: link.url };
     } catch (err: any) { throw new ServiceUnavailableException(err.message); }

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { createSign, createVerify, createPublicKey } from 'crypto';
+import { PRODUCTS, SaasProduct } from './saas.products';
 
 export type LicenseKind = 'trial' | 'subscription';
 
@@ -11,6 +12,9 @@ export interface LicensePayload {
   valid_until: string;
   issued_at: string;
   delete_after?: string;
+  /** Solo Wayp: producto y tope de usuarios activos de la instalación. */
+  product?: string;
+  max_users?: number;
 }
 
 const b64 = (v: Buffer | string) => Buffer.from(v).toString('base64url');
@@ -30,19 +34,23 @@ export function readPem(raw: string): string {
  */
 @Injectable()
 export class SaasLicensesService {
-  private privateKey(): string { return readPem(process.env.LICENSE_PRIVATE_KEY ?? ''); }
+  /** Wayp puede firmar con su propio par (SAAS_WAYP_LICENSE_PRIVATE_KEY); si no lo tiene, usa el general. */
+  private privateKey(product: SaasProduct = 'oneway'): string {
+    const own = product === 'wayp' ? readPem(process.env.SAAS_WAYP_LICENSE_PRIVATE_KEY ?? '') : '';
+    return own || readPem(process.env.LICENSE_PRIVATE_KEY ?? '');
+  }
 
-  configured(): boolean { return !!this.privateKey(); }
+  configured(product: SaasProduct = 'oneway'): boolean { return !!this.privateKey(product); }
 
   /** Clave pública que hay que dar al servidor de instalaciones (sale de la privada). */
-  publicKeyPem(): string {
-    const prv = this.privateKey();
+  publicKeyPem(product: SaasProduct = 'oneway'): string {
+    const prv = this.privateKey(product);
     if (!prv) return '';
     return createPublicKey(prv).export({ type: 'spki', format: 'pem' }).toString();
   }
 
-  issue(p: { instanceId: string; tenantName: string; kind: LicenseKind; validUntil: Date; deleteAfter?: Date | null; plan?: string }): string {
-    const prv = this.privateKey();
+  issue(p: { instanceId: string; tenantName: string; kind: LicenseKind; validUntil: Date; deleteAfter?: Date | null; plan?: string; product?: SaasProduct; maxUsers?: number | null }): string {
+    const prv = this.privateKey(p.product);
     if (!prv) throw new Error('Falta LICENSE_PRIVATE_KEY: no se pueden emitir licencias');
     const payload: LicensePayload = {
       instance_id: p.instanceId,
@@ -52,6 +60,8 @@ export class SaasLicensesService {
       valid_until: p.validUntil.toISOString(),
       issued_at: new Date().toISOString(),
       ...(p.kind === 'trial' && p.deleteAfter ? { delete_after: p.deleteAfter.toISOString() } : {}),
+      ...(p.product && p.product !== 'oneway' ? { product: p.product } : {}),
+      ...(p.maxUsers ? { max_users: p.maxUsers } : {}),
     };
     const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
     const body = b64(JSON.stringify(payload));
@@ -63,14 +73,14 @@ export class SaasLicensesService {
   /** Devuelve el contenido solo si la firma es nuestra. No mira la fecha: eso lo decide quien llama. */
   verify(token: string): LicensePayload | null {
     try {
-      const pub = this.publicKeyPem();
+      const pubs = [...new Set(PRODUCTS.map(p => this.publicKeyPem(p)).filter(Boolean))];
       const parts = String(token ?? '').split('.');
-      if (!pub || parts.length !== 3) return null;
+      if (!pubs.length || parts.length !== 3) return null;
       const [head, body, sig] = parts;
       if (JSON.parse(Buffer.from(head, 'base64url').toString())?.alg !== 'RS256') return null;
-      const v = createVerify('RSA-SHA256');
-      v.update(`${head}.${body}`);
-      if (!v.verify(pub, Buffer.from(sig, 'base64url'))) return null;
+      const signature = Buffer.from(sig, 'base64url');
+      const ours = pubs.some(pub => { const v = createVerify('RSA-SHA256'); v.update(`${head}.${body}`); return v.verify(pub, signature); });
+      if (!ours) return null;
       const payload = JSON.parse(Buffer.from(body, 'base64url').toString());
       return typeof payload?.instance_id === 'string' ? payload : null;
     } catch { return null; }

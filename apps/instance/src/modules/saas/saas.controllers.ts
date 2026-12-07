@@ -11,10 +11,11 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../auth/types';
 import type { AuthUser } from '../auth/types';
 import { SaasService } from './saas.service';
-import { SaasBillingService, CHECKOUT_BRAND } from './saas-billing.service';
+import { SaasBillingService } from './saas-billing.service';
 import { SaasLicensesService } from './saas-licenses.service';
 import { formScript, saasPage, plansPage, page } from './saas-form';
 import { fmtDate } from './saas.util';
+import { PRODUCT, productOf } from './saas.products';
 
 /**
  * El panel de licencias puede borrar instalaciones enteras: además del rol de la sesión, se exige
@@ -46,10 +47,11 @@ export class SaasController {
   private who(u: AuthUser): string { return u.email ?? u.id; }
 
   @Get()                       overview() { return this.saas.overview(); }
-  @Get('public-key')           publicKey() { return { public_key: this.licenses.publicKeyPem() }; }
-  @Get('price')                price() { return this.billing.price(); }
-  @Put('price')                setPrice(@CurrentUser() u: AuthUser, @Body() body: any) { return this.billing.setPrices(body ?? {}, this.who(u)); }
-  @Post('stripe-setup')        stripeSetup(@CurrentUser() u: AuthUser, @Body() body: any) { return this.billing.setupStripe(body ?? {}, this.who(u)); }
+  // «product» elige el programa (oneway por defecto, wayp): cada uno tiene su clave pública y sus precios.
+  @Get('public-key')           publicKey(@Query('product') p: string) { return { public_key: this.licenses.publicKeyPem(productOf(p)) }; }
+  @Get('price')                price(@Query('product') p: string) { return this.billing.price(productOf(p)); }
+  @Put('price')                setPrice(@CurrentUser() u: AuthUser, @Body() body: any, @Query('product') p: string) { return this.billing.setPrices(body ?? {}, this.who(u), productOf(p)); }
+  @Post('stripe-setup')        stripeSetup(@CurrentUser() u: AuthUser, @Body() body: any, @Query('product') p: string) { return this.billing.setupStripe(body ?? {}, this.who(u), productOf(p)); }
   @Get(':id')                  detail(@Param('id') id: string) { return this.saas.detail(id); }
   @Post()                      create(@CurrentUser() u: AuthUser, @Body() body: any) { return this.saas.createManual(body, this.who(u)); }
   @Post(':id/retry')           retry(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.retry(id, this.who(u)); }
@@ -61,6 +63,7 @@ export class SaasController {
   @Post(':id/backup')          backup(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.backup(id, this.who(u)); }
   @Post(':id/enter')           enter(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.enterAs(id, this.who(u)); }
   @Post(':id/resend-access')   resend(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.resendAccess(id, this.who(u)); }
+  @Post(':id/users')           users(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.saas.setUsers(id, body?.max_users, this.who(u)); }
   @Post(':id/pay-link')        async payLink(@Param('id') id: string) { return { url: this.saas.payLink(await this.saas.get(id)) }; }
 
   /** Activar la licencia a mano (cobro por transferencia, cortesía…): por meses o hasta una fecha. */
@@ -187,7 +190,8 @@ export class SaasPublicController {
       const offer = interval ? null : await this.billing.offer(inst);
       if (offer) {
         const link = (p: string) => `${this.saas.appUrl()}/api/saas/contratar?t=${encodeURIComponent(token)}&p=${p}`;
-        return this.html(res, plansPage({ color: CHECKOUT_BRAND.button, logo: `${this.saas.appUrl()}${CHECKOUT_BRAND.logo}`, company: inst.company ?? inst.name ?? '', offer, monthHref: link('month'), yearHref: link('year') }));
+        const brand = PRODUCT[this.saas.productOf(inst)].brand;
+        return this.html(res, plansPage({ color: brand.button, logo: brand.logo ? `${this.saas.appUrl()}${brand.logo}` : '', brand: brand.name, company: inst.company ?? inst.name ?? '', offer, monthHref: link('month'), yearHref: link('year') }));
       }
       res.redirect(303, await this.billing.payUrl(inst, interval ?? 'month'));
     }

@@ -86,3 +86,36 @@ arrancar y borrar todo (escribiendo el nombre de la instalación).
   encargado del tratamiento para los clientes de pago. Conviene que lo revise un abogado.
 - Ensayo completo con una instalación de prueba: alta desde el formulario, pago de prueba en
   Stripe, impago, caducidad y borrado.
+
+## Wayp: el segundo producto del panel
+
+El mismo panel lleva las licencias de **Wayp** (pestaña «Wayp» en `/licencias`). Comparte la tabla,
+el ciclo de vida, los correos y el aviso de pagos de Stripe; tiene aparte su servidor de
+instalaciones, su dominio y sus precios.
+
+1. **Base de datos**: pega `db/migrations/036_saas_productos.sql` en Supabase. Sin ella OneWay
+   sigue igual y la pestaña Wayp avisa de que falta.
+2. **Servidor de Wayp**: en su VPS, `sudo bash deploy/instalar-base.sh` (repositorio de WAYP).
+   Respóndele `https://factuign.ignaciojm.cloud` como servidor de licencias, la IP de este
+   servidor como origen de las órdenes y la clave pública de `GET /v1/saas/public-key?product=wayp`.
+3. **Variables** en `apps/instance/.env` (todas declaradas en `env.validation.ts`) y `pm2 restart 2`:
+
+   | Variable | Para qué |
+   |---|---|
+   | `SAAS_WAYP_PROV_URL` | `https://prov.<dominio de Wayp>`. |
+   | `SAAS_WAYP_PROV_SECRET` | Secreto del provisionador de ese VPS. |
+   | `SAAS_WAYP_INSTANCE_DOMAIN` | Dominio de las instalaciones de Wayp. |
+   | `SAAS_WAYP_LICENSE_PRIVATE_KEY` | Opcional: par de claves propio. Vacío = `LICENSE_PRIVATE_KEY`. |
+   | `SAAS_WAYP_TRIAL_DAYS` | Opcional: días de prueba de Wayp. Vacío = los de OneWay. |
+   | `SAAS_WAYP_DEFAULT_USERS` | Usuarios que incluye una licencia si no se indica. Por defecto 2. |
+   | `SAAS_WAYP_STRIPE_PRICE_ID`, `…_PRICE_YEAR_ID`, `SAAS_WAYP_SETUP_FEE`, `…_SETUP_FEE_YEARLY` | Las rellena el botón «Preparar Stripe» de la pestaña Wayp. |
+
+4. **Alta**: «Nueva instalación» en la pestaña Wayp. Se elige cuántos usuarios incluye y si nace
+   **ya pagada** (N meses, sin fecha de borrado) o **en prueba**. El tope de usuarios va dentro de
+   la licencia; «Cambiar usuarios» emite otra y se la entrega a la instalación. La cuota de Stripe
+   no cambia sola al subir usuarios.
+5. **Cobro y corte**: igual que OneWay. Cuota cobrada → licencia renovada y factura aquí; impago →
+   suspensión (la instalación se bloquea en su siguiente comprobación; los datos se conservan).
+
+Wayp no tiene formulario público de alta: solo se da de alta desde el panel.
+

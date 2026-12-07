@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
+import type { SaasProduct } from './saas.products';
 
 export const DAY = 86_400_000;
 export const HOUR = 3_600_000;
@@ -17,6 +18,8 @@ export interface SaasInstance {
   notices: Record<string, string>; delete_warned_at: string | null;
   client_id: string | null; stripe_customer_id: string | null; stripe_subscription_id: string | null;
   deleted_at: string | null; deletion_report: any; created_at: string; updated_at: string;
+  /** Desde la migración 036. Sin ella no existen: todo es OneWay. */
+  product?: SaasProduct; max_users?: number | null;
 }
 
 /** Nombres que no puede llevar una instalación (coinciden con los que rechaza el servidor de instalaciones). */

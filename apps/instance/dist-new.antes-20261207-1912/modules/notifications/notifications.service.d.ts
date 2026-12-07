@@ -1,0 +1,59 @@
+import { ConfigService } from '@nestjs/config';
+export declare class NotificationsService {
+    private config;
+    private readonly logger;
+    private transporter;
+    constructor(config: ConfigService);
+    private initTransporter;
+    private getTransporter;
+    sendInvoiceEmail(opts: {
+        to: string;
+        clientName: string;
+        invoiceNumber: string;
+        total: number;
+        currency: string;
+        pdfUrl?: string;
+        portalLink?: string;
+        paymentLink?: string;
+        type: 'invoice' | 'quote';
+        companyName: string;
+        primaryColor?: string;
+    }): Promise<void>;
+    sendQuoteEmail(opts: {
+        to: string;
+        clientName: string;
+        quoteNumber: string;
+        total: number;
+        currency: string;
+        pdfUrl?: string;
+        portalLink?: string;
+        companyName: string;
+        primaryColor?: string;
+    }): Promise<void>;
+    sendQuoteAcceptedEmail(opts: {
+        to: string;
+        quoteNumber: string;
+        clientName: string;
+        acceptedAt: string;
+        acceptedIp: string;
+        companyName: string;
+        primaryColor?: string;
+    }): Promise<void>;
+    sendQuoteSignedConfirmationEmail(opts: {
+        to: string;
+        clientName: string;
+        quoteNumber: string;
+        acceptedAt: string;
+        companyName: string;
+        primaryColor?: string;
+    }): Promise<void>;
+    sendPaymentConfirmation(opts: {
+        to: string;
+        clientName: string;
+        invoiceNumber: string;
+        total: number;
+        currency: string;
+        companyName: string;
+    }): Promise<void>;
+    private send;
+}

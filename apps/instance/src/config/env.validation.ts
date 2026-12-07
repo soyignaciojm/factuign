@@ -68,6 +68,17 @@ export const envSchema = z.object({
   SAAS_SETUP_FEE: z.string().default(''),
   SAAS_SETUP_FEE_YEARLY: z.string().default(''),
   SAAS_STRIPE_WEBHOOK_SECRET: z.string().default(''),
+  // Licencias de Wayp: otro servidor de instalaciones, con su dominio y sus precios. Vacío = desactivado.
+  SAAS_WAYP_PROV_URL: z.string().default(''),
+  SAAS_WAYP_PROV_SECRET: z.string().default(''),
+  SAAS_WAYP_INSTANCE_DOMAIN: z.string().default(''),
+  SAAS_WAYP_LICENSE_PRIVATE_KEY: z.string().default(''),
+  SAAS_WAYP_TRIAL_DAYS: z.string().default(''),
+  SAAS_WAYP_DEFAULT_USERS: z.string().default(''),
+  SAAS_WAYP_STRIPE_PRICE_ID: z.string().default(''),
+  SAAS_WAYP_STRIPE_PRICE_YEAR_ID: z.string().default(''),
+  SAAS_WAYP_SETUP_FEE: z.string().default(''),
+  SAAS_WAYP_SETUP_FEE_YEARLY: z.string().default(''),
 }); 
 
 export type EnvConfig = z.infer<typeof envSchema>;

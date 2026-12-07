@@ -145,6 +145,7 @@ describe('borrado de una prueba terminada', () => {
     const mails: any[] = [];
     const notifications = { sendSaasEmail: jest.fn(async (m: any) => { mails.push(m); return mailOk; }) };
     const prov = { configured: () => true, remove: jest.fn(async (slug: string) => ({ slug, deleted: true, containers_left: 0, volumes_left: 0, networks_left: 0, directory_left: false, at: 'x' })), restart: jest.fn(async () => ({})), capacity: jest.fn(async () => ({ can_create: true })) };
+    (prov as any).of = () => prov;
     const licenses = { configured: () => true };
     process.env.SAAS_INSTANCE_DOMAIN = 'app.test'; process.env.JWT_SECRET = 's'.repeat(40); process.env.APP_URL = 'https://main.test';
     const svc = new SaasService(db as any, notifications as any, licenses as any, prov as any);

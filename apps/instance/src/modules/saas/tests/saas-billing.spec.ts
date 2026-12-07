@@ -194,3 +194,35 @@ describe('página para elegir cómo pagar', () => {
     expect(html).not.toMatch(/factuIGN|Wayp/i);
   });
 });
+
+describe('cobro de Wayp', () => {
+  afterEach(() => { for (const k of ['SAAS_WAYP_STRIPE_PRICE_ID', 'SAAS_WAYP_STRIPE_PRICE_YEAR_ID', 'SAAS_WAYP_SETUP_FEE']) delete process.env[k]; });
+
+  it('cobra con los precios de Wayp, no con los de OneWay', async () => {
+    const { svc, calls, prices } = build({ SAAS_WAYP_STRIPE_PRICE_ID: 'price_wm', SAAS_WAYP_SETUP_FEE: '190' });
+    prices.price_wm = { id: 'price_wm', unit_amount: 7900, currency: 'eur', active: true, product: 'prod_w', recurring: { interval: 'month' } };
+    await svc.payUrl({ ...INST, product: 'wayp' });
+    const s = calls.sessions[calls.sessions.length - 1];
+    expect(s.line_items[0]).toEqual({ price: 'price_wm', quantity: 1 });
+    expect(s.line_items[1].price_data).toMatchObject({ unit_amount: 19000, product_data: { name: SETUP_LABEL } });
+    expect(s.metadata).toMatchObject({ saas_product: 'wayp' });
+    expect(await svc.price('wayp')).toMatchObject({ configured: true, amount: 79, setup: 190, year: null });
+    expect(await svc.price('oneway')).toMatchObject({ amount: 99, setup: 350 });
+  });
+
+  it('sin precios de Wayp no hay pago en línea para Wayp aunque OneWay los tenga', async () => {
+    const { svc } = build();
+    await expect(svc.payUrl({ ...INST, product: 'wayp' })).rejects.toThrow(/no está disponible/);
+    expect(await svc.price('wayp')).toMatchObject({ configured: false, can_setup: true });
+  });
+
+  it('«Preparar Stripe» crea el producto Wayp y guarda sus variables', async () => {
+    const { svc, calls, adminConfig } = build({ SAAS_STRIPE_WEBHOOK_SECRET: 'whsec_ya' });
+    await svc.setupStripe({ amount: '79', year: '780', setup: '190' }, 'prueba', 'wayp');
+    expect(calls.products[0]).toMatchObject({ name: 'Wayp' });
+    const saved = Object.assign({}, ...adminConfig.updateEnvVars.mock.calls.map((c: any[]) => c[0]));
+    expect(Object.keys(saved).sort()).toEqual(['SAAS_WAYP_SETUP_FEE', 'SAAS_WAYP_STRIPE_PRICE_ID', 'SAAS_WAYP_STRIPE_PRICE_YEAR_ID']);
+    expect(process.env.SAAS_STRIPE_PRICE_ID).toBe('price_m');
+    expect(calls.hooks).toHaveLength(0);
+  });
+});
