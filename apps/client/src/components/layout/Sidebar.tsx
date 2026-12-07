@@ -3,9 +3,10 @@ import { useAuth } from '@/hooks/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { Tenant } from '@/types';
+import { useInstall } from '@/lib/install';
 import {
   LayoutDashboard, Users, FolderOpen,
-  FileText, ClipboardList, CreditCard, Settings, LogOut, Sparkles, MessageSquare, Mail, KeyRound,
+  FileText, ClipboardList, CreditCard, Settings, LogOut, Download, Sparkles, MessageSquare, Mail, KeyRound,
 } from 'lucide-react';
 
 const NAV = [
@@ -24,6 +25,7 @@ const NAV = [
 export default function Sidebar() {
   const { pathname } = useLocation();
   const { user, signOut } = useAuth();
+  const { way, install } = useInstall();
   const navigate = useNavigate();
 
   const { data: tenant } = useQuery<Tenant>({
@@ -86,6 +88,12 @@ export default function Sidebar() {
           <Settings size={17} />
           <span>Configuración</span>
         </Link>
+        {way === 'button' && (
+          <button type="button" onClick={() => install()} className="sidebar-link w-full text-left border-none bg-transparent cursor-pointer">
+            <Download size={17} />
+            <span>Instalar aplicación</span>
+          </button>
+        )}
         <div className="flex items-center gap-2.5 px-3 py-2 mt-1">
           <div className="w-7 h-7 rounded-full flex items-center justify-center
                           text-white text-xs font-bold flex-shrink-0"
