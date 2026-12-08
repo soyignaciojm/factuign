@@ -90,9 +90,9 @@ export class PortalController {
   @Public()
   @HttpCode(HttpStatus.OK)
   acceptQuote(@Req() req: any, @Param('clientId') clientId: string, @Param('quoteId') quoteId: string) {
-    // La IP queda como prueba de la aceptación: vale la que pone nuestro nginx (X-Real-IP) o la de la conexión.
-    // X-Forwarded-For lo puede escribir quien hace la petición, así que no se usa.
-    const ip = safeIp(req.headers['x-real-ip']) || safeIp(String(req.ip ?? '').replace(/^::ffff:/, '')) || 'desconocida';
+    // La IP queda como prueba de la aceptación. `req.ip` es la del visitante: con «trust proxy» (main.ts) solo
+    // cuenta lo que añaden nuestros proxies, no lo que escriba en X-Forwarded-For quien hace la petición.
+    const ip = safeIp(String(req.ip ?? '').replace(/^::ffff:/, '')) || safeIp(req.headers['x-real-ip']) || 'desconocida';
     return this.svc.acceptQuote(clientId, quoteId, ip);
   }
 }
