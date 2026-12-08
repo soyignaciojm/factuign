@@ -130,6 +130,7 @@ export class WhatsappInboxController {
   }
 
   @Post('templates')
+  @Roles(UserRole.ADMIN)
   createTemplate(
     @Body() body: { name: string; category: string; language?: string; components: any[] },
   ) {
@@ -142,6 +143,7 @@ export class WhatsappInboxController {
   }
 
   @Delete('templates/:name')
+  @Roles(UserRole.ADMIN)
   deleteTemplate(@Param('name') name: string) {
     return this.svc.deleteTemplate(name);
   }
