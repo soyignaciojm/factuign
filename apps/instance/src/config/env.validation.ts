@@ -13,6 +13,7 @@ export const envSchema = z.object({
   STRIPE_PUBLISHABLE_KEY: z.string().default(''),
   STRIPE_WEBHOOK_SECRET: z.string().default(''),
   YCLOUD_API_KEY: z.string().default(''),
+  YCLOUD_WEBHOOK_SECRET: z.string().default(''),
   YCLOUD_BASE_URL: z.string().default('https://api.ycloud.com/v2'),
   SYSTEME_IO_WEBHOOK_SECRET: z.string().default(''),
   SYSTEME_IO_MCP_KEY: z.string().default(''),

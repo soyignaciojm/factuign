@@ -1,5 +1,6 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { pdfEnginePath } from '../../common/pdf-engine';
+import { esc, safeColor, safeImageUrl } from '../../common/html.util';
 import { publicStorageUrl } from '../../common/public-url';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -16,7 +17,6 @@ const ZERO_TAX_TEXT: Record<string, string> = {
   E4: 'Operación exenta de IVA (arts. 23 y 24 de la Ley 37/1992).', E5: 'Operación exenta de IVA (art. 25 de la Ley 37/1992).', E6: 'Operación exenta de IVA.',
   N1: 'Operación no sujeta a IVA (arts. 7 y 14 de la Ley 37/1992).', N2: 'Operación no sujeta a IVA por reglas de localización.', S2: 'Inversión del sujeto pasivo.',
 };
-const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 @Injectable()
 export class PdfService {
@@ -130,22 +130,23 @@ export class PdfService {
   }
 
   private renderTemplate(template: string, invoice: any, tenant: any, mark?: VerifactuMark | null): string {
-    const primary   = tenant.primary_color   ?? '#6366f1';
-    const secondary = tenant.secondary_color ?? '#1e293b';
+    const primary   = safeColor(tenant.primary_color, '#6366f1');
+    const secondary = safeColor(tenant.secondary_color, '#1e293b');
     const items     = invoice.items ?? [];
     const hasTax    = this.hasTax(invoice);
     const itemRows  = items.map((i: any) => `
       <tr>
-        <td style="text-align:left;vertical-align:top;white-space:pre-line">${i.description ?? ''}</td>
-        <td style="text-align:center;vertical-align:top">${i.quantity}</td>
+        <td style="text-align:left;vertical-align:top;white-space:pre-line">${esc(i.description)}</td>
+        <td style="text-align:center;vertical-align:top">${esc(i.quantity)}</td>
         <td style="text-align:right;vertical-align:top">${this.fmt(i.unit_price, invoice.currency)}</td>
-${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate ?? invoice.tax_rate ?? 0}%</td>
+${hasTax ? `        <td style="text-align:right;vertical-align:top">${esc(i.tax_rate ?? invoice.tax_rate ?? 0)}%</td>
 ` : ''}        <td style="text-align:right;vertical-align:top">${this.fmt(i.subtotal, invoice.currency)}</td>
       </tr>`).join('');
 
-    const logoHtml = tenant.logo_url
-      ? `<img src="${tenant.logo_url}" style="max-height:50px;max-width:160px;object-fit:contain">`
-      : `<span style="font-size:22px;font-weight:700">${tenant.name ?? ''}</span>`;
+    const logoUrl = safeImageUrl(tenant.logo_url);
+    const logoHtml = logoUrl
+      ? `<img src="${esc(logoUrl)}" style="max-height:50px;max-width:160px;object-fit:contain">`
+      : `<span style="font-size:22px;font-weight:700">${esc(tenant.name)}</span>`;
 
     const statusColors: Record<string, { bg: string; color: string }> = {
       paid:    { bg: '#d1fae5', color: '#065f46' },
@@ -153,7 +154,7 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
     };
     const sc = statusColors[invoice.status] ?? { bg: '#fef3c7', color: '#92400e' };
     // El PDF de una factura emitida es fijo: no lleva el estado de cobro, que cambia después.
-    const statusBadge = mark ? '' : `<span style="display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;background:${sc.bg};color:${sc.color}">${(invoice.status ?? '').toUpperCase()}</span>`;
+    const statusBadge = mark ? '' : `<span style="display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;background:${sc.bg};color:${sc.color}">${esc((invoice.status ?? '').toUpperCase())}</span>`;
 
     const vars: Record<string, string> = {
       primary_color:    primary,
@@ -197,20 +198,22 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
       .replace(/Base imponible/g, 'Subtotal');
     // Una plantilla propia que no coloca el QR lo lleva igualmente, al principio de la factura.
     const withMark = mark && !/\{\{verifactu_(block|qr)\}\}/.test(tpl) ? tpl.replace(/<body[^>]*>/i, m => `${m}{{verifactu_block}}`) : tpl;
-    return withMark.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? '');
+    // Todo lo que no es HTML propio (los datos de la empresa, del cliente y del documento) entra escapado.
+    const RAW = new Set(['primary_color', 'secondary_color', 'company_logo', 'invoice_status', 'items_html', 'verifactu_block', 'verifactu_qr', 'tax_breakdown_html']);
+    return withMark.replace(/\{\{(\w+)\}\}/g, (_, key) => RAW.has(key) ? (vars[key] ?? '') : esc(vars[key]));
   }
 
   private buildHtml(invoice: any, tenant: any, mark?: VerifactuMark | null): string {
-    const primary   = tenant.primary_color   ?? '#6366f1';
-    const secondary = tenant.secondary_color ?? '#1e293b';
+    const primary   = safeColor(tenant.primary_color, '#6366f1');
+    const secondary = safeColor(tenant.secondary_color, '#1e293b');
     const items     = invoice.items ?? [];
     const hasTax    = this.hasTax(invoice);
     const itemRows  = items.map((i: any) => `
       <tr>
-        <td style="text-align:left;vertical-align:top;white-space:pre-line">${i.description ?? ''}</td>
-        <td style="text-align:center;vertical-align:top">${i.quantity}</td>
+        <td style="text-align:left;vertical-align:top;white-space:pre-line">${esc(i.description)}</td>
+        <td style="text-align:center;vertical-align:top">${esc(i.quantity)}</td>
         <td style="text-align:right;vertical-align:top">${this.fmt(i.unit_price, invoice.currency)}</td>
-${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate ?? invoice.tax_rate ?? 0}%</td>
+${hasTax ? `        <td style="text-align:right;vertical-align:top">${esc(i.tax_rate ?? invoice.tax_rate ?? 0)}%</td>
 ` : ''}        <td style="text-align:right;vertical-align:top">${this.fmt(i.subtotal, invoice.currency)}</td>
       </tr>`).join('');
 
@@ -242,29 +245,29 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
     ${this.markHtml(mark)}
     <div class="header">
       <div>
-        ${tenant.logo_url ? `<img src="${tenant.logo_url}" style="max-height:50px;max-width:160px;object-fit:contain;margin-bottom:8px"><br>` : `<div class="logo">${tenant.name}</div>`}
-        <div style="color:rgba(255,255,255,.6);font-size:12px;margin-top:6px">${tenant.business_address ?? ''}</div>
-        <div style="color:rgba(255,255,255,.6);font-size:12px">${tenant.nif_cif ? `CIF/NIF: ${tenant.nif_cif}` : ''}</div>
+        ${safeImageUrl(tenant.logo_url) ? `<img src="${esc(safeImageUrl(tenant.logo_url))}" style="max-height:50px;max-width:160px;object-fit:contain;margin-bottom:8px"><br>` : `<div class="logo">${esc(tenant.name)}</div>`}
+        <div style="color:rgba(255,255,255,.6);font-size:12px;margin-top:6px">${esc(tenant.business_address)}</div>
+        <div style="color:rgba(255,255,255,.6);font-size:12px">${tenant.nif_cif ? `CIF/NIF: ${esc(tenant.nif_cif)}` : ''}</div>
       </div>
       <div style="text-align:right">
         <div class="doc-type">${this.docType(invoice)}</div>
-        <div class="doc-number">${invoice.invoice_number}</div>
+        <div class="doc-number">${esc(invoice.invoice_number)}</div>
         <div style="color:rgba(255,255,255,.6);font-size:12px;margin-top:4px">
           Fecha: ${this.docDate(invoice)}
           ${invoice.due_date ? `<br>Vencimiento: ${new Date(invoice.due_date).toLocaleDateString('es-ES')}` : ''}
         </div>
-        ${mark ? '' : `<div style="margin-top:8px"><span class="status-badge">${invoice.status?.toUpperCase()}</span></div>`}
+        ${mark ? '' : `<div style="margin-top:8px"><span class="status-badge">${esc(invoice.status?.toUpperCase())}</span></div>`}
       </div>
     </div>
     <div class="body">
       <div class="parties">
         <div class="party">
           <h3>De</h3>
-          <p><strong>${tenant.name}</strong><br>${tenant.email ?? ''}<br>${tenant.phone ?? ''}</p>
+          <p><strong>${esc(tenant.name)}</strong><br>${esc(tenant.email)}<br>${esc(tenant.phone)}</p>
         </div>
         <div class="party">
           <h3>Para</h3>
-          <p><strong>${invoice.client?.name ?? ''}</strong><br>${invoice.client?.email ?? ''}<br>${invoice.client?.company ? `${invoice.client.company}<br>` : ''}${invoice.client?.nif_cif ? `CIF/NIF: ${invoice.client.nif_cif}` : ''}${mark && invoice.client?.address ? `<br>${esc(invoice.client.address)}` : ''}</p>
+          <p><strong>${esc(invoice.client?.name)}</strong><br>${esc(invoice.client?.email)}<br>${invoice.client?.company ? `${esc(invoice.client.company)}<br>` : ''}${invoice.client?.nif_cif ? `CIF/NIF: ${esc(invoice.client.nif_cif)}` : ''}${mark && invoice.client?.address ? `<br>${esc(invoice.client.address)}` : ''}</p>
         </div>
       </div>
       <table>
@@ -275,10 +278,10 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
         ${this.totalRows(invoice, hasTax)}
         <tr class="total-row"><td>TOTAL</td><td style="text-align:right">${this.fmt(invoice.total, invoice.currency)}</td></tr>
       </table></div>
-      ${invoice.notes ? `<p style="margin-top:20px;color:#6b7280;font-size:12px;white-space:pre-line"><strong>Notas:</strong> ${invoice.notes}</p>` : ''}
+      ${invoice.notes ? `<p style="margin-top:20px;color:#6b7280;font-size:12px;white-space:pre-line"><strong>Notas:</strong> ${esc(invoice.notes)}</p>` : ''}
       ${this.fiscalNote(invoice) ? `<p style="margin-top:12px;color:#374151;font-size:12px">${this.fiscalNote(invoice)}</p>` : ''}
     </div>
-    <div class="footer">${tenant.footer_text ?? `${tenant.name} · ${tenant.email ?? ''} · ${tenant.nif_cif ? `CIF/NIF: ${tenant.nif_cif}` : ''}`}</div>
+    <div class="footer">${esc(tenant.footer_text ?? `${tenant.name} · ${tenant.email ?? ''} · ${tenant.nif_cif ? `CIF/NIF: ${tenant.nif_cif}` : ''}`)}</div>
     </body></html>`;
   }
 
@@ -313,13 +316,13 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
     const lines: any[] | null = Array.isArray(invoice.tax_breakdown) && invoice.issued_at ? invoice.tax_breakdown : null;
     if (!lines) {
       return row('Subtotal', f(invoice.subtotal))
-        + (hasTax ? row(`IVA (${invoice.tax_rate}%)`, f(invoice.tax_amount)) : '')
+        + (hasTax ? row(`IVA (${esc(invoice.tax_rate)}%)`, f(invoice.tax_amount)) : '')
         + (invoice.discount_amount > 0 ? row('Descuento', `-${f(invoice.discount_amount)}`) : '');
     }
     const base = lines.reduce((a, l) => a + Number(l.base), 0);
     return (invoice.discount_amount > 0 ? row('Subtotal', f(invoice.subtotal)) + row('Descuento', `-${f(invoice.discount_amount)}`) : '')
       + row('Base imponible', f(base))
-      + lines.map(l => row(`IVA ${l.rate}%${lines.length > 1 ? ` sobre ${f(Number(l.base))}` : ''}`, f(Number(l.amount)))).join('');
+      + lines.map(l => row(`IVA ${esc(l.rate)}%${lines.length > 1 ? ` sobre ${f(Number(l.base))}` : ''}`, f(Number(l.amount)))).join('');
   }
 
   /** Menciones obligatorias: motivo de las líneas sin IVA y, en una rectificativa, qué rectifica (ya va en las notas). */

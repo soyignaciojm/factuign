@@ -280,7 +280,9 @@ export class AppointmentsService {
     const start = new Date(isoPart);
     if (isNaN(start.getTime())) return;
     const end = new Date(start.getTime() + minutes * 60_000);
-    if (!(await this.calendar.isFree(tenantId, start, end))) {
+    // La hora viene en el botón, es decir, de fuera: solo vale si es uno de los huecos que se ofrecen
+    // (dentro del horario, en el futuro y libre), no cualquier fecha que alguien escriba ahí.
+    if (!(await this.calendar.isOfferedSlot(tenantId, start))) {
       await this.whatsapp.sendText(tenantId, conversationId, 'Vaya, ese hueco se acaba de ocupar. ¿Probamos con otro?');
       return;
     }
@@ -291,7 +293,8 @@ export class AppointmentsService {
   async confirm(tenantId: string, conversationId: string, appointmentId: string): Promise<void> {
     const { data: appt } = await this.sb.from('appointments')
       .select('*').eq('id', appointmentId).eq('tenant_id', tenantId).single();
-    if (!appt) return;
+    // Una cita solo se confirma desde su propia conversación: el identificador solo no da derecho a nada.
+    if (!appt || (appt.conversation_id && appt.conversation_id !== conversationId)) return;
     const wasConfirmed = appt.status === 'confirmed';
     // Una cita que ya se cambió o que ya pasó no se puede confirmar desde un botón antiguo.
     if (!['confirmed', 'pending_confirmation'].includes(appt.status) || Date.parse(appt.starts_at) < Date.now()) {
@@ -328,6 +331,8 @@ export class AppointmentsService {
   async startReschedule(tenantId: string, conversationId: string, clientId: string | null, appointmentId: string): Promise<void> {
     const { data: appt } = await this.sb.from('appointments')
       .select('*').eq('id', appointmentId).eq('tenant_id', tenantId).single();
+    // Lo mismo al cambiarla: si la cita es de otra conversación, no se toca ni se ofrece nada.
+    if (appt && appt.conversation_id && appt.conversation_id !== conversationId) return;
     const mode = (appt as any)?.meta?.mode ?? '';
     if (appt && ['confirmed', 'pending_confirmation'].includes(appt.status)) {
       // La hora queda libre en la agenda en el momento.
