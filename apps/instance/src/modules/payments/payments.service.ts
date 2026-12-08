@@ -6,6 +6,17 @@ import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { SupabaseService } from '../../common/supabase.service';
 import { InvoicesService } from '../invoices/invoices.service';
 
+/** ¿Lo cobrado (en céntimos) cubre el total de la factura? Se admite un céntimo de redondeo. */
+export function coversTotal(amountCents: number | null | undefined, total: number | null | undefined): boolean {
+  return Number(amountCents ?? 0) + 1 >= Math.round(Number(total ?? 0) * 100);
+}
+
+/** ¿El texto nombra exactamente ese número de factura? («F-12» no vale para «F-123»). */
+export function mentions(text: string, invoiceNumber: string): boolean {
+  const n = invoiceNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^A-Za-z0-9])${n}($|[^A-Za-z0-9])`).test(text);
+}
+
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
@@ -72,6 +83,14 @@ export class PaymentsService {
         currency: obj.currency?.toUpperCase(), payload: event as any,
         processed: true, processed_at: new Date().toISOString(),
       }, { onConflict: 'stripe_event_id' });
+      // Un enlace de pago antiguo sigue cobrando el importe con el que se creó: si la factura ha subido
+      // después, lo cobrado no la cubre y no se da por pagada.
+      const { data: inv } = await this.client.from('invoices').select('total, invoice_number').eq('id', invoiceId).eq('tenant_id', tenantId).maybeSingle();
+      if (!inv) return;
+      if (obj.payment_status === 'unpaid' || !coversTotal(obj.amount_total, (inv as any).total)) {
+        this.logger.warn(`Cobro por enlace de pago que no cubre la factura ${(inv as any).invoice_number}: cobrado ${(obj.amount_total ?? 0) / 100}, total ${(inv as any).total}. No se marca como pagada.`);
+        return;
+      }
       await this.invoices.applyPaymentStatus(tenantId, invoiceId, 'paid');
       this.logger.log(`Invoice ${invoiceId} → paid via checkout.session.completed`);
       return;
@@ -86,7 +105,16 @@ export class PaymentsService {
 
     let newStatus: string | null = null;
     if (event.type === 'payment_intent.succeeded') {
-      if (phase === 'deposit') {
+      // Lo cobrado tiene que corresponder a la factura: entera, o la mitad si es uno de los dos plazos.
+      const { data: inv } = await this.client.from('invoices').select('total, invoice_number').eq('id', invoiceId).eq('tenant_id', tenantId).maybeSingle();
+      const total = Number((inv as any)?.total ?? 0);
+      const got = pi.amount_received ?? pi.amount;
+      const half = phase === 'deposit' || phase === 'final';
+      if (!inv) {
+        newStatus = null;
+      } else if (!coversTotal(got, half ? total / 2 : total)) {
+        this.logger.warn(`Cobro que no cubre la factura ${(inv as any).invoice_number}: cobrado ${(got ?? 0) / 100}, total ${total} (${phase ?? 'pago único'}). No se cambia su estado.`);
+      } else if (phase === 'deposit') {
         newStatus = 'partially_paid'; // primer pago recibido
       } else {
         newStatus = 'paid'; // pago único o segundo pago
@@ -158,6 +186,18 @@ export class PaymentsService {
       this.logger.log(`Verify PI ${pi.id} for ${invoice.invoice_number}: status=${pi.status}`);
 
       if (pi.status === 'succeeded' && invoice.status !== 'paid') {
+        // El pago guardado puede ser solo el primer plazo (50 %): eso no es la factura pagada.
+        if (pi.metadata?.payment_phase === 'deposit' || !coversTotal(pi.amount, invoice.total)) {
+          const later = await this.findSucceededIntent(invoiceId, invoice.invoice_number, pi.id);
+          if (later && later.metadata?.payment_phase !== 'deposit') {
+            await this._markInvoicePaid(tenantId, invoiceId, later.id, later.amount / 100, later.currency, later as any, 'payment_intent.succeeded', new Date(later.created * 1000).toISOString());
+            return { synced: true, pi_status: 'succeeded', invoice_status: 'paid' };
+          }
+          if (invoice.status !== 'partially_paid') {
+            await this.invoices.applyPaymentStatus(tenantId, invoiceId, 'partially_paid');
+          }
+          return { synced: invoice.status !== 'partially_paid', pi_status: pi.status, invoice_status: 'partially_paid', message: 'Está cobrado el primer plazo; falta el resto.' };
+        }
         await this._markInvoicePaid(tenantId, invoiceId, pi.id, pi.amount / 100, pi.currency, pi as any, 'payment_intent.succeeded');
         return { synced: true, pi_status: pi.status, invoice_status: 'paid' };
       }
@@ -165,7 +205,7 @@ export class PaymentsService {
       // Antes de dar la factura por no pagada, se busca en Stripe otro pago completado de esta misma factura.
       if (pi.status !== 'succeeded' && invoice.status !== 'paid') {
         const paid = await this.findSucceededIntent(invoiceId, invoice.invoice_number);
-        if (paid) {
+        if (paid && paid.metadata?.payment_phase !== 'deposit') {
           this.logger.log(`Verify ${invoice.invoice_number}: el PI guardado está ${pi.status}, pero ${paid.id} sí está cobrado`);
           await this._markInvoicePaid(tenantId, invoiceId, paid.id, paid.amount / 100, paid.currency, paid as any, 'payment_intent.succeeded', new Date(paid.created * 1000).toISOString());
           await this.client.from('invoices').update({ stripe_payment_intent_id: paid.id }).eq('id', invoiceId).eq('tenant_id', tenantId);
@@ -186,11 +226,22 @@ export class PaymentsService {
       expand: ['data.payment_intent'],
     });
 
-    const match = sessions.data.find(s =>
-      s.status === 'complete' &&
-      s.amount_total === amountCents &&
-      s.currency === currency,
-    );
+    // El cobro tiene que ser de esta factura: los enlaces que crea el programa llevan su identificador.
+    // Antes valía cualquier cobro del mismo importe hecho en la cuenta en los últimos 60 días.
+    const done = sessions.data.filter(s => s.status === 'complete' && s.payment_status !== 'unpaid' && s.currency === currency);
+    const own = done.filter(s => s.metadata?.invoice_id === invoiceId);
+    const match = own.find(s => coversTotal(s.amount_total, invoice.total));
+    if (!match) {
+      const short = own[0];
+      const sameAmount = done.some(s => !s.metadata?.invoice_id && s.amount_total === amountCents);
+      const message = short
+        ? `Hay un cobro de esta factura, pero de ${((short.amount_total ?? 0) / 100).toLocaleString('es-ES')} y no cubre su total. No se marca como pagada.`
+        : sameAmount
+          ? 'Hay un cobro del mismo importe en Stripe, pero no se puede asegurar que sea de esta factura (no lleva su referencia). Si lo es, márcala como pagada a mano.'
+          : 'No se encontró ningún cobro de esta factura en Stripe en los últimos 60 días.';
+      this.logger.log(`Verify payment link for ${invoice.invoice_number}: sin cobro propio que cubra el total`);
+      return { synced: false, invoice_status: invoice.status, message };
+    }
 
     this.logger.log(`Verify payment link for ${invoice.invoice_number}: found=${!!match}`);
 
@@ -219,13 +270,13 @@ export class PaymentsService {
   }
 
   /** Busca en Stripe un pago completado de esta factura (por metadata.invoice_id o por su número en la descripción). */
-  private async findSucceededIntent(invoiceId: string, invoiceNumber?: string | null): Promise<Stripe.PaymentIntent | null> {
+  private async findSucceededIntent(invoiceId: string, invoiceNumber?: string | null, except?: string): Promise<Stripe.PaymentIntent | null> {
     const stripe = this.getStripe();
     let seen = 0;
     for await (const pi of stripe.paymentIntents.list({ limit: 100 })) {
-      if (pi.status === 'succeeded' && (
+      if (pi.status === 'succeeded' && pi.id !== except && (
         pi.metadata?.invoice_id === invoiceId ||
-        (!!invoiceNumber && String(pi.description ?? '').includes(invoiceNumber))
+        (!!invoiceNumber && mentions(String(pi.description ?? ''), invoiceNumber))
       )) return pi;
       if (++seen >= 1000) break;
     }
