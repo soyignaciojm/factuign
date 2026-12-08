@@ -10,3 +10,16 @@ allowBuilds:
   puppeteer: true
   sharp: true
   unrs-resolver: true
+# Versiones mínimas de piezas indirectas con fallos de seguridad conocidos (auditoría 8-dic-2026).
+overrides:
+  proxy-addr: ^2.0.8
+  body-parser: ^2.4.0
+  qs: ^6.16.0
+  multer: ^2.5.0
+  follow-redirects: ^1.16.2
+  ws: ^8.23.0
+  unzipper: ^0.12.4
+  cross-spawn@7: ^7.1.1
+  brace-expansion@1: ^1.1.20
+  brace-expansion@2: ^2.1.6
+  zod@4: ^4.6.6
