@@ -1,3 +1,4 @@
+import { cleanSearch } from '../../common/supabase.service';
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -470,7 +471,7 @@ export class McpService {
           .order('created_at', { ascending: false })
           .limit(25);
         if (args.search) {
-          const s = args.search.replace(/'/g, "''");
+          const s = cleanSearch(args.search);
           q = q.or(`name.ilike.%${s}%,email.ilike.%${s}%,company.ilike.%${s}%`);
         }
         const { data, error } = await q;

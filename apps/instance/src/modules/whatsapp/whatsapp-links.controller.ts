@@ -47,7 +47,7 @@ export class WhatsappLinksPublicController {
   private isRealVisit(req: Request, slug: string, kind: 'views' | 'clicks'): boolean {
     const ua = String(req.headers['user-agent'] ?? '');
     if (!ua || WhatsappLinksPublicController.BOT.test(ua)) return false;
-    const ip = String(req.headers['x-real-ip'] ?? req.ip ?? '');
+    const ip = String(req.ip ?? '');
     if (!ip || /^(::ffff:)?127\.|^::1$/.test(ip)) return false;   // pruebas desde el propio servidor
     const key = `${kind}:${slug}:${ip}`;
     const now = Date.now();

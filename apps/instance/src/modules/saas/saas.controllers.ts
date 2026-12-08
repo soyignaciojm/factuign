@@ -94,7 +94,7 @@ export class SaasController {
 export class SaasPublicController {
   constructor(private readonly saas: SaasService, private readonly billing: SaasBillingService, @Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient) {}
 
-  private ip(req: Request): string { return String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim(); }
+  private ip(req: Request): string { return String(req.ip || '').replace(/^::ffff:/, '').trim(); }
   private originAllowed(req: Request): boolean {
     const allowed = String(process.env.SAAS_FORM_ORIGINS ?? '').split(',').map(s => s.trim().replace(/\/+$/, '').toLowerCase()).filter(Boolean);
     if (!allowed.length || req.headers['sec-fetch-site'] === 'same-origin') return true;

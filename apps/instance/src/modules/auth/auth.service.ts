@@ -25,7 +25,7 @@ export class AuthService {
       email: dto.email,
       password: dto.password,
     });
-    if (error) throw new UnauthorizedException(error.message);
+    if (error) throw new UnauthorizedException('Correo o contraseña incorrectos');
     const { data: row } = await this.supabaseAdmin
       .from('users').select('role').eq('id', data.user!.id).maybeSingle();
     return {

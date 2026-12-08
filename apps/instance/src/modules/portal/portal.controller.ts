@@ -18,6 +18,7 @@ export class PortalController {
   @Post('i/:invoiceId/pay')
   @Public()
   @HttpCode(HttpStatus.OK)
+  @Throttle({ short: { limit: 2, ttl: 1000 }, medium: { limit: 10, ttl: 60000 } })
   payInvoice(@Param('invoiceId') id: string) {
     return this.svc.createPortalPaymentIntent(id);
   }
@@ -52,6 +53,7 @@ export class PortalController {
   @Post('c/:clientId/invoice/:invoiceId/pay')
   @Public()
   @HttpCode(HttpStatus.OK)
+  @Throttle({ short: { limit: 2, ttl: 1000 }, medium: { limit: 10, ttl: 60000 } })
   payClientInvoice(@Param('clientId') clientId: string, @Param('invoiceId') invoiceId: string) {
     return this.svc.createPortalPaymentIntent(invoiceId, clientId);
   }
@@ -89,6 +91,7 @@ export class PortalController {
   @Post('c/:clientId/quote/:quoteId/accept')
   @Public()
   @HttpCode(HttpStatus.OK)
+  @Throttle({ short: { limit: 2, ttl: 1000 }, medium: { limit: 10, ttl: 60000 } })
   acceptQuote(@Req() req: any, @Param('clientId') clientId: string, @Param('quoteId') quoteId: string) {
     // La IP queda como prueba de la aceptación. `req.ip` es la del visitante: con «trust proxy» (main.ts) solo
     // cuenta lo que añaden nuestros proxies, no lo que escriba en X-Forwarded-For quien hace la petición.
