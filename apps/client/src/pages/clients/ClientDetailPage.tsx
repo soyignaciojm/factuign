@@ -328,6 +328,13 @@ function EditModal({ client, onClose }: { client: any; onClose: () => void }) {
   );
 }
 
+/** La web de un cliente como enlace: solo http(s). Lo demás (por ejemplo «javascript:…») se enseña como texto. */
+function safeWeb(v?: string | null): string | undefined {
+  const t = String(v ?? '').trim();
+  if (/^https?:\/\//i.test(t)) return t;
+  return /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(\/\S*)?$/i.test(t) ? `https://${t}` : undefined;
+}
+
 /* ── Info row ───────────────────────────────────────────────── */
 function InfoRow({ icon: Icon, label, value, href }: { icon: any; label: string; value?: string | null; href?: string }) {
   if (!value) return null;
@@ -525,7 +532,7 @@ export default function ClientDetailPage() {
             <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-2">Datos principales</p>
             <InfoRow icon={Mail}      label="Email"     value={client.email}         href={`mailto:${client.email}`}/>
             <InfoRow icon={Phone}     label="WhatsApp"  value={client.phone_whatsapp} href={client.phone_whatsapp ? `https://wa.me/${String(client.phone_whatsapp).replace(/\D/g,'')}` : undefined}/>
-            <InfoRow icon={Globe}     label="Web"       value={client.website}        href={client.website}/>
+            <InfoRow icon={Globe}     label="Web"       value={client.website}        href={safeWeb(client.website)}/>
             <InfoRow icon={Building2} label="NIF/CIF"   value={client.nif_cif}/>
             {client.address && (
               <InfoRow icon={Building2} label="Dirección"

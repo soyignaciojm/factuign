@@ -20,6 +20,7 @@ export class AuthController {
 
   @Public()
   @Post('refresh')
+  @Throttle({ short: { limit: 5, ttl: 1000 }, medium: { limit: 60, ttl: 60000 } })
   @HttpCode(200)
   refresh(@Body('refresh_token') refreshToken: string) {
     return this.authService.refresh(refreshToken);

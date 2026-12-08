@@ -5,6 +5,7 @@ import { Scopes } from './scopes.decorator';
 import { CurrentApiKey } from './api-key-context.decorator';
 import type { ApiKeyContext } from './api-key-context.decorator';
 import { ClientsService } from '../clients/clients.service';
+import { CreateClientDto, UpdateClientDto } from '../clients/dto/client.dto';
 import { WhatsappInboxService } from '../whatsapp/whatsapp-inbox.service';
 
 @Controller({ path: 'api/v1', version: VERSION_NEUTRAL })
@@ -29,7 +30,7 @@ export class PublicApiController {
 
   @Post('contacts')
   @Scopes('contacts:write')
-  async createContact(@CurrentApiKey() ctx: ApiKeyContext, @Body() body: any) {
+  async createContact(@CurrentApiKey() ctx: ApiKeyContext, @Body() body: CreateClientDto) {
     return { data: await this.clients.create(ctx.tenantId, body) };
   }
 
@@ -41,7 +42,7 @@ export class PublicApiController {
 
   @Patch('contacts/:id')
   @Scopes('contacts:write')
-  async updateContact(@CurrentApiKey() ctx: ApiKeyContext, @Param('id') id: string, @Body() body: any) {
+  async updateContact(@CurrentApiKey() ctx: ApiKeyContext, @Param('id') id: string, @Body() body: UpdateClientDto) {
     return { data: await this.clients.update(ctx.tenantId, id, body) };
   }
 

@@ -1,4 +1,4 @@
-import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { LOG_REDACT, logRequest } from './common/log-redact';
 import { AppThrottlerGuard } from './common/app-throttler.guard';
@@ -40,7 +40,6 @@ import { AgentFollowupsModule } from './modules/agent-followups/agent-followups.
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { PublicApiModule } from './modules/public-api/public-api.module';
 
-import { TokenQueryMiddleware } from './common/token-query.middleware';
 
 @Module({
   imports: [
@@ -94,8 +93,4 @@ import { TokenQueryMiddleware } from './common/token-query.middleware';
   providers: [SupabaseClientProvider, SupabaseAdminProvider, { provide: APP_GUARD, useClass: AppThrottlerGuard }],
   exports: [SupabaseClientProvider, SupabaseAdminProvider],
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    consumer.apply(TokenQueryMiddleware).forRoutes('*');
-  }
-}
+export class AppModule {}

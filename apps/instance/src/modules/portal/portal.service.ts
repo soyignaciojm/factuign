@@ -98,7 +98,7 @@ export class PortalService {
     if (!stripe) throw new BadRequestException('Stripe no está configurado en esta cuenta');
 
     const query = this.client.from('invoices')
-      .select('id, invoice_number, total, currency, status, payment_plan, stripe_payment_intent_id, payment_plan_deposit_pi, tenant_id, client:clients(name, email)')
+      .select('id, type, invoice_number, total, currency, status, payment_plan, stripe_payment_intent_id, payment_plan_deposit_pi, tenant_id, client:clients(name, email)')
       .eq('id', invoiceId);
     if (clientId) query.eq('client_id', clientId);
 
@@ -106,6 +106,10 @@ export class PortalService {
     if (error || !invoice) throw new NotFoundException('Factura no encontrada');
     const inv = invoice as any;
     if (inv.status === 'paid') throw new BadRequestException('Esta factura ya está pagada');
+    // Solo se cobra una factura ya enviada: ni presupuestos, ni borradores, ni anuladas.
+    if ((inv.type ?? 'invoice') !== 'invoice' || !['sent', 'viewed', 'overdue', 'partially_paid'].includes(inv.status)) {
+      throw new BadRequestException('Esta factura no se puede pagar en este momento');
+    }
 
     const plan    = inv.payment_plan ?? 'full';
     const isSplit = plan === 'split_50_50';

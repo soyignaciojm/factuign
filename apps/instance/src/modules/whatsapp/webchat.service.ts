@@ -1,6 +1,6 @@
 import { Injectable, Logger, BadRequestException, ForbiddenException, Inject, forwardRef } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, randomBytes } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { WhatsappInboxService } from './whatsapp-inbox.service';
@@ -96,7 +96,8 @@ export class WebchatService {
     return createHmac('sha256', this.secret()).update(`webchat:${visitor}`).digest('hex').slice(0, 32);
   }
   private check(visitor: string, token: string): void {
-    if (!/^[a-f0-9]{24}$/.test(visitor ?? '') || this.sign(visitor) !== token) throw new ForbiddenException('Sesión no válida');
+    const good = Buffer.from(/^[a-f0-9]{24}$/.test(visitor ?? '') ? this.sign(visitor) : ''), given = Buffer.from(String(token ?? ''));
+    if (!good.length || good.length !== given.length || !timingSafeEqual(good, given)) throw new ForbiddenException('Sesión no válida');
   }
 
   private limit(key: string, max: number, windowMs: number): void {

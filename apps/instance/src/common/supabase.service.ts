@@ -2,6 +2,14 @@ import { Injectable, Inject, NotFoundException, BadRequestException } from '@nes
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../config/supabase.provider';
 
+/**
+ * Texto de búsqueda listo para un filtro `.or()`: sin los signos con los que se escriben las condiciones
+ * (coma, paréntesis, comillas…), para que lo que escribe el usuario solo sea texto a buscar.
+ */
+export function cleanSearch(v: unknown): string {
+  return String(v ?? '').replace(/[,()"\\%*:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+}
+
 @Injectable()
 export class SupabaseService {
   constructor(@Inject(SUPABASE_ADMIN) public readonly client: SupabaseClient) {}
@@ -15,7 +23,9 @@ export class SupabaseService {
   ) {
     const page  = opts.page  ?? 1;
     const limit = Math.min(opts.limit ?? 20, 100);
-    const [sortField, sortDir] = (opts.sort ?? 'created_at:desc').split(':');
+    const [rawField, sortDir] = String(opts.sort ?? 'created_at:desc').split(':');
+    // El campo de orden es un nombre de columna y nada más.
+    const sortField = /^[a-z_][a-z0-9_]{0,40}$/.test(rawField ?? '') ? rawField : 'created_at';
     const from = (page - 1) * limit;
 
     let q = this.client
@@ -24,8 +34,9 @@ export class SupabaseService {
       .eq('tenant_id', tenantId)
       .order(sortField ?? 'created_at', { ascending: sortDir !== 'desc' });
 
-    if (opts.search && opts.searchFields?.length) {
-      q = (q as any).or(opts.searchFields.map(f => `${f}.ilike.%${opts.search}%`).join(','));
+    const search = cleanSearch(opts.search);
+    if (search && opts.searchFields?.length) {
+      q = (q as any).or(opts.searchFields.map(f => `${f}.ilike.%${search}%`).join(','));
     }
     if (extraFilters) q = extraFilters(q);
     const qFinal = (q as any).range(from, from + limit - 1);

@@ -51,7 +51,7 @@ export class WebchatPublicController {
     const from = String(req.headers.origin || req.headers.referer || '');
     return (!!appUrl() && from.startsWith(appUrl())) || req.headers['sec-fetch-site'] === 'same-origin';
   }
-  private ip(req: Request): string { return String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim(); }
+  private ip(req: Request): string { return String(req.ip || '').replace(/^::ffff:/, '').trim(); }
 
   @Get('widget.js')
   script(@Res() res: Response) {

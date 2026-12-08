@@ -8,7 +8,8 @@ export class RequestIdInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
     const req = context.switchToHttp().getRequest();
     const res = context.switchToHttp().getResponse();
-    const id  = req.headers['x-request-id'] ?? randomUUID();
+    const given = String(req.headers['x-request-id'] ?? '');
+    const id  = /^[A-Za-z0-9._-]{8,64}$/.test(given) ? given : randomUUID();
 
     req.requestId = id;
     res.setHeader('X-Request-Id', id);
