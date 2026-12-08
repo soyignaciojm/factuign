@@ -73,8 +73,13 @@ export class AiKnowledgeService {
     agent_followup_enabled?: boolean;
     agent_followup_steps?: { delay_hours: number; template_name: string }[];
   }) {
+    // Solo se guardan los ajustes del agente: lo demás que venga en la petición se descarta, para que
+    // por aquí no se pueda escribir otra columna de la empresa (datos bancarios, calendario, correo…).
+    const allowed = new Set(AiKnowledgeService.AGENT_SETTINGS_COLS.split(',').map(c => c.trim()));
+    const clean = Object.fromEntries(Object.entries(patch ?? {}).filter(([k]) => allowed.has(k)));
+    if (!Object.keys(clean).length) return this.getAgentSettings(tenantId);
     const { data, error } = await this.sb.from('tenants')
-      .update(patch).eq('id', tenantId)
+      .update(clean).eq('id', tenantId)
       .select(AiKnowledgeService.AGENT_SETTINGS_COLS)
       .single();
     if (error) throw new BadRequestException(error.message);

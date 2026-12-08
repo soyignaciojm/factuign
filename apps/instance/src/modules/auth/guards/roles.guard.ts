@@ -1,4 +1,4 @@
-import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 import { UserRole } from '../types';
@@ -12,8 +12,15 @@ export class RolesGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (!required?.length) return true;
-    const { user } = context.switchToHttp().getRequest();
+    const req = context.switchToHttp().getRequest();
+    const { user } = req;
+    if (!required?.length) {
+      // Sin roles declarados entra cualquier usuario con sesión, pero el de consulta («viewer») solo lee.
+      if (user?.role === UserRole.VIEWER && !['GET', 'HEAD', 'OPTIONS'].includes(String(req.method).toUpperCase())) {
+        throw new ForbiddenException('Tu usuario es de solo consulta.');
+      }
+      return true;
+    }
     return required.includes(user?.role);
   }
 }

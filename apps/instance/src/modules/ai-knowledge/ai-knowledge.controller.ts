@@ -1,4 +1,6 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param } from '@nestjs/common';
+import { UserRole } from '../auth/types';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { AiKnowledgeService } from './ai-knowledge.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthUser } from '../auth/types';
@@ -33,6 +35,7 @@ export class AiKnowledgeController {
   getAgentSettings(@CurrentUser() u: AuthUser) { return this.svc.getAgentSettings(u.tenantId); }
 
   @Patch('agent-settings')
+  @Roles(UserRole.ADMIN)
   updateAgentSettings(@CurrentUser() u: AuthUser, @Body() body: {
     ai_agent_custom_prompt?: string | null;
     ai_agent_use_name?: boolean;
