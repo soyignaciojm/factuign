@@ -18,10 +18,10 @@ export class InvoicesController {
   @Get(':id')      get(@CurrentUser() u: AuthUser, @Param('id') id: string)                        { return this.svc.get(u.tenantId, id); }
   @Post()          create(@CurrentUser() u: AuthUser, @Body() dto: CreateInvoiceDto)                { return this.svc.create(u.tenantId, dto); }
   @Put(':id')      update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: UpdateInvoiceDto) { return this.svc.update(u.tenantId, id, dto); }
-  @Put(':id/status') status(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: UpdateInvoiceStatusDto) { return this.svc.updateStatus(u.tenantId, id, dto); }
+  @Put(':id/status') status(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: UpdateInvoiceStatusDto) { return this.svc.updateStatus(u.tenantId, id, dto, u.role); }
   @Post(':id/convert')      convert(@CurrentUser() u: AuthUser, @Param('id') id: string)     { return this.svc.convertToInvoice(u.tenantId, id); }
   @Post(':id/credit-note')  creditNote(@CurrentUser() u: AuthUser, @Param('id') id: string)  { return this.svc.createCreditNote(u.tenantId, id); }
-  @Delete(':id') @HttpCode(204) remove(@CurrentUser() u: AuthUser, @Param('id') id: string)        { return this.svc.remove(u.tenantId, id); }
+  @Delete(':id') @HttpCode(204) remove(@CurrentUser() u: AuthUser, @Param('id') id: string)        { return this.svc.remove(u.tenantId, id, u.role); }
 
   @Get(':id/pdf')
   async getPdf(@CurrentUser() u: AuthUser, @Param('id') id: string) {

@@ -1,4 +1,4 @@
-import { Injectable, Inject, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, Inject, BadRequestException, Logger, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
@@ -6,6 +6,14 @@ import { SupabaseService } from '../../common/supabase.service';
 import { CreateInvoiceDto, UpdateInvoiceDto, UpdateInvoiceStatusDto } from './dto/invoice.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { randomUUID as uuid } from 'crypto';
+
+/** Un documento emitido (cualquier estado que no sea borrador) solo lo borra o lo reabre un administrador. */
+export function canDelete(role: string | undefined, status: string | undefined): boolean {
+  return role === 'admin' || status === 'draft';
+}
+export function canReopen(role: string | undefined, status: string | undefined): boolean {
+  return role === 'admin' || status === 'draft';
+}
 
 @Injectable()
 export class InvoicesService {
@@ -162,8 +170,13 @@ export class InvoicesService {
     return updated;
   }
 
-  async updateStatus(tenantId: string, id: string, dto: UpdateInvoiceStatusDto) {
+  async updateStatus(tenantId: string, id: string, dto: UpdateInvoiceStatusDto, role?: string) {
     const extra: Record<string, unknown> = {};
+    // Una factura ya emitida solo la devuelve a borrador (y así la vuelve a dejar editable) un administrador.
+    if (dto.status === 'draft' && role !== undefined && role !== 'admin') {
+      const { data: cur } = await this.client.from('invoices').select('status').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
+      if (cur && !canReopen(role, (cur as any).status)) throw new ForbiddenException('Solo un administrador puede devolver a borrador un documento ya emitido.');
+    }
     if (dto.status === 'paid') extra.paid_at = new Date().toISOString();
 
     if (dto.status === 'sent') {
@@ -337,7 +350,14 @@ export class InvoicesService {
     return creditNote;
   }
 
-  remove(tenantId: string, id: string) { return this.sb.remove('invoices', id, tenantId); }
+  /** Borrar: un borrador lo borra cualquiera que pueda escribir; un documento ya emitido, solo un administrador. */
+  async remove(tenantId: string, id: string, role?: string) {
+    if (role !== undefined && role !== 'admin') {
+      const { data: cur } = await this.client.from('invoices').select('status').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
+      if (cur && !canDelete(role, (cur as any).status)) throw new ForbiddenException('Solo un administrador puede borrar un documento ya emitido. Si hay que anularlo, crea una rectificativa.');
+    }
+    return this.sb.remove('invoices', id, tenantId);
+  }
   async generatePdf(tenantId: string, id: string, pdfService: any): Promise<string> {
     const invoice = await this.get(tenantId, id) as any;
     const { data: tenant } = await this.client.from('tenants').select('*').eq('id', tenantId).single();
