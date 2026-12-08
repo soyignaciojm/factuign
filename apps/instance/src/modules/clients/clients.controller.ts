@@ -1,4 +1,6 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query } from '@nestjs/common';
+import { UserRole } from '../auth/types';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { ClientsService } from './clients.service';
 import { ClientSummaryService } from './client-summary.service';
 import { CreateClientDto, UpdateClientDto } from './dto/client.dto';
@@ -15,5 +17,5 @@ export class ClientsController {
   @Get(':id')           get(@CurrentUser() u: AuthUser, @Param('id') id: string)                    { return this.svc.get(u.tenantId, id); }
   @Post()               create(@CurrentUser() u: AuthUser, @Body() dto: CreateClientDto)             { return this.svc.create(u.tenantId, dto); }
   @Put(':id')           update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: UpdateClientDto) { return this.svc.update(u.tenantId, id, dto); }
-  @Delete(':id')        remove(@CurrentUser() u: AuthUser, @Param('id') id: string)                 { return this.svc.remove(u.tenantId, id); }
+  @Delete(':id') @Roles(UserRole.ADMIN) remove(@CurrentUser() u: AuthUser, @Param('id') id: string)                 { return this.svc.remove(u.tenantId, id); }
 }

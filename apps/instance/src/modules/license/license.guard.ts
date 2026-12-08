@@ -19,7 +19,9 @@ export class LicenseGuard implements CanActivate {
     if (isPublic) return true;
 
     const req = context.switchToHttp().getRequest();
-    if (req.url?.includes('/health') || req.url?.includes('/license')) return true;
+    // Solo la ruta, sin parámetros: antes bastaba añadir «?x=/health» a cualquier dirección para saltarse la licencia.
+    const path = String(req.originalUrl || req.url || '').split('?')[0];
+    if (/^\/(v1\/)?(health|license)(\/|$)/.test(path)) return true;
 
     if (this.license.isBlocked()) {
       throw new ForbiddenException({
