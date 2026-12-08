@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsUUID, IsNumber, IsArray, IsEnum, ValidateNested, Min } from 'class-validator';
+import { IsString, IsOptional, IsUUID, IsNumber, IsArray, IsEnum, ValidateNested, Min , ValidateIf, Matches } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PartialType } from '@nestjs/mapped-types';
 
@@ -22,7 +22,7 @@ export class CreateInvoiceDto {
   @IsOptional() @IsString() terms?: string;
   @IsOptional() @IsString() due_date?: string;
   @IsOptional() @IsUUID()  template_id?: string;
-  @IsOptional() @IsString() payment_link?: string;
+  @ValidateIf(o => o.payment_link != null && o.payment_link !== '') @Matches(/^https:\/\/[^\s<>"']{4,500}$/, { message: 'El enlace de pago debe empezar por https://' }) payment_link?: string;
   @IsOptional() @IsEnum(['full', 'split_50_50']) payment_plan?: string;
   // Datos fiscales (Veri*factu)
   /** F1 completa (por defecto) o F2 simplificada. Las rectificativas las crea el programa. */
@@ -34,7 +34,7 @@ export class CreateInvoiceDto {
 }
 
 export class UpdateInvoiceDto extends PartialType(CreateInvoiceDto) {
-  @IsOptional() @IsString() payment_link?: string;
+  @ValidateIf(o => o.payment_link != null && o.payment_link !== '') @Matches(/^https:\/\/[^\s<>"']{4,500}$/, { message: 'El enlace de pago debe empezar por https://' }) payment_link?: string;
 }
 
 export class UpdateInvoiceStatusDto {
