@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Param, Req, HttpCode, HttpStatus } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { safeIp } from '../../common/html.util';
 import { PortalService } from './portal.service';
 import { Public } from '../auth/decorators/public.decorator';
@@ -41,6 +42,8 @@ export class PortalController {
   }
 
   @Get('c/:clientId/invoice/:invoiceId/pdf')
+  // Cada PDF arranca un navegador en el servidor: pocas veces por minuto y por visitante.
+  @Throttle({ short: { limit: 2, ttl: 1000 }, medium: { limit: 12, ttl: 60000 } })
   @Public()
   getClientInvoicePdf(@Param('clientId') clientId: string, @Param('invoiceId') invoiceId: string) {
     return this.svc.getInvoicePdfUrl(clientId, invoiceId);
@@ -68,12 +71,16 @@ export class PortalController {
   }
 
   @Get('c/:clientId/quote/:quoteId/pdf')
+  // Cada PDF arranca un navegador en el servidor: pocas veces por minuto y por visitante.
+  @Throttle({ short: { limit: 2, ttl: 1000 }, medium: { limit: 12, ttl: 60000 } })
   @Public()
   getQuotePdf(@Param('clientId') clientId: string, @Param('quoteId') quoteId: string) {
     return this.svc.getQuotePdfUrl(clientId, quoteId);
   }
 
   @Get('c/:clientId/quote/:quoteId/report-pdf')
+  // Cada PDF arranca un navegador en el servidor: pocas veces por minuto y por visitante.
+  @Throttle({ short: { limit: 2, ttl: 1000 }, medium: { limit: 12, ttl: 60000 } })
   @Public()
   getQuoteReportPdf(@Param('clientId') clientId: string, @Param('quoteId') quoteId: string) {
     return this.svc.getQuoteReportPdf(clientId, quoteId);

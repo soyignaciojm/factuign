@@ -1,4 +1,5 @@
 import { Controller, Post, Body, Get, HttpCode } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { Public } from './decorators/public.decorator';
@@ -11,6 +12,7 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @Throttle({ short: { limit: 3, ttl: 1000 }, medium: { limit: 10, ttl: 60000 } })
   @HttpCode(200)
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
@@ -25,6 +27,7 @@ export class AuthController {
 
   @Public()
   @Post('forgot-password')
+  @Throttle({ short: { limit: 3, ttl: 1000 }, medium: { limit: 10, ttl: 60000 } })
   @HttpCode(200)
   forgotPassword(@Body('email') email: string) {
     return this.authService.forgotPassword(email);

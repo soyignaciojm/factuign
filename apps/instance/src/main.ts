@@ -26,6 +26,10 @@ async function bootstrap() {
 
   app.useLogger(app.get(Logger));
 
+  // La IP del visitante es la que añade nuestro proxy (nginx, Traefik), que llega desde una red privada.
+  // Lo que escriba en X-Forwarded-For alguien de fuera no se tiene en cuenta.
+  app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+
   // Seguridad HTTP
   app.use(helmet({
     contentSecurityPolicy: false,  // CSP gestionado por Nginx si se necesita
@@ -73,7 +77,10 @@ async function bootstrap() {
     });
   }
 
-  await app.listen(port);
+  // Con LISTEN_HOST=127.0.0.1 solo atiende a su propio servidor (nginx); vacío, a todas las interfaces
+  // (lo que hace falta dentro de un contenedor).
+  const host = String(process.env.LISTEN_HOST || config.get<string>('LISTEN_HOST') || '').trim();
+  if (host) await app.listen(port, host); else await app.listen(port);
   app.get(Logger).log(`✅ factuIGN [${config.get('NODE_ENV')}] on port ${port}`);
 }
 bootstrap();

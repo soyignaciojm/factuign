@@ -31,3 +31,6 @@ apps/instance/email-drafts.json
 
 # también los enlaces (sin barra final), no solo las carpetas
 node_modules
+
+# Copias de la compilación anterior a un despliegue (van a ~/copias-despliegue, no al repositorio)
+dist-new.antes-*/

@@ -17,20 +17,7 @@ module.exports = {
       error:       './logs/factuign-err.log',
       log_date_format: 'YYYY-MM-DD HH:mm:ss',
     },
-    {
-      name:        'factuign-cp',
-      script:      './apps/control-plane/dist/main.js',
-      cwd:         __dirname,
-      instances:   1,
-      autorestart: true,
-      watch:       false,
-      max_memory_restart: '256M',
-      env_production: {
-        NODE_ENV: 'production',
-      },
-      output:      './logs/cp-out.log',
-      error:       './logs/cp-err.log',
-      log_date_format: 'YYYY-MM-DD HH:mm:ss',
-    },
+    // «factuign-cp» (apps/control-plane) se quitó el 8-dic-2026: es el servidor de licencias antiguo, sin
+    // autenticación. Las licencias las lleva hoy el panel «Licencias» de factuIGN (modules/saas). No volver a arrancarlo.
   ],
 };

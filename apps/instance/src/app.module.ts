@@ -1,4 +1,7 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { LOG_REDACT, logRequest } from './common/log-redact';
+import { AppThrottlerGuard } from './common/app-throttler.guard';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -47,11 +50,15 @@ import { TokenQueryMiddleware } from './common/token-query.middleware';
       pinoHttp: {
         level: process.env.LOG_LEVEL ?? 'info',
         transport: process.env.NODE_ENV !== 'production' ? { target: 'pino-pretty' } : undefined,
+        redact: LOG_REDACT,
+        serializers: { req: logRequest },
       },
     }),
+    // Por IP. Holgado para el uso normal (una pantalla lanza muchas peticiones a la vez y una oficina
+    // entera sale por la misma IP); las rutas delicadas llevan su propio límite con @Throttle.
     ThrottlerModule.forRoot([
-      { name: 'short',  ttl: 1000,  limit: 10   },
-      { name: 'medium', ttl: 60000, limit: 1000  },
+      { name: 'short',  ttl: 1000,  limit: 50   },
+      { name: 'medium', ttl: 60000, limit: 1200 },
     ]),
     // QueueModule, // Requires Redis — enable after: apt install redis-server
     HealthModule,
@@ -84,7 +91,7 @@ import { TokenQueryMiddleware } from './common/token-query.middleware';
     PublicApiModule,
     SaasModule,
   ],
-  providers: [SupabaseClientProvider, SupabaseAdminProvider],
+  providers: [SupabaseClientProvider, SupabaseAdminProvider, { provide: APP_GUARD, useClass: AppThrottlerGuard }],
   exports: [SupabaseClientProvider, SupabaseAdminProvider],
 })
 export class AppModule implements NestModule {

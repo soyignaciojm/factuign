@@ -23,6 +23,7 @@ export const envSchema = z.object({
   REDIS_PORT: z.coerce.number().default(6379),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().default(4000),
+  LISTEN_HOST: z.string().default(''),
   LOG_LEVEL: z.string().default('info'),
   ALLOWED_ORIGINS: z.string().default('http://localhost:5173'),
   SMTP_HOST: z.string().default(''),
