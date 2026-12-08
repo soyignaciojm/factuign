@@ -63,7 +63,7 @@ describe('SystemeService', () => {
       expect(service.verifySignature('{}', '')).toBe(false);
     });
 
-    it('devuelve true si no hay secret configurado (skip verificación)', async () => {
+    it('sin secreto configurado no acepta nada', async () => {
       const moduleNoSecret: TestingModule = await Test.createTestingModule({
         providers: [
           SystemeService,
@@ -72,7 +72,7 @@ describe('SystemeService', () => {
         ],
       }).compile();
       const svcNoSecret = moduleNoSecret.get<SystemeService>(SystemeService);
-      expect(svcNoSecret.verifySignature('{}', 'any-sig')).toBe(true);
+      expect(svcNoSecret.verifySignature('{}', 'any-sig')).toBe(false);
     });
   });
 

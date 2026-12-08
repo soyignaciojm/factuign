@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
+import { esc, safeColor, safeImageUrl } from '../../common/html.util';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
@@ -69,29 +70,30 @@ export class PdfService {
   }
 
   private renderTemplate(template: string, invoice: any, tenant: any): string {
-    const primary   = tenant.primary_color   ?? '#6366f1';
-    const secondary = tenant.secondary_color ?? '#1e293b';
+    const primary   = safeColor(tenant.primary_color, '#6366f1');
+    const secondary = safeColor(tenant.secondary_color, '#1e293b');
     const items     = invoice.items ?? [];
     const hasTax    = this.hasTax(invoice);
     const itemRows  = items.map((i: any) => `
       <tr>
-        <td style="text-align:left;vertical-align:top;white-space:pre-line">${i.description ?? ''}</td>
-        <td style="text-align:center;vertical-align:top">${i.quantity}</td>
+        <td style="text-align:left;vertical-align:top;white-space:pre-line">${esc(i.description)}</td>
+        <td style="text-align:center;vertical-align:top">${esc(i.quantity)}</td>
         <td style="text-align:right;vertical-align:top">${this.fmt(i.unit_price, invoice.currency)}</td>
-${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate ?? invoice.tax_rate ?? 0}%</td>
+${hasTax ? `        <td style="text-align:right;vertical-align:top">${esc(i.tax_rate ?? invoice.tax_rate ?? 0)}%</td>
 ` : ''}        <td style="text-align:right;vertical-align:top">${this.fmt(i.subtotal, invoice.currency)}</td>
       </tr>`).join('');
 
-    const logoHtml = tenant.logo_url
-      ? `<img src="${tenant.logo_url}" style="max-height:50px;max-width:160px;object-fit:contain">`
-      : `<span style="font-size:22px;font-weight:700">${tenant.name ?? ''}</span>`;
+    const logoUrl = safeImageUrl(tenant.logo_url);
+    const logoHtml = logoUrl
+      ? `<img src="${esc(logoUrl)}" style="max-height:50px;max-width:160px;object-fit:contain">`
+      : `<span style="font-size:22px;font-weight:700">${esc(tenant.name)}</span>`;
 
     const statusColors: Record<string, { bg: string; color: string }> = {
       paid:    { bg: '#d1fae5', color: '#065f46' },
       overdue: { bg: '#fee2e2', color: '#991b1b' },
     };
     const sc = statusColors[invoice.status] ?? { bg: '#fef3c7', color: '#92400e' };
-    const statusBadge = `<span style="display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;background:${sc.bg};color:${sc.color}">${(invoice.status ?? '').toUpperCase()}</span>`;
+    const statusBadge = `<span style="display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;background:${sc.bg};color:${sc.color}">${esc((invoice.status ?? '').toUpperCase())}</span>`;
 
     const vars: Record<string, string> = {
       primary_color:    primary,
@@ -128,20 +130,22 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
       .replace(/<th[^>]*>\s*IVA\s*<\/th>/gi, '')
       .replace(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*\{\{tax_(?:rate|amount)\}\}(?:(?!<\/tr>)[\s\S])*<\/tr>/gi, '')
       .replace(/Base imponible/g, 'Subtotal');
-    return tpl.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? '');
+    // Todo lo que no es HTML propio (los datos de la empresa, del cliente y del documento) entra escapado.
+    const RAW = new Set(['primary_color', 'secondary_color', 'company_logo', 'invoice_status', 'items_html']);
+    return tpl.replace(/\{\{(\w+)\}\}/g, (_, key) => RAW.has(key) ? (vars[key] ?? '') : esc(vars[key]));
   }
 
   private buildHtml(invoice: any, tenant: any): string {
-    const primary   = tenant.primary_color   ?? '#6366f1';
-    const secondary = tenant.secondary_color ?? '#1e293b';
+    const primary   = safeColor(tenant.primary_color, '#6366f1');
+    const secondary = safeColor(tenant.secondary_color, '#1e293b');
     const items     = invoice.items ?? [];
     const hasTax    = this.hasTax(invoice);
     const itemRows  = items.map((i: any) => `
       <tr>
-        <td style="text-align:left;vertical-align:top;white-space:pre-line">${i.description ?? ''}</td>
-        <td style="text-align:center;vertical-align:top">${i.quantity}</td>
+        <td style="text-align:left;vertical-align:top;white-space:pre-line">${esc(i.description)}</td>
+        <td style="text-align:center;vertical-align:top">${esc(i.quantity)}</td>
         <td style="text-align:right;vertical-align:top">${this.fmt(i.unit_price, invoice.currency)}</td>
-${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate ?? invoice.tax_rate ?? 0}%</td>
+${hasTax ? `        <td style="text-align:right;vertical-align:top">${esc(i.tax_rate ?? invoice.tax_rate ?? 0)}%</td>
 ` : ''}        <td style="text-align:right;vertical-align:top">${this.fmt(i.subtotal, invoice.currency)}</td>
       </tr>`).join('');
 
@@ -172,29 +176,29 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
     </style></head><body>
     <div class="header">
       <div>
-        ${tenant.logo_url ? `<img src="${tenant.logo_url}" style="max-height:50px;max-width:160px;object-fit:contain;margin-bottom:8px"><br>` : `<div class="logo">${tenant.name}</div>`}
-        <div style="color:rgba(255,255,255,.6);font-size:12px;margin-top:6px">${tenant.business_address ?? ''}</div>
-        <div style="color:rgba(255,255,255,.6);font-size:12px">${tenant.nif_cif ? `CIF/NIF: ${tenant.nif_cif}` : ''}</div>
+        ${safeImageUrl(tenant.logo_url) ? `<img src="${esc(safeImageUrl(tenant.logo_url))}" style="max-height:50px;max-width:160px;object-fit:contain;margin-bottom:8px"><br>` : `<div class="logo">${esc(tenant.name)}</div>`}
+        <div style="color:rgba(255,255,255,.6);font-size:12px;margin-top:6px">${esc(tenant.business_address)}</div>
+        <div style="color:rgba(255,255,255,.6);font-size:12px">${tenant.nif_cif ? `CIF/NIF: ${esc(tenant.nif_cif)}` : ''}</div>
       </div>
       <div style="text-align:right">
         <div class="doc-type">${invoice.type === 'invoice' ? 'FACTURA' : 'PRESUPUESTO'}</div>
-        <div class="doc-number">${invoice.invoice_number}</div>
+        <div class="doc-number">${esc(invoice.invoice_number)}</div>
         <div style="color:rgba(255,255,255,.6);font-size:12px;margin-top:4px">
           Fecha: ${new Date(invoice.created_at).toLocaleDateString('es-ES')}
           ${invoice.due_date ? `<br>Vencimiento: ${new Date(invoice.due_date).toLocaleDateString('es-ES')}` : ''}
         </div>
-        <div style="margin-top:8px"><span class="status-badge">${invoice.status?.toUpperCase()}</span></div>
+        <div style="margin-top:8px"><span class="status-badge">${esc(invoice.status?.toUpperCase())}</span></div>
       </div>
     </div>
     <div class="body">
       <div class="parties">
         <div class="party">
           <h3>De</h3>
-          <p><strong>${tenant.name}</strong><br>${tenant.email ?? ''}<br>${tenant.phone ?? ''}</p>
+          <p><strong>${esc(tenant.name)}</strong><br>${esc(tenant.email)}<br>${esc(tenant.phone)}</p>
         </div>
         <div class="party">
           <h3>Para</h3>
-          <p><strong>${invoice.client?.name ?? ''}</strong><br>${invoice.client?.email ?? ''}<br>${invoice.client?.company ? `${invoice.client.company}<br>` : ''}${invoice.client?.nif_cif ? `CIF/NIF: ${invoice.client.nif_cif}` : ''}</p>
+          <p><strong>${esc(invoice.client?.name)}</strong><br>${esc(invoice.client?.email)}<br>${invoice.client?.company ? `${esc(invoice.client.company)}<br>` : ''}${invoice.client?.nif_cif ? `CIF/NIF: ${esc(invoice.client.nif_cif)}` : ''}</p>
         </div>
       </div>
       <table>
@@ -203,13 +207,13 @@ ${hasTax ? `        <td style="text-align:right;vertical-align:top">${i.tax_rate
       </table>
       <div class="totals"><table>
         <tr><td>Subtotal</td><td style="text-align:right">${this.fmt(invoice.subtotal, invoice.currency)}</td></tr>
-        ${hasTax ? `<tr><td>IVA (${invoice.tax_rate}%)</td><td style="text-align:right">${this.fmt(invoice.tax_amount, invoice.currency)}</td></tr>` : ''}
+        ${hasTax ? `<tr><td>IVA (${esc(invoice.tax_rate)}%)</td><td style="text-align:right">${this.fmt(invoice.tax_amount, invoice.currency)}</td></tr>` : ''}
         ${invoice.discount_amount > 0 ? `<tr><td>Descuento</td><td style="text-align:right">-${this.fmt(invoice.discount_amount, invoice.currency)}</td></tr>` : ''}
         <tr class="total-row"><td>TOTAL</td><td style="text-align:right">${this.fmt(invoice.total, invoice.currency)}</td></tr>
       </table></div>
-      ${invoice.notes ? `<p style="margin-top:20px;color:#6b7280;font-size:12px"><strong>Notas:</strong> ${invoice.notes}</p>` : ''}
+      ${invoice.notes ? `<p style="margin-top:20px;color:#6b7280;font-size:12px"><strong>Notas:</strong> ${esc(invoice.notes)}</p>` : ''}
     </div>
-    <div class="footer">${tenant.footer_text ?? `${tenant.name} · ${tenant.email ?? ''} · ${tenant.nif_cif ? `CIF/NIF: ${tenant.nif_cif}` : ''}`}</div>
+    <div class="footer">${esc(tenant.footer_text ?? `${tenant.name} · ${tenant.email ?? ''} · ${tenant.nif_cif ? `CIF/NIF: ${tenant.nif_cif}` : ''}`)}</div>
     </body></html>`;
   }
 

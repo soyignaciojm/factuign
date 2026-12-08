@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Param, Req, HttpCode, HttpStatus } from '@nestjs/common';
+import { safeIp } from '../../common/html.util';
 import { PortalService } from './portal.service';
 import { Public } from '../auth/decorators/public.decorator';
 
@@ -82,10 +83,9 @@ export class PortalController {
   @Public()
   @HttpCode(HttpStatus.OK)
   acceptQuote(@Req() req: any, @Param('clientId') clientId: string, @Param('quoteId') quoteId: string) {
-    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim()
-      || req.headers['x-real-ip']
-      || req.ip
-      || 'desconocida';
+    // La IP queda como prueba de la aceptación: vale la que pone nuestro nginx (X-Real-IP) o la de la conexión.
+    // X-Forwarded-For lo puede escribir quien hace la petición, así que no se usa.
+    const ip = safeIp(req.headers['x-real-ip']) || safeIp(String(req.ip ?? '').replace(/^::ffff:/, '')) || 'desconocida';
     return this.svc.acceptQuote(clientId, quoteId, ip);
   }
 }

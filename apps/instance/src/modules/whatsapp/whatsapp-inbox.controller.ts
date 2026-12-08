@@ -1,16 +1,18 @@
 import { LEAD_PIPELINES } from '../systeme/systeme-pipelines';
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Req, BadRequestException, UnauthorizedException, HttpCode, Logger } from '@nestjs/common';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../auth/types';
 import { WhatsappInboxService } from './whatsapp-inbox.service';
 import { CampaignsService } from './campaigns.service';
+import { YCloudProviderService } from './ycloud-provider.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import type { AuthUser } from '../auth/types';
 
 @Controller('whatsapp-inbox')
 export class WhatsappInboxController {
-  constructor(private readonly svc: WhatsappInboxService, private readonly campaigns: CampaignsService) {}
+  private readonly hookLog = new Logger('WhatsappWebhook');
+  constructor(private readonly svc: WhatsappInboxService, private readonly campaigns: CampaignsService, private readonly ycloud: YCloudProviderService) {}
 
   /* ── Conversaciones ─────────────────────────────────────── */
   @Get('conversations')
@@ -145,15 +147,26 @@ export class WhatsappInboxController {
   }
 
   /* ── Webhook entrante (YCloud → factuIGN) ──────────────── */
+  // Rutas públicas: lo único que las protege es la firma de YCloud, que se comprueba antes de leer nada.
+  private async fromYCloud(req: any): Promise<void> {
+    if (await this.ycloud.verifyWebhook(req.rawBody, req.headers?.['ycloud-signature'])) return;
+    this.hookLog.warn(`Aviso de WhatsApp rechazado: firma de YCloud no válida (punto ${String(req.headers?.['x-webhook-endpoint-id'] ?? 'desconocido').slice(0, 40)})`);
+    throw new UnauthorizedException('Firma no válida');
+  }
+
   @Public()
   @Post('webhook/incoming')
-  handleIncoming(@Req() req: any) {
+  @HttpCode(200)
+  async handleIncoming(@Req() req: any) {
+    await this.fromYCloud(req);
     return this.svc.handleIncoming(req.body);
   }
 
   @Public()
   @Post('webhook/status')
-  handleStatus(@Req() req: any) {
+  @HttpCode(200)
+  async handleStatus(@Req() req: any) {
+    await this.fromYCloud(req);
     return this.svc.handleStatusUpdate(req.body);
   }
 }

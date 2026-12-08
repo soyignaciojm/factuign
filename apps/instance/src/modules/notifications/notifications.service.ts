@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { esc } from '../../common/html.util';
 import { createClient } from '@supabase/supabase-js';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
@@ -285,7 +286,7 @@ export class NotificationsService {
     primaryColor?: string;
   }) {
     if (!this.getTransporter()) return;
-    const color = opts.primaryColor ?? '#6366f1';
+    const color = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(opts.primaryColor ?? '')) ? String(opts.primaryColor) : '#6366f1';
     const fecha = new Date(opts.acceptedAt).toLocaleString('es-ES', { dateStyle: 'full', timeStyle: 'medium' });
 
     const html = `
@@ -301,29 +302,29 @@ export class NotificationsService {
   </td></tr>
   <tr><td style="background:#fff;padding:36px;border-radius:0 0 12px 12px">
     <p style="margin:0 0 20px;color:#374151;font-size:15px">
-      El cliente <strong>${opts.clientName}</strong> ha aceptado el presupuesto
-      <strong>${opts.quoteNumber}</strong> mediante firma digital.
+      El cliente <strong>${esc(opts.clientName)}</strong> ha aceptado el presupuesto
+      <strong>${esc(opts.quoteNumber)}</strong> mediante firma digital.
     </p>
     <div style="background:#f9fafb;border-radius:10px;padding:20px;border:1px solid #e5e7eb;margin-bottom:20px">
       <p style="margin:0 0 8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af">Datos de la firma</p>
       <table style="width:100%;font-size:14px">
-        <tr><td style="color:#6b7280;padding:4px 0;width:140px">Aceptado por:</td><td style="font-weight:600;color:#111827">${opts.clientName}</td></tr>
-        <tr><td style="color:#6b7280;padding:4px 0">Presupuesto:</td><td style="font-family:monospace;color:#374151">${opts.quoteNumber}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0;width:140px">Aceptado por:</td><td style="font-weight:600;color:#111827">${esc(opts.clientName)}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0">Presupuesto:</td><td style="font-family:monospace;color:#374151">${esc(opts.quoteNumber)}</td></tr>
         <tr><td style="color:#6b7280;padding:4px 0">Fecha y hora:</td><td style="color:#374151">${fecha}</td></tr>
-        <tr><td style="color:#6b7280;padding:4px 0">IP registrada:</td><td style="font-family:monospace;color:#374151">${opts.acceptedIp}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0">IP registrada:</td><td style="font-family:monospace;color:#374151">${esc(opts.acceptedIp)}</td></tr>
       </table>
     </div>
     <p style="margin:0 0 4px;color:#374151;font-size:14px">Puedes convertirlo en factura desde el panel de Presupuestos.</p>
     <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
-    <p style="margin:0;color:#9ca3af;font-size:13px">${opts.companyName}</p>
+    <p style="margin:0;color:#9ca3af;font-size:13px">${esc(opts.companyName)}</p>
   </td></tr>
 </table>
 </td></tr>
 </table>
 </body></html>`;
 
-    await this.send(opts.to, `✓ ${opts.quoteNumber} aceptado por ${opts.clientName}`, html);
-    this.logger.log(`Quote accepted email → ${opts.to} (${opts.quoteNumber})`);
+    await this.send(opts.to, `✓ ${esc(opts.quoteNumber)} aceptado por ${esc(opts.clientName)}`, html);
+    this.logger.log(`Quote accepted email → ${opts.to} (${esc(opts.quoteNumber)})`);
   }
 
   /**

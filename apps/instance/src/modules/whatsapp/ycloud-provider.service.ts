@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
+import { createHmac, timingSafeEqual } from 'crypto';
 
 /**
  * Punto único de integración con la API de YCloud (BSP de WhatsApp Business API).
@@ -152,6 +153,56 @@ export class YCloudProviderService {
         },
       },
     });
+  }
+
+  /* ── Firma de los avisos entrantes ──────────────────────── */
+  private hookSecrets: { list: string[]; at: number } | null = null;
+
+  /**
+   * Secretos con los que YCloud firma sus avisos. Si `YCLOUD_WEBHOOK_SECRET` está puesto, manda ese;
+   * si no, se piden a YCloud con la clave de la API (cada punto de aviso tiene el suyo) y se guardan una hora.
+   */
+  private async webhookSecrets(refresh = false): Promise<string[]> {
+    const fixed = String(process.env.YCLOUD_WEBHOOK_SECRET || this.config.get<string>('YCLOUD_WEBHOOK_SECRET') || '').trim();
+    if (fixed) return [fixed];
+    if (!refresh && this.hookSecrets && Date.now() - this.hookSecrets.at < 3_600_000) return this.hookSecrets.list;
+    const res = await axios.get(`${this.BASE}/webhookEndpoints`, { headers: this.headers(), params: { limit: 100 }, timeout: 10_000 });
+    const list = ((res.data?.items ?? []) as any[]).map(e => String(e?.secret ?? '')).filter(Boolean);
+    this.hookSecrets = { list, at: Date.now() };
+    return list;
+  }
+
+  /**
+   * ¿Viene de verdad de YCloud? La cabecera `YCloud-Signature` es `t=<segundos>,s=<hex>` y la firma es
+   * HMAC-SHA256 de «<t>.<cuerpo tal cual llegó>» con el secreto del punto de aviso.
+   * Sin secreto con el que comprobar no se acepta nada: YCloud reintenta durante horas, así que no se pierde.
+   */
+  async verifyWebhook(rawBody: Buffer | undefined, header: string | undefined): Promise<boolean> {
+    if (!Buffer.isBuffer(rawBody) || !header) return false;
+    const parts = String(header).split(',').map(x => x.trim());
+    const t = parts.find(x => x.startsWith('t='))?.slice(2) ?? '';
+    const sigs = parts.filter(x => x.startsWith('s=')).map(x => x.slice(2).toLowerCase()).filter(x => /^[a-f0-9]{64}$/.test(x));
+    if (!/^\d{1,12}$/.test(t) || !sigs.length) return false;
+    const signed = Buffer.concat([Buffer.from(`${t}.`), rawBody]);
+    const matches = (secrets: string[]) => secrets.some(secret => {
+      const expected = Buffer.from(createHmac('sha256', secret).update(signed).digest('hex'));
+      return sigs.some(sig => { const got = Buffer.from(sig); return got.length === expected.length && timingSafeEqual(got, expected); });
+    });
+    try {
+      if (matches(await this.webhookSecrets())) return true;
+      // Puede que el secreto se haya cambiado en YCloud: se vuelve a pedir una vez (como mucho cada minuto).
+      if (this.hookSecrets && Date.now() - this.hookSecrets.at > 60_000) return matches(await this.webhookSecrets(true));
+      return false;
+    } catch (err: any) {
+      this.logger.error(`No se ha podido comprobar la firma del aviso de YCloud: ${err.message}`);
+      return false;
+    }
+  }
+
+  /** ¿Es una dirección de YCloud? Solo a esas se les envía la clave de la API. */
+  static isYCloudUrl(url: string): boolean {
+    try { const u = new URL(url); return u.protocol === 'https:' && (u.hostname === 'ycloud.com' || u.hostname.endsWith('.ycloud.com')); }
+    catch { return false; }
   }
 
   /** Descarga un medio recibido (mensaje entrante) desde YCloud. */

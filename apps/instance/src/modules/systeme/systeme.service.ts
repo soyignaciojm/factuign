@@ -16,11 +16,13 @@ export class SystemeService {
 
   /** Valida la firma HMAC-SHA256 del webhook de Systeme.io */
   verifySignature(rawBody: string, signature: string): boolean {
-    const secret = this.config.get<string>('SYSTEME_IO_WEBHOOK_SECRET');
-    if (!secret) return true; // Sin secret configurado, aceptar (warning)
+    const secret = process.env.SYSTEME_IO_WEBHOOK_SECRET || this.config.get<string>('SYSTEME_IO_WEBHOOK_SECRET');
+    // Sin secreto no se puede saber quién llama: no se acepta nada (antes se aceptaba todo).
+    if (!secret || !signature) return false;
     try {
       const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
-      return timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+      const got = Buffer.from(String(signature).trim().toLowerCase().replace(/^sha256=/, ''));
+      return got.length === expected.length && timingSafeEqual(Buffer.from(expected), got);
     } catch { return false; }
   }
 

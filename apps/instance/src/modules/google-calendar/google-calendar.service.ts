@@ -136,6 +136,19 @@ export class GoogleCalendarService {
     return slots;
   }
 
+  /**
+   * ¿Es este inicio uno de los huecos que el negocio ofrece? Dentro de su horario, en el futuro y libre.
+   * Se usa cuando la hora llega de fuera (el botón de una lista): no basta con que la agenda esté libre.
+   */
+  async isOfferedSlot(tenantId: string, start: Date): Promise<boolean> {
+    if (isNaN(start.getTime()) || start.getTime() <= Date.now()) return false;
+    const t = await this.loadTenant(tenantId);
+    if (!t) return false;
+    const dateStr = new Intl.DateTimeFormat('en-CA', { timeZone: t.availability?.timezone || 'Europe/Madrid' }).format(start);
+    const slots = await this.findSlots(tenantId, dateStr, 500);
+    return slots.some(s => s.start.getTime() === start.getTime());
+  }
+
   /** ¿Está libre exactamente este intervalo? */
   async isFree(tenantId: string, start: Date, end: Date): Promise<boolean> {
     const busy = await this.getFreeBusy(tenantId, start, end);

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { execFileSync } from 'child_process';
 import { writeFileSync, readFileSync, unlinkSync, existsSync } from 'fs';
 import { join } from 'path';
+import { esc, safeColor, safeImageUrl } from '../../common/html.util';
 
 @Injectable()
 export class ReportPdfService {
@@ -16,12 +17,14 @@ export class ReportPdfService {
     // Limpiar caracteres problemáticos del JSON de OpenAI (mojibake, emojis en palabras españolas)
     const clean = (s: any): string => {
       if (!s) return '';
-      return String(s)
+      // Además de limpiar, se escapa: estos textos vienen del análisis de la IA y de la ficha del cliente.
+      return esc(String(s)
         .replace(/[^\x00-\x7FÀ-ɏḀ-ỿÀ-ɏḀ-ỿ]/g, '')
-        .normalize('NFC');
+        .normalize('NFC'));
     };
 
-    const primary     = t?.primary_color ?? '#6366f1';
+    const primary     = safeColor(t?.primary_color, '#6366f1');
+    const logoUrl     = safeImageUrl(t?.logo_url);
     const dark        = '#1e293b';
     const fmt = (n: number) =>
       new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n ?? 0);
@@ -31,8 +34,8 @@ export class ReportPdfService {
     const companyName = clean(t?.name ?? '');
     const projectName = clean(d.project_name ?? 'Propuesta Técnica y Económica');
 
-    const logoHtml = t?.logo_url
-      ? `<img src="${t.logo_url}" style="max-height:48px;max-width:160px;object-fit:contain">`
+    const logoHtml = logoUrl
+      ? `<img src="${esc(logoUrl)}" style="max-height:48px;max-width:160px;object-fit:contain">`
       : `<span style="font-size:16px;font-weight:800;color:${primary}">${companyName}</span>`;
 
     const cx: Record<string, string> = { low: '#16a34a', medium: '#d97706', high: '#dc2626' };
@@ -54,7 +57,7 @@ export class ReportPdfService {
     // ── System flow — lista numerada con círculos (NO tabla) ───────────────────
     const flowItems = (d.system_flow ?? []).map((f: any) => `
       <div style="display:flex;align-items:flex-start;gap:14px;padding:11px 0;border-bottom:1px solid #f1f5f9">
-        <span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;min-width:26px;background:${primary};color:white;border-radius:50%;font-weight:800;font-size:11px;flex-shrink:0">${f.step}</span>
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;min-width:26px;background:${primary};color:white;border-radius:50%;font-weight:800;font-size:11px;flex-shrink:0">${esc(f.step)}</span>
         <div style="flex:1;color:#374151;font-size:13px">${clean(f.action)}</div>
         <span style="font-size:11px;color:white;background:#64748b;padding:2px 10px;border-radius:12px;white-space:nowrap;flex-shrink:0">${clean(f.location)}</span>
       </div>`).join('');
@@ -102,7 +105,7 @@ export class ReportPdfService {
     const phaseRows = effectivePhases.map((p: any) => `
       <tr>
         <td style="padding:12px;border-bottom:1px solid #f1f5f9;text-align:center;width:36px">
-          <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;background:${primary};color:white;border-radius:50%;font-weight:700;font-size:12px">${p.number}</span>
+          <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;background:${primary};color:white;border-radius:50%;font-weight:700;font-size:12px">${esc(p.number)}</span>
         </td>
         <td style="padding:12px;border-bottom:1px solid #f1f5f9">
           <div style="font-weight:700;color:#111827;margin-bottom:4px">${clean(p.name)}</div>
@@ -130,7 +133,7 @@ export class ReportPdfService {
     // ── Next steps ─────────────────────────────────────────────────────────────
     const nextStepsHtml = (d.next_steps ?? []).map((s: string) => `
       <li style="display:flex;align-items:flex-start;gap:10px;padding:7px 0;border-bottom:1px solid #f1f5f9;color:#374151;font-size:12px">
-        <span style="color:${primary};font-weight:700;flex-shrink:0">→</span>${s}
+        <span style="color:${primary};font-weight:700;flex-shrink:0">→</span>${clean(s)}
       </li>`).join('');
 
     const solutionIncludes = (d.solution_includes ?? []).map((s: string) => `
@@ -165,11 +168,11 @@ export class ReportPdfService {
 <div style="background:#ffffff;padding:32px 40px 24px;border-bottom:3px solid ${primary}">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px">
     <div>
-      ${t?.logo_url ? `<img src="${t.logo_url}" style="max-height:52px;max-width:180px;object-fit:contain;margin-bottom:6px"><br>` : ''}
+      ${logoUrl ? `<img src="${esc(logoUrl)}" style="max-height:52px;max-width:180px;object-fit:contain;margin-bottom:6px"><br>` : ''}
       <span style="font-weight:800;font-size:${t?.logo_url ? '13px' : '20px'};color:${primary}">${companyName}</span>
-      ${t?.email ? `<div style="color:#6b7280;font-size:11px;margin-top:2px">${t.email}</div>` : ''}
-      ${t?.phone ? `<div style="color:#6b7280;font-size:11px">${t.phone}</div>` : ''}
-      ${t?.business_address ? `<div style="color:#6b7280;font-size:11px">${t.business_address}</div>` : ''}
+      ${t?.email ? `<div style="color:#6b7280;font-size:11px;margin-top:2px">${esc(t.email)}</div>` : ''}
+      ${t?.phone ? `<div style="color:#6b7280;font-size:11px">${esc(t.phone)}</div>` : ''}
+      ${t?.business_address ? `<div style="color:#6b7280;font-size:11px">${esc(t.business_address)}</div>` : ''}
     </div>
     <div style="text-align:right">
       <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:${primary};margin-bottom:6px">Propuesta Técnica y Económica</div>
@@ -181,9 +184,9 @@ export class ReportPdfService {
   <div style="display:flex;background:#f8fafc;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb">
     ${clientName ? `<div style="padding:12px 18px;border-right:1px solid #e5e7eb;flex:1"><div style="font-size:10px;color:#9ca3af;font-weight:700;text-transform:uppercase;letter-spacing:.05em">Cliente</div><div style="font-size:13px;color:#111827;font-weight:700;margin-top:3px">${clientName}</div></div>` : ''}
     <div style="padding:12px 18px;border-right:1px solid #e5e7eb;flex:1"><div style="font-size:10px;color:#9ca3af;font-weight:700;text-transform:uppercase;letter-spacing:.05em">Inversión total</div><div style="font-size:15px;color:${primary};font-weight:900;margin-top:3px">${fmt(effectiveTotal)}</div></div>
-    <div style="padding:12px 18px;flex:1"><div style="font-size:10px;color:#9ca3af;font-weight:700;text-transform:uppercase;letter-spacing:.05em">Plazo estimado</div><div style="font-size:13px;color:#111827;font-weight:700;margin-top:3px">${d.delivery_weeks ?? '?'} semanas</div></div>
+    <div style="padding:12px 18px;flex:1"><div style="font-size:10px;color:#9ca3af;font-weight:700;text-transform:uppercase;letter-spacing:.05em">Plazo estimado</div><div style="font-size:13px;color:#111827;font-weight:700;margin-top:3px">${esc(d.delivery_weeks ?? '?')} semanas</div></div>
   </div>
-  <div style="margin-top:8px;font-size:10px;color:#9ca3af">Preparado por: ${companyName}${t?.email ? ` · ${t.email}` : ''}</div>
+  <div style="margin-top:8px;font-size:10px;color:#9ca3af">Preparado por: ${companyName}${t?.email ? ` · ${esc(t.email)}` : ''}</div>
 </div>
 
 <div class="body">
@@ -253,7 +256,7 @@ ${phaseRows ? `
     </div>
     <div style="font-size:26px;font-weight:900">${fmt(effectiveTotal)}</div>
   </div>
-  ${d.delivery_weeks ? `<div style="margin-top:10px;font-size:11px;color:#6b7280">* Plazo estimado de desarrollo: ${d.delivery_weeks} semanas desde la aprobación del presupuesto.</div>` : ''}
+  ${d.delivery_weeks ? `<div style="margin-top:10px;font-size:11px;color:#6b7280">* Plazo estimado de desarrollo: ${esc(d.delivery_weeks)} semanas desde la aprobación del presupuesto.</div>` : ''}
 </div>` : ''}
 
 <!-- ═══════════════════════ 6. COSTES OPERATIVOS ═══════════════════════ -->
@@ -269,7 +272,7 @@ ${costRows ? `
       </tr>
     </thead>
     <tbody>${costRows}</tbody>
-    ${d.monthly_total ? `<tfoot><tr style="background:#f1f5f9"><td colspan="3" style="padding:10px 12px;font-size:12px;color:#374151"><strong>Total estimado mensual:</strong> ${d.monthly_total}</td></tr></tfoot>` : ''}
+    ${d.monthly_total ? `<tfoot><tr style="background:#f1f5f9"><td colspan="3" style="padding:10px 12px;font-size:12px;color:#374151"><strong>Total estimado mensual:</strong> ${esc(d.monthly_total)}</td></tr></tfoot>` : ''}
   </table>
 </div>` : ''}
 
@@ -288,7 +291,7 @@ ${nextStepsHtml ? `
   <div style="margin-top:24px;background:${primary};color:white;border-radius:10px;padding:20px 28px;text-align:center">
     <div style="font-size:15px;font-weight:800;margin-bottom:4px">¿Avanzamos con el proyecto?</div>
     <div style="font-size:12px;opacity:.8">Contacta con nosotros para confirmar los detalles y dar el primer paso.</div>
-    ${t?.email ? `<div style="font-size:13px;font-weight:600;margin-top:8px">${t.email}</div>` : ''}
+    ${t?.email ? `<div style="font-size:13px;font-weight:600;margin-top:8px">${esc(t.email)}</div>` : ''}
   </div>
 </div>` : ''}
 
@@ -300,7 +303,7 @@ ${nextStepsHtml ? `
 </div><!-- /body -->
 
 <div class="footer">
-  <span>${t?.footer_text ?? `${companyName}${t?.email ? ` · ${t.email}` : ''}`}</span>
+  <span>${t?.footer_text ? esc(t.footer_text) : `${companyName}${t?.email ? ` · ${esc(t.email)}` : ''}`}</span>
   <span>Propuesta generada el ${now}</span>
 </div>
 
