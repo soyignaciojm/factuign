@@ -1,6 +1,7 @@
 import { createHmac } from 'crypto';
 import { YCloudProviderService } from '../ycloud-provider.service';
 import { esc, safeColor, safeImageUrl, safeIp } from '../../../common/html.util';
+import { lookupEmail, emailPattern, samePhone } from '../whatsapp-guard.util';
 
 const SECRET = 'whsec_prueba_0123456789';
 const sign = (body: string, t = '1796587332', secret = SECRET) =>
@@ -56,5 +57,21 @@ describe('Datos de fuera dentro de HTML', () => {
     expect(safeImageUrl('https://x.es/a"><script>')).toBe('');
     expect(safeIp('47.236.160.49')).toBe('47.236.160.49');
     expect(safeIp('<b>1.2.3.4</b>')).toBe('');
+  });
+});
+
+describe('Unir una conversación a un cliente por su correo', () => {
+  it('no admite comodines en el correo', () => {
+    expect(lookupEmail('%@%.%')).toBeNull();
+    expect(lookupEmail('*@*.es')).toBeNull();
+    expect(lookupEmail(' Ana_Ruiz@Empresa.ES ')).toBe('ana_ruiz@empresa.es');
+    expect(emailPattern('ana_ruiz@empresa.es')).toBe('ana\\_ruiz@empresa.es');
+  });
+  it('solo vale el mismo móvil; el chat de la web nunca coincide', () => {
+    expect(samePhone('+34600111222', '600 111 222')).toBe(true);
+    expect(samePhone('+34600111222', '+34600111223')).toBe(false);
+    expect(samePhone('web:abc', '600111222')).toBe(false);
+    expect(samePhone('+34600111222', '')).toBe(false);
+    expect(samePhone('', '')).toBe(false);
   });
 });

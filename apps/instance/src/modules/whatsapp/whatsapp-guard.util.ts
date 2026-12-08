@@ -47,3 +47,26 @@ export function looksLikeInjection(text: string): boolean {
 export const blockedInput = (text: string): boolean => looksLikeCode(text) || looksLikeInjection(text);
 
 export const BLOCKED_REPLY = 'Por aquí no se admite código de programación ni este tipo de mensajes, así que no puedo seguir atendiéndote por este canal. Si se trata de un error, un responsable revisará la conversación.';
+
+/**
+ * Correo válido para buscar un cliente. `%` y `*` son comodines en la búsqueda y no aparecen en un correo
+ * de verdad: con ellos alguien podría «acertar» el correo de cualquier cliente.
+ */
+export function lookupEmail(email: string): string | null {
+  const e = String(email ?? '').trim().toLowerCase();
+  if (!/^[^\s@%*\\,()"']+@[^\s@%*\\,()"']+\.[^\s@%*\\,()"']+$/.test(e)) return null;
+  return e;
+}
+
+/** El mismo correo escrito para una búsqueda sin distinguir mayúsculas: `_` deja de ser comodín. */
+export const emailPattern = (email: string): string => email.replace(/_/g, '\\_');
+
+/**
+ * ¿Es el mismo móvil? Se comparan los 9 últimos dígitos. Una conversación del chat de la web (`web:…`)
+ * no tiene teléfono, así que nunca coincide.
+ */
+export function samePhone(a: unknown, b: unknown): boolean {
+  if (String(a ?? '').startsWith('web:') || String(b ?? '').startsWith('web:')) return false;
+  const x = String(a ?? '').replace(/\D/g, ''); const y = String(b ?? '').replace(/\D/g, '');
+  return x.length >= 9 && y.length >= 9 && x.slice(-9) === y.slice(-9);
+}
