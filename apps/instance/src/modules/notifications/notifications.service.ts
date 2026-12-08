@@ -180,15 +180,15 @@ export class NotificationsService {
 
         <!-- Cabecera -->
         <tr><td style="background:${color};border-radius:12px 12px 0 0;padding:28px 36px">
-          <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">${opts.companyName}</p>
-          <h1 style="margin:6px 0 0;color:#ffffff;font-size:22px;font-weight:700">${Label} ${opts.invoiceNumber}</h1>
+          <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">${esc(opts.companyName)}</p>
+          <h1 style="margin:6px 0 0;color:#ffffff;font-size:22px;font-weight:700">${Label} ${esc(opts.invoiceNumber)}</h1>
         </td></tr>
 
         <!-- Cuerpo -->
         <tr><td style="background:#ffffff;padding:36px;border-radius:0 0 12px 12px">
-          <p style="margin:0 0 16px;color:#374151;font-size:15px">Hola <strong>${opts.clientName}</strong>,</p>
+          <p style="margin:0 0 16px;color:#374151;font-size:15px">Hola <strong>${esc(opts.clientName)}</strong>,</p>
           <p style="margin:0 0 24px;color:#374151;font-size:15px;line-height:1.6">
-            Te adjuntamos tu <strong>${label} ${opts.invoiceNumber}</strong> por un importe de
+            Te adjuntamos tu <strong>${label} ${esc(opts.invoiceNumber)}</strong> por un importe de
             <strong style="color:${color}">${amount}</strong>.
             ${opts.pdfUrl ? 'Encontrarás el PDF adjunto a este correo.' : ''}
           </p>
@@ -205,7 +205,7 @@ export class NotificationsService {
           <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
           <p style="margin:0;color:#9ca3af;font-size:13px">
             Un saludo,<br>
-            <strong style="color:#374151">${opts.companyName}</strong>
+            <strong style="color:#374151">${esc(opts.companyName)}</strong>
           </p>
         </td></tr>
 
@@ -261,13 +261,13 @@ export class NotificationsService {
     <tr><td align="center">
       <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
         <tr><td style="background:${color};border-radius:12px 12px 0 0;padding:28px 36px">
-          <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">${opts.companyName}</p>
-          <h1 style="margin:6px 0 0;color:#ffffff;font-size:22px;font-weight:700">Presupuesto ${opts.quoteNumber}</h1>
+          <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">${esc(opts.companyName)}</p>
+          <h1 style="margin:6px 0 0;color:#ffffff;font-size:22px;font-weight:700">Presupuesto ${esc(opts.quoteNumber)}</h1>
         </td></tr>
         <tr><td style="background:#ffffff;padding:36px;border-radius:0 0 12px 12px">
-          <p style="margin:0 0 16px;color:#374151;font-size:15px">Hola <strong>${opts.clientName}</strong>,</p>
+          <p style="margin:0 0 16px;color:#374151;font-size:15px">Hola <strong>${esc(opts.clientName)}</strong>,</p>
           <p style="margin:0 0 24px;color:#374151;font-size:15px;line-height:1.6">
-            Te enviamos el presupuesto <strong>${opts.quoteNumber}</strong> por un importe de
+            Te enviamos el presupuesto <strong>${esc(opts.quoteNumber)}</strong> por un importe de
             <strong style="color:${color}">${amount}</strong>.
             ${opts.pdfUrl ? 'Encontrarás el documento PDF adjunto a este correo.' : ''}
           </p>
@@ -280,7 +280,7 @@ export class NotificationsService {
             <tr><td style="border-radius:8px">${payBtn}</td></tr>
           </table>` : ''}
           <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
-          <p style="margin:0;color:#9ca3af;font-size:13px">Un saludo,<br><strong style="color:#374151">${opts.companyName}</strong></p>
+          <p style="margin:0;color:#9ca3af;font-size:13px">Un saludo,<br><strong style="color:#374151">${esc(opts.companyName)}</strong></p>
         </td></tr>
         <tr><td style="padding:20px 0;text-align:center">
           <p style="margin:0;color:#9ca3af;font-size:12px">Este correo ha sido enviado automáticamente. Por favor no respondas a este mensaje.</p>
@@ -843,20 +843,20 @@ export class NotificationsService {
 <tr><td align="center">
 <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
   <tr><td style="background:${color};border-radius:12px 12px 0 0;padding:28px 36px">
-    <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase">${opts.companyName}</p>
+    <p style="margin:0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;text-transform:uppercase">${esc(opts.companyName)}</p>
     <h1 style="margin:6px 0 0;color:#fff;font-size:22px;font-weight:700">✓ Presupuesto aceptado</h1>
   </td></tr>
   <tr><td style="background:#fff;padding:36px;border-radius:0 0 12px 12px">
-    <p style="margin:0 0 16px;color:#374151;font-size:15px">Hola <strong>${opts.clientName}</strong>,</p>
+    <p style="margin:0 0 16px;color:#374151;font-size:15px">Hola <strong>${esc(opts.clientName)}</strong>,</p>
     <p style="margin:0 0 24px;color:#374151;font-size:15px;line-height:1.6">
-      Hemos recibido tu aceptación del presupuesto <strong>${opts.quoteNumber}</strong>.
+      Hemos recibido tu aceptación del presupuesto <strong>${esc(opts.quoteNumber)}</strong>.
       A continuación se muestran los datos de tu firma digital:
     </p>
     <div style="background:#f9fafb;border-radius:10px;padding:20px;border:1px solid #e5e7eb;margin-bottom:24px">
       <p style="margin:0 0 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af">Certificado de aceptación</p>
       <table style="width:100%;font-size:14px">
-        <tr><td style="color:#6b7280;padding:4px 0;width:140px">Aceptado por:</td><td style="font-weight:600;color:#111827">${opts.clientName}</td></tr>
-        <tr><td style="color:#6b7280;padding:4px 0">Presupuesto:</td><td style="font-family:monospace;color:#374151">${opts.quoteNumber}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0;width:140px">Aceptado por:</td><td style="font-weight:600;color:#111827">${esc(opts.clientName)}</td></tr>
+        <tr><td style="color:#6b7280;padding:4px 0">Presupuesto:</td><td style="font-family:monospace;color:#374151">${esc(opts.quoteNumber)}</td></tr>
         <tr><td style="color:#6b7280;padding:4px 0">Fecha y hora:</td><td style="color:#374151">${fecha}</td></tr>
       </table>
     </div>
@@ -864,7 +864,7 @@ export class NotificationsService {
       Nos pondremos en contacto contigo para coordinar los próximos pasos. ¡Gracias por confiar en nosotros!
     </p>
     <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
-    <p style="margin:0;color:#9ca3af;font-size:13px">Un saludo,<br><strong style="color:#374151">${opts.companyName}</strong></p>
+    <p style="margin:0;color:#9ca3af;font-size:13px">Un saludo,<br><strong style="color:#374151">${esc(opts.companyName)}</strong></p>
   </td></tr>
 </table>
 </td></tr>
@@ -882,9 +882,9 @@ export class NotificationsService {
     if (!this.getTransporter()) return;
     const amount = new Intl.NumberFormat('es-ES', { style: 'currency', currency: opts.currency }).format(opts.total);
     await this.send(opts.to, `✅ Pago recibido — ${opts.invoiceNumber}`,
-      `<p>Hola ${opts.clientName},</p>
-       <p>Hemos recibido correctamente tu pago de <strong>${amount}</strong> para la factura <strong>${opts.invoiceNumber}</strong>. ¡Muchas gracias!</p>
-       <p>Un saludo,<br><strong>${opts.companyName}</strong></p>`,
+      `<p>Hola ${esc(opts.clientName)},</p>
+       <p>Hemos recibido correctamente tu pago de <strong>${amount}</strong> para la factura <strong>${esc(opts.invoiceNumber)}</strong>. ¡Muchas gracias!</p>
+       <p>Un saludo,<br><strong>${esc(opts.companyName)}</strong></p>`,
     );
   }
 

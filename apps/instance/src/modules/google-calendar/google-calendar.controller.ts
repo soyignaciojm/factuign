@@ -25,6 +25,7 @@ export class GoogleCalendarController {
 
   /** Devuelve la URL de consentimiento de Google para conectar el calendario del negocio. */
   @Get('auth-url')
+  @Roles(UserRole.ADMIN)
   authUrl(@CurrentUser() u: AuthUser) {
     return { url: this.oauth.getAuthUrl(u.tenantId) };
   }
@@ -52,6 +53,7 @@ export class GoogleCalendarController {
   }
 
   @Delete('disconnect')
+  @Roles(UserRole.ADMIN)
   async disconnect(@CurrentUser() u: AuthUser) {
     await this.oauth.disconnect(u.tenantId);
     return { ok: true };
@@ -128,6 +130,7 @@ export class GoogleCalendarController {
   createReminderTemplates() { return this.appts.ensureReminderTemplates(); }
 
   @Put('availability')
+  @Roles(UserRole.ADMIN)
   async setAvailability(@CurrentUser() u: AuthUser, @Body() body: any) {
     // Los ajustes de reserva viajan con la disponibilidad: se guardan ya normalizados.
     const b = bookingSettings(body);
