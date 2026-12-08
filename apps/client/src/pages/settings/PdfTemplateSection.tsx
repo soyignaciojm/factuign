@@ -102,6 +102,7 @@ export default function PdfTemplateSection() {
               {/* Mini preview via scaled iframe */}
               <div className="relative w-full bg-white overflow-hidden" style={{ height: '160px' }}>
                 <iframe
+                  sandbox=""
                   srcDoc={renderTemplate(tpl.html, buildPreviewVars(tenant))}
                   title={tpl.name}
                   scrolling="no"
@@ -154,6 +155,7 @@ export default function PdfTemplateSection() {
         <div className="border border-gray-200 rounded-lg overflow-hidden bg-gray-50 flex justify-center p-4">
           <div className="shadow-lg" style={{ width: '595px' }}>
             <iframe
+              sandbox=""
               srcDoc={previewHtml}
               title="preview"
               className="w-full border-0 bg-white"

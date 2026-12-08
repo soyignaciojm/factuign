@@ -109,7 +109,7 @@ export class SaasPublicController {
     res.end(body);
   }
   private async color(): Promise<string | undefined> {
-    try { const { data } = await this.sb.from('tenants').select('primary_color').eq('id', await this.saas.ownerTenantId()).maybeSingle(); return (data as any)?.primary_color ?? undefined; }
+    try { const { data } = await this.sb.from('tenants').select('primary_color').eq('id', await this.saas.ownerTenantId()).maybeSingle(); const c = String((data as any)?.primary_color ?? ''); return /^#[0-9a-f]{6}$/i.test(c) ? c : undefined; }
     catch { return undefined; }
   }
 

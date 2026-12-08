@@ -90,11 +90,13 @@ export class WhatsappInboxService {
 
     // Buscar cliente por teléfono si no se pasó clientId
     let resolvedClientId = clientId;
-    if (!resolvedClientId) {
+    // Solo con un teléfono de verdad (9 cifras o más): el chat de la web no tiene número y no se une a ningún cliente.
+    const digits = cleaned.startsWith('web:') ? '' : cleaned.replace(/\D/g, '');
+    if (!resolvedClientId && digits.length >= 9) {
       const { data: client } = await this.sb
         .from('clients').select('id')
         .eq('tenant_id', tenantId)
-        .ilike('phone_whatsapp', `%${cleaned.slice(-9)}%`)
+        .ilike('phone_whatsapp', `%${digits.slice(-9)}%`)
         .single();
       resolvedClientId = client?.id;
     }
