@@ -19,7 +19,7 @@ const day = (iso: string) => {
 const errorText = (e: any) => { const m = e?.response?.data?.message; return Array.isArray(m) ? m.join(' ') : (m ?? 'No se ha podido leer el buzón.'); };
 
 /** Respuesta a un correo recibido: borrador preparado con lo que se sabe del cliente; se revisa y se envía a mano. */
-function ReplyBox({ msg, initial, draftKey }: { msg: Msg; initial: Draft | null; draftKey: string }) {
+function ReplyBox({ msg, initial, draftKey, replyTo }: { msg: Msg; initial: Draft | null; draftKey: string; replyTo?: string | null }) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<Draft | null>(initial);
   const [text, setText] = useState(initial?.text ?? '');
@@ -66,7 +66,7 @@ function ReplyBox({ msg, initial, draftKey }: { msg: Msg; initial: Draft | null;
       )}
       <div className="flex items-center gap-2 mt-3 flex-wrap">
         <button type="button" className="btn-primary text-sm" disabled={busy || !text.trim() || gaps.length > 0}
-          onClick={async () => { if (await ask(`Se va a enviar este correo a ${msg.from[0]?.address ?? 'el remitente'}. ¿Enviar?`, 'Enviar')) send.mutate(); }}>
+          onClick={async () => { if (await ask(`Se va a enviar este correo a ${replyTo || msg.from[0]?.address || 'el remitente'}. ¿Enviar?`, 'Enviar')) send.mutate(); }}>
           {send.isPending ? <Loader2 size={14} className="animate-spin"/> : <Send size={14}/>} Enviar respuesta
         </button>
         {draft && <button type="button" className="btn-ghost text-sm" disabled={busy} onClick={() => save.mutate()}>Guardar borrador</button>}
@@ -84,7 +84,7 @@ function Reader({ folder, msg, onBack }: { folder: Folder; msg: Msg; onBack: () 
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['email-mailbox'] }); onBack(); },
     onError: (e: any) => { void ask(`No se ha podido borrar: ${e?.response?.data?.message ?? e?.message ?? 'error desconocido'}`, 'Entendido'); },
   });
-  const { data, isLoading, isError, error } = useQuery<{ key: string; draft: Draft | null; text: string; attachments: { name: string; size: number }[] }>({
+  const { data, isLoading, isError, error } = useQuery<{ key: string; draft: Draft | null; reply_to?: string | null; text: string; attachments: { name: string; size: number }[] }>({
     queryKey: ['email-message', folder, msg.uid],
     queryFn: () => api.get('/email-inbox/message', { params: { folder, uid: msg.uid } }).then(r => r.data),
     staleTime: 5 * 60_000,
@@ -131,7 +131,7 @@ function Reader({ folder, msg, onBack }: { folder: Folder; msg: Msg; onBack: () 
             )}
           </>
         )}
-        {folder === 'inbox' && data && <div className="-mx-5 mt-6"><ReplyBox key={`${msg.uid}-${data.key}`} msg={msg} initial={data.draft} draftKey={data.key}/></div>}
+        {folder === 'inbox' && data && <div className="-mx-5 mt-6"><ReplyBox key={`${msg.uid}-${data.key}`} msg={msg} initial={data.draft} draftKey={data.key} replyTo={data.reply_to}/></div>}
       </div>
     </div>
   );

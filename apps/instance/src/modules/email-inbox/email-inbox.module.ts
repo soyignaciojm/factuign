@@ -42,8 +42,8 @@ export class EmailInboxController {
   }
 
   @Get('message')
-  message(@Query('folder') folder: string, @Query('uid') uid: string) {
-    return this.svc.message(folder === 'sent' ? 'sent' : 'inbox', Number(uid) || 0);
+  message(@CurrentUser() u: AuthUser, @Query('folder') folder: string, @Query('uid') uid: string) {
+    return this.svc.message(u.tenantId, folder === 'sent' ? 'sent' : 'inbox', Number(uid) || 0);
   }
 
   /** Borrador de respuesta a un correo recibido (lo prepara con lo que se sabe del cliente). */
@@ -55,7 +55,7 @@ export class EmailInboxController {
 
   /** Envía la respuesta revisada por el usuario. */
   @Post('reply') @Roles(UserRole.ADMIN)
-  reply(@Body() body: any) { return this.svc.sendDraft(Number(body?.uid) || 0, String(body?.text ?? '')); }
+  reply(@CurrentUser() u: AuthUser, @Body() body: any) { return this.svc.sendDraft(u.tenantId, Number(body?.uid) || 0, String(body?.text ?? '')); }
 
   /** Borra un correo del buzón (va a la papelera). */
   @Delete('message') @Roles(UserRole.ADMIN)

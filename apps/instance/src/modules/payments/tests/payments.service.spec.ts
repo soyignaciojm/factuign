@@ -17,6 +17,7 @@ const mockSupabaseService = {
     update: jest.fn().mockReturnThis(),
     upsert: jest.fn().mockResolvedValue({ error: null }),
     single: jest.fn(),
+    maybeSingle: jest.fn().mockResolvedValue({ data: { total: 1210, invoice_number: 'F-1' }, error: null }),
   },
 };
 
