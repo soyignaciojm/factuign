@@ -5,7 +5,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../auth/types';
 import type { AuthUser } from '../auth/types';
-import { aiCost, audioCost, roughTokens, summarize, type CostRow } from './costs.util';
+import { aiCost, audioCost, roughTokens, summarize, whatsappCharge, type CostRow } from './costs.util';
 import { setCostSink, type AiCostEvent } from './track';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -71,9 +71,9 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
   async recordWhatsapp(wam: any): Promise<void> {
     try {
       const id = String(wam?.id ?? wam?.messageId ?? '');
-      const price = Number(wam?.totalPrice);
-      if (!id || !Number.isFinite(price) || price <= 0 || wam?.status === 'failed') return;
-      if (!(await this.isReady())) return;
+      const charge = whatsappCharge(wam);
+      if (!id || charge.action === 'skip' || !(await this.isReady())) return;
+      if (charge.action === 'delete') { await this.sb.from('usage_costs').delete().eq('ref', `wa:${id}`.slice(0, 200)); return; }
       let conv: any = null;
       const { data: msg } = await this.sb.from('whatsapp_messages').select('conversation_id, tenant_id').eq('ycloud_message_id', id).limit(1).maybeSingle();
       if ((msg as any)?.conversation_id) {
@@ -86,10 +86,10 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
       if (!tenant) return;
       const { error } = await this.sb.from('usage_costs').upsert({
         tenant_id: tenant, source: 'whatsapp',
-        kind: String(wam?.pricingCategory ?? wam?.template?.category ?? 'plantilla').toLowerCase().slice(0, 40),
+        kind: charge.kind,
         model: String(wam?.template?.name ?? '').slice(0, 80) || null,
         conversation_id: conv?.id ?? null, client_id: conv?.client_id ?? null,
-        amount: price, currency: String(wam?.currency ?? 'USD').toUpperCase().slice(0, 3), estimated: false, ref: `wa:${id}`.slice(0, 200),
+        amount: charge.amount, currency: charge.currency, estimated: false, ref: `wa:${id}`.slice(0, 200),
       }, { onConflict: 'ref' });
       if (error) this.logger.warn(`coste de plantilla no apuntado: ${error.message}`);
     } catch (err: any) { this.logger.warn(`coste de plantilla no apuntado: ${err?.message ?? err}`); }

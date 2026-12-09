@@ -46,6 +46,12 @@ export class YCloudProviderService {
   }
 
   /** Marca un mensaje entrante como leído (doble check azul en el móvil del cliente). */
+  /** Un mensaje enviado, tal como lo tiene YCloud ahora (estado y precio definitivo). */
+  async getMessage(id: string): Promise<any> {
+    const res = await axios.get(`${this.BASE}/whatsapp/messages/${encodeURIComponent(id)}`, { headers: this.headers(), timeout: 10_000 });
+    return res.data;
+  }
+
   async markAsRead(inboundMessageId: string) {
     await axios.post(`${this.BASE}/whatsapp/inboundMessages/${inboundMessageId}/markAsRead`, {}, { headers: this.headers() });
   }

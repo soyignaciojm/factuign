@@ -1,4 +1,4 @@
-import { aiCost, audioCost, localDay, summarize, type CostRow } from '../costs.util';
+import { aiCost, audioCost, localDay, summarize, whatsappCharge, type CostRow } from '../costs.util';
 import { setCostSink, trackAi } from '../track';
 
 describe('coste de una consulta a la IA', () => {
@@ -69,5 +69,21 @@ describe('apuntar un coste', () => {
     trackAi({ kind: 'ficha', model: 'gpt-4o-mini', conversationId: 'x' });
     expect(seen).toHaveLength(1);
     setCostSink(null);
+  });
+});
+
+describe('precio de un mensaje de WhatsApp', () => {
+  it('no apunta el precio provisional de un mensaje solo «enviado»', () => {
+    expect(whatsappCharge({ status: 'sent', totalPrice: 0.02, currency: 'USD' })).toEqual({ action: 'skip' });
+    expect(whatsappCharge({ status: 'delivered' })).toEqual({ action: 'skip' });
+  });
+  it('un mensaje gratuito o fallido borra lo apuntado', () => {
+    expect(whatsappCharge({ status: 'read', totalPrice: 0, pricingType: 'free_customer_service' })).toEqual({ action: 'delete' });
+    expect(whatsappCharge({ status: 'delivered', totalPrice: 0.02, pricingType: 'free_customer_service' })).toEqual({ action: 'delete' });
+    expect(whatsappCharge({ status: 'failed', totalPrice: 0.05 })).toEqual({ action: 'delete' });
+  });
+  it('una plantilla entregada se apunta con su precio y categoría', () => {
+    expect(whatsappCharge({ status: 'delivered', totalPrice: 0.0432, currency: 'usd', pricingType: 'regular', pricingCategory: 'MARKETING' }))
+      .toEqual({ action: 'save', amount: 0.0432, currency: 'USD', kind: 'marketing' });
   });
 });

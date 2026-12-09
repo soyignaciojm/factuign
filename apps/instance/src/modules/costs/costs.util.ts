@@ -104,3 +104,21 @@ export function summarize(rows: CostRow[], tz = 'Europe/Madrid') {
     conversations_with_ai: withAi.length,
   };
 }
+
+/**
+ * Qué hacer con un aviso de estado de YCloud. El precio que llega mientras el mensaje está «enviado» es
+ * provisional (YCloud llegó a comunicar 0,02 USD por una respuesta que luego resultó gratuita): solo cuenta
+ * el de un mensaje entregado o leído. Si al final es gratis o falla, se borra lo que se hubiera apuntado.
+ */
+export function whatsappCharge(wam: any): { action: 'skip' } | { action: 'delete' } | { action: 'save'; amount: number; currency: string; kind: string } {
+  const status = String(wam?.status ?? '').toLowerCase();
+  if (status === 'failed') return { action: 'delete' };
+  if (status !== 'delivered' && status !== 'read') return { action: 'skip' };
+  const price = Number(wam?.totalPrice);
+  if (wam?.totalPrice == null || !Number.isFinite(price)) return { action: 'skip' };
+  if (price <= 0 || String(wam?.pricingType ?? '').toLowerCase().startsWith('free')) return { action: 'delete' };
+  return {
+    action: 'save', amount: round6(price), currency: String(wam?.currency ?? 'USD').toUpperCase().slice(0, 3),
+    kind: String(wam?.pricingCategory ?? 'plantilla').toLowerCase().slice(0, 40),
+  };
+}
