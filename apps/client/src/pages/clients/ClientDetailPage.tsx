@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import CostLine from '@/pages/costs/CostLine';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -578,6 +579,7 @@ export default function ClientDetailPage() {
           <ClientCalls clientId={client.id}/>
           <ClientTrainings clientId={client.id}/>
           <ClientTickets clientId={client.id}/>
+          <CostLine clientId={client.id} card/>
           <ClientProjects clientId={client.id}/>
           <ClientMeetingReports clientId={client.id}/>
           <ClientNotes client={client}/>

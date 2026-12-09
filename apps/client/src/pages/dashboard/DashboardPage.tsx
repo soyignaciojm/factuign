@@ -1,3 +1,4 @@
+import DashboardCosts from './DashboardCosts';
 import DashboardAgenda from './DashboardAgenda';
 import DashboardWhatsapp from './DashboardWhatsapp';
 import DashboardTickets from './DashboardTickets';
@@ -127,6 +128,8 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      <DashboardCosts/>
     </div>
   );
 }

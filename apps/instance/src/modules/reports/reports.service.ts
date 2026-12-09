@@ -9,6 +9,7 @@ import { join } from 'path';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { SupabaseService } from '../../common/supabase.service';
 import { AnalyzeTranscriptionDto, CreateReportDto, UpdateReportDto } from './dto/report.dto';
+import { trackAi } from '../costs/track';
 
 const ANALYSIS_SCHEMA = {
   type: 'object',
@@ -241,6 +242,7 @@ NO uses frases genéricas como "optimizar procesos" o "mejorar la eficiencia". S
       },
     });
 
+    trackAi({ kind: 'informe', model: completion.model ?? 'gpt-4o', usage: completion.usage as any, tenantId, clientId: dto.client_id });
     const raw = completion.choices[0]?.message?.content;
     if (!raw) throw new BadRequestException('No se pudo analizar la transcripción');
 
@@ -302,6 +304,7 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
       response_format: { type: 'json_object' },
     });
 
+    trackAi({ kind: 'informe', model: completion.model ?? 'gpt-4o', usage: completion.usage as any, tenantId, clientId: dto.client_id });
     const raw = completion.choices[0]?.message?.content ?? '{"questions":[]}';
     try {
       const parsed = JSON.parse(raw);
@@ -350,6 +353,7 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
       ],
       response_format: { type: 'json_schema', json_schema: { name: 'meeting_report', strict: true, schema: MEETING_SCHEMA as any } },
     });
+    trackAi({ kind: 'informe', model: completion.model ?? 'gpt-4o', usage: completion.usage as any, tenantId, clientId: dto.client_id });
     const raw = completion.choices[0]?.message?.content;
     if (!raw) throw new BadRequestException('No se ha podido generar el informe. Inténtalo de nuevo.');
     const report: MeetingReport = { kind: 'meeting', ...JSON.parse(raw) };

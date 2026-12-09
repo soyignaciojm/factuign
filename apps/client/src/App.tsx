@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import CostsPage from '@/pages/costs/CostsPage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import AppLayout from '@/components/layout/AppLayout';
@@ -71,6 +72,7 @@ export default function App() {
             <Route path="quotes/report"     element={<ReportPage />} />
             <Route path="quotes/report/:id" element={<ReportPage />} />
             <Route path="whatsapp"   element={<WhatsAppPage />} />
+            <Route path="costes" element={<CostsPage />} />
             <Route path="whatsapp/campanas" element={<WaCampaignsPage />} />
             <Route path="emails"     element={<EmailsPage />} />
             <Route path="payments/*" element={<PaymentsPage />} />
