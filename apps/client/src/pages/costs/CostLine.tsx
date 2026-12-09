@@ -19,7 +19,7 @@ export function money(n: number, currency = 'USD'): string {
 export default function CostLine({ conversationId, clientId, card = false }: { conversationId?: string; clientId?: string; card?: boolean }) {
   const path = conversationId ? `/costs/conversation/${conversationId}` : `/costs/client/${clientId}`;
   const { data } = useQuery<{ ready: boolean; totals: CostTotal[] }>({
-    queryKey: ['cost-line', path], queryFn: () => api.get(path).then(r => r.data), retry: false, staleTime: 60000,
+    queryKey: ['cost-line', path], queryFn: () => api.get(path).then(r => r.data), retry: false, staleTime: 15000, refetchInterval: 30000,
   });
   if (!data?.ready) return null;
   const totals = data.totals ?? [];
@@ -28,7 +28,7 @@ export default function CostLine({ conversationId, clientId, card = false }: { c
     : totals.map(t => (
       <div key={t.currency} className="text-xs text-gray-600 space-y-0.5">
         <div className="flex justify-between"><span>Agente e IA ({t.ai_calls} consultas)</span><span className="font-medium text-gray-800">{money(t.ai, t.currency)}</span></div>
-        <div className="flex justify-between"><span>Plantillas de WhatsApp ({t.templates})</span><span className="font-medium text-gray-800">{money(t.whatsapp, t.currency)}</span></div>
+        <div className="flex justify-between"><span>Mensajes de WhatsApp de pago ({t.templates})</span><span className="font-medium text-gray-800">{money(t.whatsapp, t.currency)}</span></div>
         <div className="flex justify-between border-t border-gray-200/70 pt-0.5"><span className="font-semibold">Total</span><span className="font-semibold text-gray-900">{money(t.total, t.currency)}</span></div>
       </div>
     ));
@@ -40,5 +40,25 @@ export default function CostLine({ conversationId, clientId, card = false }: { c
       <div className="space-y-2">{body}</div>
       <p className="text-[10px] text-gray-400 mt-2">Solo lo ves tú, como administrador.</p>
     </div>
+  );
+}
+
+/** El mismo dato, en una pastilla para la cabecera del chat: se ve en cualquier tamaño de pantalla. */
+export function CostChip({ conversationId }: { conversationId: string }) {
+  const path = `/costs/conversation/${conversationId}`;
+  const { data } = useQuery<{ ready: boolean; totals: CostTotal[] }>({
+    queryKey: ['cost-line', path], queryFn: () => api.get(path).then(r => r.data), retry: false, staleTime: 15000, refetchInterval: 30000,
+  });
+  if (!data?.ready) return null;
+  const t = data.totals ?? [];
+  const text = t.length ? t.map(x => money(x.total, x.currency)).join(' + ') : money(0);
+  const detail = t.length
+    ? t.map(x => `Agente e IA: ${money(x.ai, x.currency)} (${x.ai_calls} consultas) · WhatsApp de pago: ${money(x.whatsapp, x.currency)} (${x.templates})`).join(' — ')
+    : 'Todavía no ha generado ningún coste';
+  return (
+    <span className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium border bg-gray-50 border-gray-200 text-gray-600 whitespace-nowrap"
+      title={`Coste de esta conversación (solo lo ves tú, como administrador). ${detail}`}>
+      <Coins size={13}/> {text}
+    </span>
   );
 }

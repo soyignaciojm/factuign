@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import CostLine from '@/pages/costs/CostLine';
+import CostLine, { CostChip } from '@/pages/costs/CostLine';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -560,6 +560,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
       </div>
 
       <div className="p-4 space-y-3 flex-1">
+        <CostLine conversationId={conv.id}/>
         {conv.client ? (
           <>
             <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2">Ya es cliente.</p>
@@ -570,7 +571,6 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
             <BlockedNotice data={data}/>
             <CallRequestNotice convId={conv.id} data={data}/>
             <OriginBlock origin={data.origin}/>
-            <CostLine conversationId={conv.id}/>
             <a href={`/clients/${conv.client.id}`} className="btn-ghost text-xs w-full justify-center">Abrir la ficha del cliente</a>
           </>
         ) : (
@@ -612,7 +612,6 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
             <BlockedNotice data={data}/>
             <CallRequestNotice convId={conv.id} data={data}/>
             <OriginBlock origin={data.origin}/>
-            <CostLine conversationId={conv.id}/>
             {data.pipeline && (
               <div>
                 <p className="text-[11px] font-semibold text-gray-400 uppercase">Pipeline que propone el agente</p>
@@ -755,6 +754,7 @@ function ConversationView({ conv, onBack }: { conv: Conversation; onBack: () => 
           </button>
         )}
         {/* Agente IA toggle */}
+        <CostChip conversationId={conv.id}/>
         <button
           onClick={() => toggleAi.mutate(!aiEnabled)}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${aiEnabled ? 'bg-purple-50 border-purple-200 text-purple-700' : 'bg-gray-50 border-gray-200 text-gray-500 hover:border-gray-300'}`}

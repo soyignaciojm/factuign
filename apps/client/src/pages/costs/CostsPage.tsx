@@ -30,7 +30,7 @@ const KIND: Record<string, string> = {
   'whatsapp|marketing': 'Plantillas de promoción',
   'whatsapp|utility': 'Plantillas de aviso (recordatorios, facturas)',
   'whatsapp|authentication': 'Plantillas de verificación',
-  'whatsapp|service': 'Mensajes de atención',
+  'whatsapp|service': 'Mensajes de atención (respuestas dentro de las 24 h)',
   'whatsapp|plantilla': 'Plantillas de WhatsApp',
 };
 
@@ -116,7 +116,7 @@ export default function CostsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <Kpi Icon={Coins} label="Total" value={money(main?.total ?? 0, cur)} hint={`Del ${data.from.slice(8, 10)}/${data.from.slice(5, 7)} al ${data.to.slice(8, 10)}/${data.to.slice(5, 7)}`}/>
           <Kpi Icon={Bot} label="Inteligencia artificial" value={money(main?.ai ?? 0, cur)} hint={`${main?.ai_calls ?? 0} consultas`}/>
-          <Kpi Icon={MessageSquare} label="Plantillas de WhatsApp" value={money(main?.whatsapp ?? 0, cur)} hint={`${main?.templates ?? 0} de pago entregadas`}/>
+          <Kpi Icon={MessageSquare} label="WhatsApp de pago" value={money(main?.whatsapp ?? 0, cur)} hint={`${main?.templates ?? 0} mensajes cobrados por YCloud`}/>
           <Kpi Icon={Users} label="IA por conversación" value={money(data.ai_per_conversation, 'USD')} hint={`Media de ${data.conversations_with_ai} conversaciones`}/>
         </div>
 
@@ -138,7 +138,7 @@ export default function CostsPage() {
                 <Tooltip formatter={(v: any, n: any) => [money(Number(v), cur), n]} contentStyle={{ borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 12 }}/>
                 <Legend wrapperStyle={{ fontSize: 12 }}/>
                 <Bar dataKey="ai" name="Inteligencia artificial" stackId="a" fill="var(--primary)"/>
-                <Bar dataKey="whatsapp" name="Plantillas de WhatsApp" stackId="a" fill="#10b981" radius={[4, 4, 0, 0]}/>
+                <Bar dataKey="whatsapp" name="WhatsApp de pago" stackId="a" fill="#10b981" radius={[4, 4, 0, 0]}/>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -185,7 +185,7 @@ export default function CostsPage() {
               <table className="w-full text-sm min-w-[640px]">
                 <thead><tr className="text-left text-xs text-gray-400 uppercase">
                   <th className="pb-2 font-semibold">Persona</th><th className="pb-2 font-semibold text-right">Consultas IA</th><th className="pb-2 font-semibold text-right">Coste IA</th>
-                  <th className="pb-2 font-semibold text-right">Plantillas</th><th className="pb-2 font-semibold text-right">Coste plantillas</th><th className="pb-2 font-semibold text-right">Total</th>
+                  <th className="pb-2 font-semibold text-right">WhatsApp de pago</th><th className="pb-2 font-semibold text-right">Coste WhatsApp</th><th className="pb-2 font-semibold text-right">Total</th>
                 </tr></thead>
                 <tbody>
                   {people.map(p => (
