@@ -6,7 +6,7 @@ import type { Tenant } from '@/types';
 import { useInstall } from '@/lib/install';
 import {
   LayoutDashboard, Users, FolderOpen,
-  FileText, ClipboardList, CreditCard, Settings, LogOut, Download, Sparkles, MessageSquare, Mail, KeyRound,
+  FileText, ClipboardList, CreditCard, Settings, LogOut, Download, Sparkles, MessageSquare, Mail, KeyRound, Coins,
 } from 'lucide-react';
 
 const NAV = [
@@ -35,10 +35,16 @@ export default function Sidebar() {
     retry: false,
   });
 
+  // «Costes» solo existe para el administrador: a los demás el servidor les responde 403 y la entrada no sale.
+  const { data: costs } = useQuery<{ ok: boolean }>({
+    queryKey: ['costs-access'], queryFn: () => api.get('/costs/access').then(r => r.data), staleTime: Infinity, retry: false,
+  });
+  const nav = costs?.ok ? [...NAV, { to: '/costes', icon: Coins, label: 'Costes' }] : NAV;
+
   const handleSignOut = async () => { await signOut(); navigate('/login'); };
   // Activa solo la entrada cuya ruta encaja mejor: «/quotes/reports» ilumina «Informes de reunión», no también «Presupuestos».
   const matches = (to: string) => to === '/' ? pathname === '/' : (pathname === to || pathname.startsWith(to + '/'));
-  const best = [...NAV.map(n => n.to), '/settings'].filter(matches).sort((a, b) => b.length - a.length)[0];
+  const best = [...nav.map(n => n.to), '/settings'].filter(matches).sort((a, b) => b.length - a.length)[0];
   // «/quotes/report» (un informe abierto) pertenece a «Informes de reunión».
   const current = pathname === '/quotes/report' || pathname.startsWith('/quotes/report/') ? '/quotes/reports' : best;
   const isActive = (to: string) => to === current;
@@ -72,7 +78,7 @@ export default function Sidebar() {
 
       {/* Navegación */}
       <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
-        {NAV.map(({ to, icon: Icon, label }) => (
+        {nav.map(({ to, icon: Icon, label }) => (
           <Link key={to} to={to}
             className={isActive(to) ? 'sidebar-link-active' : 'sidebar-link'}>
             <Icon size={17} />

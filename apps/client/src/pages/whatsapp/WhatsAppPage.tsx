@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import CostLine from '@/pages/costs/CostLine';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -569,6 +570,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
             <BlockedNotice data={data}/>
             <CallRequestNotice convId={conv.id} data={data}/>
             <OriginBlock origin={data.origin}/>
+            <CostLine conversationId={conv.id}/>
             <a href={`/clients/${conv.client.id}`} className="btn-ghost text-xs w-full justify-center">Abrir la ficha del cliente</a>
           </>
         ) : (
@@ -610,6 +612,7 @@ function ContactPanel({ conv, onConvert }: { conv: Conversation; onConvert: () =
             <BlockedNotice data={data}/>
             <CallRequestNotice convId={conv.id} data={data}/>
             <OriginBlock origin={data.origin}/>
+            <CostLine conversationId={conv.id}/>
             {data.pipeline && (
               <div>
                 <p className="text-[11px] font-semibold text-gray-400 uppercase">Pipeline que propone el agente</p>

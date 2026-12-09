@@ -26,6 +26,7 @@ import { SystemeModule } from './modules/systeme/systeme.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { TasksModule } from './modules/tasks/tasks.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
+import { CostsModule } from './modules/costs/costs.module';
 import { EmailInboxModule } from './modules/email-inbox/email-inbox.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { AdminConfigModule } from './modules/admin-config/admin-config.module';
@@ -76,6 +77,7 @@ import { SaasModule } from './modules/saas/saas.module';
     DashboardModule,
     TasksModule,
     TicketsModule,
+    CostsModule,
     EmailInboxModule,
     NotificationsModule,
     AdminConfigModule,

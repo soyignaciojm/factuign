@@ -3,6 +3,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { chunkText } from './ai-knowledge-chunk.util';
 import { embedTexts, toVectorLiteral } from './ai-knowledge-embeddings.util';
+import { trackAi } from '../costs/track';
 
 @Injectable()
 export class AiKnowledgeService {
@@ -107,6 +108,7 @@ export class AiKnowledgeService {
     if (this.openaiKey) {
       try {
         embeddings = await embedTexts(this.openaiKey, chunks);
+        trackAi({ kind: 'conocimiento', model: 'text-embedding-3-small', chars: chunks.join('').length, tenantId });
       } catch (err: any) {
         embedError = err.message;
         this.logger.error(`embed failed: ${err.message}`);
@@ -140,6 +142,7 @@ export class AiKnowledgeService {
     if (this.openaiKey) {
       try {
         const [queryEmbedding] = await embedTexts(this.openaiKey, [query]);
+        trackAi({ kind: 'conocimiento', model: 'text-embedding-3-small', chars: query.length });
         if (queryEmbedding) {
           const { data, error } = await this.sb.rpc('match_ai_knowledge_semantic', {
             p_tenant_id: tenantId, p_query_embedding: toVectorLiteral(queryEmbedding), p_match_count: k,

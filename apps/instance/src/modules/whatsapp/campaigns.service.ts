@@ -7,6 +7,7 @@ import { WhatsappInboxService } from './whatsapp-inbox.service';
 import { SystemeMcpService } from '../systeme/systeme-mcp.service';
 import { MIN_PEOPLE_FOR_ANALYSIS, ANALYSIS_MODEL, ANALYSIS_SCHEMA, GOAL_LABELS, analysisInput, cleanAnalysis, computeResults, costOf, normalizeCurrency, normalizeGoal, parseAmount, spentForBudget, stepStats, toAmount } from './campaign-results';
 import type { Charge, ConversionSource } from './campaign-results';
+import { trackAi } from '../costs/track';
 
 /** Texto sin mayúsculas, acentos ni signos, para comparar una palabra clave con lo que escribe la persona. */
 export const foldText = (v: unknown) => String(v ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -535,6 +536,7 @@ export class CampaignsService implements OnModuleInit {
         ],
         response_format: { type: 'json_schema', json_schema: { name: 'campaign_analysis', strict: true, schema: ANALYSIS_SCHEMA as any } },
       });
+      trackAi({ kind: 'campana', model: completion.model ?? ANALYSIS_MODEL, usage: completion.usage as any });
       raw = JSON.parse(completion.choices[0]?.message?.content ?? '{}');
     } catch (err: any) {
       this.logger.warn(`analyze: ${err?.message ?? err}`);

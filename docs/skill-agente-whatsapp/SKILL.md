@@ -126,7 +126,7 @@ Nunca se dan datos de otros clientes ni de terceros, ni siquiera confirmar si al
 
 ## 4 bis. El modelo se adelanta: frenos en el servidor
 
-El modelo (gpt-4o-mini) inventa con facilidad: ante un mensaje corto llama a una función que no viene a cuento,
+El modelo inventa con facilidad (el de antes, gpt-4o-mini, mucho; el actual, gpt-5.4, bastante menos, pero los frenos se mantienen): ante un mensaje corto llama a una función que no viene a cuento,
 rellena campos con datos que nadie ha dicho, promete «te lo envío a tu correo» o escribe un enlace que no existe.
 Las instrucciones no bastan, así que cada cosa se comprueba en `aiReply` antes de hacerse:
 
@@ -138,8 +138,17 @@ Las instrucciones no bastan, así que cada cosa se comprueba en `aiReply` antes 
 - **Correos**: el agente no envía correos; las frases que lo prometen se eliminan.
 - El mensaje actual no se repite en el historial (llegó a decir «veo que has repetido tu mensaje»).
 
-Al añadir una función nueva, añade también su comprobación. Y no des por bueno un modelo «mejor» sin simular:
-`gpt-4o` se probó y se inventaba los enlaces del dossier. El modelo se cambia con `WHATSAPP_AGENT_MODEL`.
+Al añadir una función nueva, añade también su comprobación.
+
+**Modelo.** Va fijo en `whatsapp/agent-model.util.ts` (`gpt-5.4`, con `gpt-4.1` y `gpt-4o-mini` de reserva si falla).
+Ignacio no quiere un desplegable: quien usa el programa no tiene que elegir nada. Se eligió el 9-dic-2026 comparando
+seis configuraciones con las mismas conversaciones. No des por bueno otro modelo sin repetir esa comparación
+(`WHATSAPP_AGENT_MODEL=<modelo>` delante del simulador cambia el modelo solo para esa prueba).
+
+**Coste.** El texto que recibe el modelo va en dos bloques: primero todo lo fijo, después lo que cambia (fecha,
+datos del contacto, base de conocimiento, estado de la conversación). No metas nada variable en el primero: el
+proveedor cobra a una décima parte el principio que se repite, y de eso depende que una conversación cueste céntimos.
+Cada consulta a la IA se apunta con `trackAi` (pantalla «Costes», solo administrador).
 
 ## 5. Lo que hace solo (flujos)
 
