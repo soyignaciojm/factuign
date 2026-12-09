@@ -60,6 +60,13 @@ que le acaban de contar. Si le piden que cuente qué hay, lo cuenta primero y si
 `descubrimiento`. En el servidor: `book_appointment` no reserva si faltan empresa, necesidad, plazo (y personas en
 formación) o no se ha preguntado el presupuesto; el agente sigue preguntando lo que falta.
 
+La regla escrita no bastó (el mismo día volvió a ofrecerla al cuarto mensaje), así que **lo decide el programa**:
+antes de cada respuesta se actualiza la ficha (`captureContactData`: tipo de caso, a qué se dedica, qué necesita,
+herramientas, volumen, urgencia, presupuesto y un resumen en notas), `discoveryMissing` dice qué falta, el prompt
+lleva la pregunta exacta que toca y, si el modelo ofrece videollamada con algo pendiente, esa respuesta no sale.
+Si tocas esto, simula siempre una conversación entera de empresa y comprueba que pregunta urgencia, presupuesto y
+herramientas antes de proponer nada.
+
 Una cita **solo existe** cuando el programa la ha creado. El agente llegó a decir «tenemos agendada la demo» sin
 cita (la reserva había fallado y se fiaba de su propio mensaje anterior). Ahora recibe la lista real de citas de la
 conversación, `falseBookingClaim` frena esa frase y tampoco puede decir «un momento, ahora lo reservo». Si la

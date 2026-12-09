@@ -18,3 +18,24 @@ describe('cita dada por hecha', () => {
     '¿Ya tienes reservada una fecha para empezar el proyecto?',
   ])('no salta con: %s', t => expect(falseBookingClaim(t)).toBe(false));
 });
+
+import { discoveryMissing, offersCall } from '../whatsapp-guard.util';
+
+describe('conocer el caso antes de proponer', () => {
+  it('con una empresa falta todo lo que no ha contado, en orden', () => {
+    const m = discoveryMissing({ kind: 'empresa_proyecto', need: 'Un agente que atienda pedidos', volume: 'Él y su mujer' });
+    expect(m.map(x => x.key)).toEqual(['business', 'tools', 'urgency', 'budget']);
+  });
+  it('«no lo sabe» cuenta como contestado', () => {
+    expect(discoveryMissing({ kind: 'empresa_proyecto', business: 'a', need: 'b', tools: 'c', volume: 'd', urgency: 'e', budget: 'No lo sabe' })).toEqual([]);
+  });
+  it('a quien quiere formarse él, o aún no se sabe qué quiere, no se le aplica', () => {
+    expect(discoveryMissing({ kind: 'persona_formacion' })).toEqual([]);
+    expect(discoveryMissing({})).toEqual([]);
+  });
+  it('reconoce una oferta de videollamada', () => {
+    expect(offersCall('¿Te gustaría agendar una videollamada de 30 minutos con Ignacio?')).toBe(true);
+    expect(offersCall('Si te interesa, puedo enseñarte una demo gratuita.')).toBe(true);
+    expect(offersCall('Entiendo, Armando. ¿Qué herramientas usáis ahora mismo?')).toBe(false);
+  });
+});

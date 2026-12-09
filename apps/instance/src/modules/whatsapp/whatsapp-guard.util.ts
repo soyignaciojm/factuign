@@ -82,3 +82,31 @@ export function falseBookingClaim(reply: string): boolean {
   });
 }
 
+
+/* ── Conocer el caso antes de proponer nada ───────────────────────────────────────────────────────────── */
+const DISCOVERY: { key: string; label: string; question: string; only?: string[] }[] = [
+  { key: 'business', label: 'a qué se dedica su empresa', question: '¿A qué se dedica tu empresa?' },
+  { key: 'need', label: 'qué problema concreto tiene o qué quiere conseguir', question: '¿Qué es lo que más te complica ahora mismo y qué te gustaría conseguir?' },
+  { key: 'tools', label: 'cómo lo hacen hoy y qué herramientas usan', question: '¿Cómo lo gestionáis ahora mismo y qué herramientas o programas usáis?' },
+  { key: 'volume', label: 'cuántas personas intervienen y qué volumen manejan', question: '¿Cuántas personas lo lleváis y qué volumen manejáis, más o menos, al día o al mes?' },
+  { key: 'urgency', label: 'qué urgencia tiene y para cuándo lo necesita', question: '¿Qué urgencia tienes? ¿Para cuándo te gustaría tenerlo en marcha?' },
+  { key: 'budget', label: 'qué presupuesto aproximado maneja', question: '¿Cuentas con un presupuesto aproximado para esto?' },
+];
+const COMPANY_KINDS = ['empresa_proyecto', 'empresa_formacion', 'centro_formacion'];
+
+/** Lo que falta por saber del caso de una empresa, en el orden en que se pregunta. Pura (probada). */
+export function discoveryMissing(data: Record<string, string>): { key: string; label: string; question: string }[] {
+  if (!COMPANY_KINDS.includes(String(data?.kind ?? ''))) return [];
+  return DISCOVERY.filter(d => !String(data?.[d.key] ?? '').trim());
+}
+
+/** Lo que ya se sabe del caso, en una línea para el agente. */
+export function discoveryKnown(data: Record<string, string>): string {
+  const names: Record<string, string> = { business: 'se dedica a', need: 'necesita', tools: 'hoy lo hacen así', volume: 'tamaño y volumen', urgency: 'urgencia', budget: 'presupuesto' };
+  return DISCOVERY.filter(d => String(data?.[d.key] ?? '').trim()).map(d => `${names[d.key]}: ${String(data[d.key]).slice(0, 160)}`).join('; ');
+}
+
+/** ¿La respuesta ofrece o da por supuesta una videollamada, reunión, demo o cita? Pura (probada). */
+export function offersCall(reply: string): boolean {
+  return /(videollamada|video llamada|reuni[oó]n|\bdemo\b|\bcita\b|agend|llamada (gratuita|de \d+|con ignacio)|enlace de la)/i.test(String(reply ?? ''));
+}
