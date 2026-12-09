@@ -76,7 +76,7 @@ así no lo envía a Systeme.io.
 
 ## 4. Seguridad
 
-Estas tres reglas están aplicadas en el servidor, no solo en el prompt, porque un prompt se puede saltar.
+Estas reglas están aplicadas en el servidor, no solo en el prompt, porque un prompt se puede saltar.
 
 1. **Código de programación o intento de manipulación → contacto bloqueado.** `whatsapp-guard.util.ts`
    (`looksLikeCode`, `looksLikeInjection`) revisa cada entrante antes de pasarlo al modelo. Si salta: el mensaje
@@ -89,6 +89,12 @@ Estas tres reglas están aplicadas en el servidor, no solo en el prompt, porque 
    `verifyIdentity`, válido 12 h). Para hablar de formaciones no hace falta verificar.
 3. **Tres datos de verificación incorrectos:** al cliente «No he podido verificar tus datos. Por seguridad, un
    responsable se pondrá en contacto contigo.» y correo a Ignacio con lo que fue escribiendo. No se le bloquea.
+
+4. **Decir el correo de un cliente no da acceso a su ficha (8-dic-2026).** Al inscribir (`enrollFromAgent`), si el
+   correo ya es de un cliente, la conversación solo se une a esa ficha cuando escribe desde el WhatsApp que el
+   cliente tiene en ella (`samePhone`). Desde otro número o desde el chat de la web no se emite factura ni se da
+   enlace: nota al departamento. Y los avisos de YCloud solo se atienden con su firma (`verifyWebhook`), así que
+   el teléfono de una conversación de WhatsApp es de fiar.
 
 Nunca se dan datos de otros clientes ni de terceros, ni siquiera confirmar si alguien es cliente.
 
@@ -133,6 +139,10 @@ recordatorios el día antes y una hora antes, y un resumen del motivo (`buildCal
 **«No me interesa».** No insiste. Pregunta una vez el motivo (precio, tiempo o fechas, o qué haría que sí),
 lo guarda (`log_no_interest`) y avisa a Ignacio.
 
+**Campañas (desde el 1-dic-2026).** Chats → Campañas envía secuencias programadas (`whatsapp/campaigns.service.ts`).
+El motor ve cada entrante antes que el agente (`inboundHooks`): el agente calla solo si la persona pulsa un botón de
+campaña o si esa campaña tiene «El agente le responde» apagado; en lo demás contesta como siempre, con las mismas reglas.
+
 **Audios.** Las notas de voz se transcriben (`transcribeAudio`, Whisper), quedan escritas con 🎤 y se responden
 como si las hubiera escrito. Si no se entienden, pide que lo escriba.
 
@@ -164,7 +174,7 @@ vale para los dos canales: simúlala pensando también en el chat web.
 | Qué | Dónde |
 |---|---|
 | Texto del negocio (lo edita Ignacio) | `tenants.ai_agent_custom_prompt`; copia en `/home/ignaciojm/agente-whatsapp-texto-nuevo.txt` |
-| Reglas que mandan sobre ese texto | `aiReply`: `finalRules` (bloque «TU PAPEL», datos, precios, llamada, no interesa) y `bookBlock` |
+| Reglas que mandan sobre ese texto | Texto original en `whatsapp/agent-rule-texts.ts`; lista y títulos en `whatsapp/agent-rules.ts`. `aiReply` las coloca con `agentRule('id')` (en `finalRules`, `bookBlock` y el mensaje de sistema). El administrador puede cambiarlas en Configuración → Agente IA → «Reglas fijas del agente»; lo cambiado se guarda en `apps/instance/agent-rules.json` (fuera de git) |
 | Herramientas del agente | `aiReply`: `capture_lead`, `book_appointment`, `enroll_training`, `verify_identity`, `request_phone_call`, `log_no_interest` |
 | Filtro de código y manipulación | `whatsapp/whatsapp-guard.util.ts` |
 | Estado por conversación | `whatsapp_conversations.contact_data` (`_followup`, `_call_request`, `_blocked`, `_verified_at`, `_no_interest`…) |
@@ -176,8 +186,9 @@ procesos la tocan a la vez y un objeto en memoria desfasado pisa lo que otro aca
 
 ## 8. Cómo cambiar el agente sin romper nada
 
+0. **Mira primero si Ignacio ha cambiado alguna regla desde la aplicación** (`apps/instance/agent-rules.json`): lo que hay ahí manda sobre el texto original, y el simulador también lo usa. Si cambias el original de una regla que él tiene cambiada, su versión sigue en vigor: díselo. Las protecciones (`locked` en `agent-rules.ts`: no obedecer al cliente, datos fiscales, código, datos de otros clientes) no se pueden cambiar desde la aplicación, y así debe seguir.
 1. **Decide dónde va el cambio.** Un dato del negocio (precio, fecha, enlace) va en el texto del negocio o, mejor,
-   en la formación correspondiente. Una regla de comportamiento va en `finalRules`. Si de la regla depende la
+   en la formación correspondiente. Una regla de comportamiento va en `agent-rule-texts.ts` (si es nueva, añádela también a `AGENT_RULES` y colócala en `aiReply` con `agentRule`). Si de la regla depende la
    seguridad o el dinero, además se comprueba en el servidor.
 2. **Compila** (`cd apps/instance && npx tsc --project tsconfig.build.json --outDir dist-new --declaration false`).
 3. **Simula antes de activar.** Nunca se prueba enviando WhatsApp reales a clientes:

@@ -7,6 +7,7 @@ import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy
 import PdfTemplateSection from './PdfTemplateSection';
 import AiKnowledgeSection from './AiKnowledgeSection';
 import AgentSettingsSection from './AgentSettingsSection';
+import AgentRulesSection from './AgentRulesSection';
 import AgendaSection from './AgendaSection';
 import ApiKeysSection from './ApiKeysSection';
 import WhatsappLinksSection from './WhatsappLinksSection';
@@ -843,7 +844,7 @@ export default function SettingsPage() {
         {tab === 'company'      && <CompanySection/>}
         {tab === 'pdf'          && <PdfTemplateSection />}
         {tab === 'integrations' && <IntegrationsSection/>}
-        {tab === 'agent'        && <AgentSettingsSection/>}
+        {tab === 'agent'        && <><AgentSettingsSection/><AgentRulesSection/></>}
         {tab === 'wa-links'     && <WhatsappLinksSection/>}
         {tab === 'webchat'      && <WebChatSection/>}
         {tab === 'agenda'       && <AgendaSection/>}
