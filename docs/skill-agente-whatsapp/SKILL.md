@@ -140,7 +140,7 @@ Las instrucciones no bastan, así que cada cosa se comprueba en `aiReply` antes 
 
 Al añadir una función nueva, añade también su comprobación.
 
-**Modelo.** Va fijo en `whatsapp/agent-model.util.ts` (`gpt-5.4`, con `gpt-4.1` y `gpt-4o-mini` de reserva si falla).
+**Modelo.** Va fijo en `whatsapp/agent-model.util.ts` (`gpt-5.4`, con `gpt-4.1` y `gpt-4o-mini` de reserva si falla). El objetivo es que el cliente nunca se quede sin respuesta: `askAgentModels()` repite un fallo pasajero, pasa al de reserva, deja descansar 10 min al que falla y, si no responde ninguno, se sigue el camino de la nota al departamento (mensaje al cliente y correo a Ignacio con el motivo). En producción la variable `WHATSAPP_AGENT_MODEL` se ignora.
 Ignacio no quiere un desplegable: quien usa el programa no tiene que elegir nada. Se eligió el 9-dic-2026 comparando
 seis configuraciones con las mismas conversaciones. No des por bueno otro modelo sin repetir esa comparación
 (`WHATSAPP_AGENT_MODEL=<modelo>` delante del simulador cambia el modelo solo para esa prueba).
