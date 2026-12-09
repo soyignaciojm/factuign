@@ -47,6 +47,25 @@ La videollamada es solo para quien **quiere hacer algo de verdad**, nunca para u
 Además de la regla en el prompt hay un seguro en el servidor: `book_appointment` exige `reason_type`
 (`formacion_empresa`, `consultoria_ia`, `centro_formacion`) y `need`; sin eso no se reserva y se deriva.
 
+## 2 bis. Primero conocer el problema, después proponer
+
+Ignacio lo corrigió el 9-dic-2026 al ver una conversación real: el agente ofreció la videollamada al cuarto
+mensaje, sabiendo solo «quiero automatizar mi WhatsApp». Su frase: *«en vez de preguntar más al cliente y conocer
+más su problema lleva al cliente a una videollamada con tan pocos datos»*.
+
+Cuando una empresa, un profesional o un centro plantea una necesidad, el agente **no menciona videollamada, demo
+ni reunión** hasta saber como mínimo: a qué se dedica, qué problema tiene, cómo lo hacen hoy, el tamaño (personas
+y volumen), para cuándo y, preguntado una sola vez, el presupuesto. De una en una y recogiendo en media frase lo
+que le acaban de contar. Si le piden que cuente qué hay, lo cuenta primero y sigue preguntando. Regla
+`descubrimiento`. En el servidor: `book_appointment` no reserva si faltan empresa, necesidad, plazo (y personas en
+formación) o no se ha preguntado el presupuesto; el agente sigue preguntando lo que falta.
+
+Una cita **solo existe** cuando el programa la ha creado. El agente llegó a decir «tenemos agendada la demo» sin
+cita (la reserva había fallado y se fiaba de su propio mensaje anterior). Ahora recibe la lista real de citas de la
+conversación, `falseBookingClaim` frena esa frase y tampoco puede decir «un momento, ahora lo reservo». Si la
+reserva falla (lo habitual: Google Calendar desconectado, error `invalid_grant`), a la persona se le dice que
+Ignacio le confirma la hora y a Ignacio le llega el correo «Cita sin reservar» con el motivo.
+
 ## 3. Datos que recoge
 
 De toda persona interesada hay que conseguir como mínimo **nombre y apellidos y correo electrónico**, y cuanto

@@ -70,3 +70,15 @@ export function samePhone(a: unknown, b: unknown): boolean {
   const x = String(a ?? '').replace(/\D/g, ''); const y = String(b ?? '').replace(/\D/g, '');
   return x.length >= 9 && y.length >= 9 && x.slice(-9) === y.slice(-9);
 }
+
+/** ¿La respuesta da por hecha una cita (agendada, reservada, confirmada) o promete reservarla «ahora»? Pura (probada). */
+export function falseBookingClaim(reply: string): boolean {
+  const t = String(reply ?? '').toLowerCase();
+  const thing = '(cita|demo|videollamada|reuni[oó]n|llamada|sesi[oó]n|hora)';
+  const done = '(agendad[ao]|reservad[ao]|confirmad[ao]|programad[ao]|apuntad[ao])';
+  return t.split(/(?<=[.!])\s+|\n+/).some(x => {
+    if (x.includes('?')) return /(un momento|procedo|proceder[eé]|ahora (te )?(la |lo )?(reserv|agend))/.test(x);
+    return new RegExp(`${done}[^.]{0,60}${thing}|${thing}[^.]{0,60}${done}|te (agendo|reservo|confirmo que)|queda (agendad|reservad|confirmad)|(un momento, por favor|procedo a|proceder[eé] a|ahora (te )?(la |lo )?(reserv|agend))`).test(x);
+  });
+}
+

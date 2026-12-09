@@ -825,7 +825,8 @@ const TABS = [
 ];
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState('company');
+  // Se puede llegar a un apartado concreto con ?tab=… (lo usan los correos de aviso).
+  const [tab, setTab] = useState(() => { const q = new URLSearchParams(window.location.search).get('tab'); return TABS.some(x => x.key === q) ? q! : 'company'; });
   return (
     <div className="flex h-full">
       <aside className="subnav w-56 flex-shrink-0 p-3 overflow-y-auto" aria-label="Apartados de configuración">

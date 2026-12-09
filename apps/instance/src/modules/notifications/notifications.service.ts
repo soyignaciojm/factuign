@@ -422,6 +422,28 @@ export class NotificationsService {
     this.logger.log(`Handoff email → ${opts.to}`);
   }
 
+  /** Al negocio: el agente no ha podido reservar una cita que la persona había pedido. */
+  async sendBookingFailedEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; email: string; when: string; subject: string; details: string; cause: string; fixUrl: string; inboxUrl: string }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor ?? '#6366f1';
+    const row = (k: string, v: string) => v ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${k}</td><td style="padding:4px 0;color:#111827">${esc(v)}</td></tr>` : '';
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:#b91c1c;border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Cita sin reservar</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(opts.who)} ha pedido una cita y no se ha podido reservar</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 12px">Al cliente se le ha dicho que tú le confirmas la hora por WhatsApp. <strong>No tiene cita en el calendario ni ha recibido ningún correo</strong>: tienes que confirmársela tú.</p>
+  <table cellpadding="0" cellspacing="0" style="margin:0 0 16px;font-size:14px">${row('Pidió', opts.when)}${row('Motivo', opts.subject)}${row('Datos', opts.details)}${row('Correo', opts.email)}${row('Teléfono', opts.phone)}</table>
+  <p style="margin:0 0 18px;padding:12px 16px;background:#fef2f2;border-left:3px solid #b91c1c;border-radius:6px"><strong>Por qué ha fallado:</strong> ${esc(opts.cause)}</p>
+  <a href="${esc(opts.inboxUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a>
+  ${opts.fixUrl ? `<a href="${esc(opts.fixUrl)}" style="display:inline-block;margin-left:8px;color:${color};text-decoration:none;font-weight:600;font-size:14px;padding:11px 12px">Volver a conectar Google Calendar</a>` : ''}
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `Cita sin reservar: ${opts.who}`, html, [], 'Ignacio Jiménez');
+    this.logger.log(`Booking failed email → ${opts.to}`);
+  }
+
   /** Ticket de soporte: al negocio cuando escribe el cliente, o al cliente cuando se le responde. */
   async sendTicketEmail(opts: { to: string; toTeam: boolean; number: number; subject: string; text: string; clientName: string; companyName: string; primaryColor?: string; link: string }) {
     if (!this.getTransporter()) return;
