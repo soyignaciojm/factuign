@@ -78,7 +78,7 @@ export function falseBookingClaim(reply: string): boolean {
   const done = '(agendad[ao]|reservad[ao]|confirmad[ao]|programad[ao]|apuntad[ao])';
   return t.split(/(?<=[.!])\s+|\n+/).some(x => {
     if (x.includes('?')) return /(un momento|procedo|proceder[eé]|ahora (te )?(la |lo )?(reserv|agend))/.test(x);
-    return new RegExp(`${done}[^.]{0,60}${thing}|${thing}[^.]{0,60}${done}|te (agendo|reservo|confirmo que)|queda (agendad|reservad|confirmad)|(un momento, por favor|procedo a|proceder[eé] a|ahora (te )?(la |lo )?(reserv|agend))`).test(x);
+    return new RegExp(`${done}[^.]{0,60}${thing}|${thing}[^.]{0,60}${done}|te (agendo|reservo|confirmo que)|queda (agendad|reservad|confirmad)|(agendar[eé]|reservar[eé]|programar[eé])|voy a (agendar|reservar)|te llegar[aá]|recibir[aá]s (un|el|la) |(un momento, por favor|procedo a|proceder[eé] a|ahora (te )?(la |lo )?(reserv|agend))`).test(x);
   });
 }
 
@@ -95,8 +95,8 @@ const DISCOVERY: { key: string; label: string; question: string; only?: string[]
 const COMPANY_KINDS = ['empresa_proyecto', 'empresa_formacion', 'centro_formacion'];
 
 /** Lo que falta por saber del caso de una empresa, en el orden en que se pregunta. Pura (probada). */
-export function discoveryMissing(data: Record<string, string>): { key: string; label: string; question: string }[] {
-  if (!COMPANY_KINDS.includes(String(data?.kind ?? ''))) return [];
+export function discoveryMissing(data: Record<string, string>, anyKind = false): { key: string; label: string; question: string }[] {
+  if (!anyKind && !COMPANY_KINDS.includes(String(data?.kind ?? ''))) return [];
   return DISCOVERY.filter(d => !String(data?.[d.key] ?? '').trim());
 }
 

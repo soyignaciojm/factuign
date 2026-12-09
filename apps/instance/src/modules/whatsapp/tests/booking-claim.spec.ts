@@ -7,6 +7,7 @@ describe('cita dada por hecha', () => {
     'Ahora procederé a reservar la cita. Un momento, por favor.',
     'Perfecto, la videollamada queda reservada para el jueves.',
     'Tu cita está confirmada.',
+    'Genial, Marcos. Entonces, agendaré la videollamada para mañana a las 10:00. Te llegará un enlace para unirte a la reunión por correo.',
   ])('la detecta: %s', t => expect(falseBookingClaim(t)).toBe(true));
 
   it.each([
@@ -32,6 +33,9 @@ describe('conocer el caso antes de proponer', () => {
   it('a quien quiere formarse él, o aún no se sabe qué quiere, no se le aplica', () => {
     expect(discoveryMissing({ kind: 'persona_formacion' })).toEqual([]);
     expect(discoveryMissing({})).toEqual([]);
+  });
+  it('si ofrece videollamada, el caso tiene que estar completo aunque no esté clasificado como empresa', () => {
+    expect(discoveryMissing({ kind: 'persona_formacion', need: 'x' }, true).map(x => x.key)).toEqual(['business', 'tools', 'volume', 'urgency', 'budget']);
   });
   it('reconoce una oferta de videollamada', () => {
     expect(offersCall('¿Te gustaría agendar una videollamada de 30 minutos con Ignacio?')).toBe(true);
