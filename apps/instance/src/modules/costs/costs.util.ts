@@ -122,3 +122,29 @@ export function whatsappCharge(wam: any): { action: 'skip' } | { action: 'delete
     kind: String(wam?.pricingCategory ?? 'plantilla').toLowerCase().slice(0, 40),
   };
 }
+
+/** Canal al que pertenece un gasto. `web` = la conversación es del chat de la web. */
+export type CostChannel = 'whatsapp' | 'web' | 'correos' | 'informes' | 'campanas' | 'conocimiento' | 'plantillas';
+export const CHANNEL_ORDER: CostChannel[] = ['whatsapp', 'web', 'correos', 'informes', 'campanas', 'conocimiento', 'plantillas'];
+
+export function channelOf(r: Pick<CostRow, 'source' | 'kind' | 'conversation_id'>, webConversations: Set<string>): CostChannel {
+  if (r.source === 'whatsapp') return 'plantillas';
+  if (r.kind === 'correo') return 'correos';
+  if (r.kind === 'informe') return 'informes';
+  if (r.kind === 'campana') return 'campanas';
+  if (r.conversation_id) return webConversations.has(r.conversation_id) ? 'web' : 'whatsapp';
+  // Búsquedas en la base de conocimiento sin conversación (p. ej. al guardar un documento).
+  return r.kind === 'conocimiento' ? 'conocimiento' : 'whatsapp';
+}
+
+/** Gasto por canal y moneda, siempre en el mismo orden. */
+export function byChannel(rows: CostRow[], webConversations: Set<string>) {
+  const m = new Map<string, { channel: CostChannel; currency: string; amount: number; count: number }>();
+  for (const r of rows) {
+    const channel = channelOf(r, webConversations), cur = r.currency || 'USD', k = `${channel}|${cur}`;
+    const o = m.get(k) ?? { channel, currency: cur, amount: 0, count: 0 };
+    o.amount += Number(r.amount) || 0; o.count++; m.set(k, o);
+  }
+  return [...m.values()].map(o => ({ ...o, amount: round6(o.amount) }))
+    .sort((a, b) => CHANNEL_ORDER.indexOf(a.channel) - CHANNEL_ORDER.indexOf(b.channel) || a.currency.localeCompare(b.currency));
+}

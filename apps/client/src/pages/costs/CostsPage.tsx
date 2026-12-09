@@ -5,9 +5,10 @@ import { api } from '@/lib/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { Coins, Bot, MessageSquare, Users, Loader2, Lock, Info } from 'lucide-react';
 import { money, type CostTotal } from './CostLine';
+import { CHANNELS, channelRows, type CostsExtra } from '@/pages/dashboard/DashboardCosts';
 
 interface Person extends CostTotal { conversation_id: string | null; client_id: string | null; client_name: string | null; name: string; channel: 'web' | 'whatsapp' | null; gone: boolean; last: string }
-interface Summary {
+interface Summary extends Partial<CostsExtra> {
   ready: boolean; message?: string; from: string; to: string;
   totals: CostTotal[];
   by_day: { day: string; currency: string; ai: number; whatsapp: number }[];
@@ -144,6 +145,38 @@ export default function CostsPage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="card p-5">
+              <h2 className="text-sm font-semibold text-gray-700 mb-3">Por canal</h2>
+              <table className="w-full text-sm">
+                <tbody>
+                  {channelRows(data.by_channel ?? []).map(c => {
+                    const def = CHANNELS[c.channel] ?? { label: c.channel, unit: 'usos' };
+                    return (
+                      <tr key={`${c.channel}|${c.currency}`} className="border-t border-gray-100 first:border-0">
+                        <td className="py-2 text-gray-700">{def.label}</td>
+                        <td className="py-2 text-right text-gray-500 whitespace-nowrap">{c.count} {def.unit}</td>
+                        <td className="py-2 text-right font-medium text-gray-900">{money(c.amount, c.currency)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="card p-5">
+              <h2 className="text-sm font-semibold text-gray-700 mb-3">Mensajes y YCloud</h2>
+              {data.messages ? (
+                <table className="w-full text-sm"><tbody>
+                  <tr><td className="py-2 text-gray-700 font-medium">Enviados por WhatsApp</td><td className="py-2 text-right font-semibold text-gray-900">{data.messages.whatsapp_sent}</td></tr>
+                  <tr className="border-t border-gray-100"><td className="py-2 pl-4 text-gray-600">Respuestas del agente</td><td className="py-2 text-right text-gray-800">{data.messages.agent}</td></tr>
+                  <tr className="border-t border-gray-100"><td className="py-2 pl-4 text-gray-600">Escritos a mano o automáticos</td><td className="py-2 text-right text-gray-800">{data.messages.manual}</td></tr>
+                  <tr className="border-t border-gray-100"><td className="py-2 pl-4 text-gray-600">Plantillas</td><td className="py-2 text-right text-gray-800">{data.messages.templates}</td></tr>
+                  <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">En el chat de la web</td><td className="py-2 text-right text-gray-800">{data.messages.web}</td></tr>
+                  <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Recibidos de clientes</td><td className="py-2 text-right text-gray-800">{data.messages.received}</td></tr>
+                  <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Saldo en YCloud</td><td className="py-2 text-right text-gray-800">{data.ycloud ? money(data.ycloud.amount, data.ycloud.currency) : '—'}</td></tr>
+                </tbody></table>
+              ) : <p className="text-xs text-gray-400">No se han podido contar.</p>}
+              <p className="text-xs text-gray-400 mt-3">«Cobrado por YCloud» es lo que YCloud comunica que cobra por cada mensaje entregado; los que marca como gratuitos (hasta ahora, las respuestas dentro de las 24 horas) no suman. No incluye la cuota de tu plan de YCloud, si la tienes.</p>
+            </div>
             <div className="card p-5">
               <h2 className="text-sm font-semibold text-gray-700 mb-3">En qué se gasta</h2>
               <table className="w-full text-sm">

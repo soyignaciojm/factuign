@@ -1,4 +1,4 @@
-import { aiCost, audioCost, localDay, summarize, whatsappCharge, type CostRow } from '../costs.util';
+import { aiCost, audioCost, byChannel, localDay, summarize, whatsappCharge, type CostRow } from '../costs.util';
 import { setCostSink, trackAi } from '../track';
 
 describe('coste de una consulta a la IA', () => {
@@ -85,5 +85,23 @@ describe('precio de un mensaje de WhatsApp', () => {
   it('una plantilla entregada se apunta con su precio y categoría', () => {
     expect(whatsappCharge({ status: 'delivered', totalPrice: 0.0432, currency: 'usd', pricingType: 'regular', pricingCategory: 'MARKETING' }))
       .toEqual({ action: 'save', amount: 0.0432, currency: 'USD', kind: 'marketing' });
+  });
+});
+
+describe('gasto por canal', () => {
+  const row = (o: Partial<CostRow>): CostRow => ({ created_at: '2026-12-09T10:00:00Z', source: 'ai', kind: 'agente', model: 'gpt-5.4', conversation_id: 'wa1', client_id: null, tokens_in: 0, tokens_cached: 0, tokens_out: 0, amount: 0.01, currency: 'USD', estimated: false, ...o });
+  it('separa WhatsApp, chat de la web, correos, informes, campañas y plantillas', () => {
+    const r = byChannel([
+      row({}), row({ kind: 'ficha' }), row({ kind: 'audio' }),
+      row({ conversation_id: 'web1' }),
+      row({ kind: 'correo', conversation_id: null, amount: 0.04 }),
+      row({ kind: 'informe', conversation_id: null, amount: 0.1 }),
+      row({ kind: 'campana', conversation_id: null }),
+      row({ kind: 'conocimiento', conversation_id: null, amount: 0 }),
+      row({ source: 'whatsapp', kind: 'marketing', amount: 0.05 }),
+    ], new Set(['web1']));
+    expect(r.map(x => x.channel)).toEqual(['whatsapp', 'web', 'correos', 'informes', 'campanas', 'conocimiento', 'plantillas']);
+    expect(r[0]).toMatchObject({ amount: 0.03, count: 3 });
+    expect(r[6]).toMatchObject({ amount: 0.05, count: 1 });
   });
 });

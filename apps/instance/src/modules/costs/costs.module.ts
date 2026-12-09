@@ -1,12 +1,14 @@
 import { Controller, Get, Global, Inject, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Query } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN, SupabaseAdminProvider } from '../../config/supabase.provider';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../auth/types';
 import type { AuthUser } from '../auth/types';
-import { aiCost, audioCost, roughTokens, summarize, whatsappCharge, type CostRow } from './costs.util';
+import { aiCost, audioCost, byChannel, roughTokens, summarize, whatsappCharge, type CostRow } from './costs.util';
 import { setCostSink, type AiCostEvent } from './track';
+import { YCloudProviderService } from '../whatsapp/ycloud-provider.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const COLS = 'created_at, source, kind, model, conversation_id, client_id, tokens_in, tokens_cached, tokens_out, amount, currency, estimated';
@@ -23,7 +25,7 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
   private readyAt = 0;
   private tenant: string | null = null;
 
-  constructor(@Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient) {}
+  constructor(@Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient, private readonly moduleRef?: ModuleRef) {}
 
   onModuleInit() { setCostSink(e => { void this.recordAi(e); }); }
   onModuleDestroy() { setCostSink(null); }
@@ -123,7 +125,7 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
     const rows = await this.rows(tenantId, q => q.gte('created_at', start).lt('created_at', end));
     const s = summarize(rows);
     // Nombre de cada persona: el del cliente o el que dio en la conversación.
-    const convIds = [...new Set(s.people.map(p => p.conversation_id).filter(Boolean))].slice(0, 300);
+    const convIds = [...new Set(rows.map(r => r.conversation_id).filter(Boolean) as string[])].slice(0, 2000);
     const convs = new Map<string, any>();
     for (let i = 0; i < convIds.length; i += 100) {
       const { data } = await this.sb.from('whatsapp_conversations').select('id, phone, client_id, contact_data').in('id', convIds.slice(i, i + 100));
@@ -146,7 +148,39 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
         gone: !!p.conversation_id && !conv,
       };
     });
-    return { ready: true, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), ...s, people };
+    const web = new Set([...convs.values()].filter(c => String(c.phone).startsWith('web:')).map(c => c.id as string));
+    const [messages, ycloud] = await Promise.all([this.messages(tenantId, start, end), this.ycloudBalance()]);
+    return { ready: true, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), ...s, people, by_channel: byChannel(rows, web), messages, ycloud };
+  }
+
+  /** Mensajes enviados en el periodo: por el agente, a mano, plantillas; y aparte los del chat de la web, que no pasan por WhatsApp. */
+  private async messages(tenantId: string, start: string, end: string) {
+    const n = async (f: (q: any) => any) => {
+      const { count } = await f(this.sb.from('whatsapp_messages').select('id, whatsapp_conversations!inner(phone)', { count: 'exact', head: true })
+        .eq('tenant_id', tenantId).eq('direction', 'outbound').gte('created_at', start).lt('created_at', end));
+      return count ?? 0;
+    };
+    const wa = (q: any) => q.not('whatsapp_conversations.phone', 'like', 'web:%');
+    try {
+      const [agent, manual, templates, web, received] = await Promise.all([
+        n(q => wa(q).eq('is_ai', true)),
+        n(q => wa(q).eq('is_ai', false).neq('message_type', 'template')),
+        n(q => wa(q).eq('message_type', 'template')),
+        n(q => q.like('whatsapp_conversations.phone', 'web:%')),
+        this.sb.from('whatsapp_messages').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('direction', 'inbound').gte('created_at', start).lt('created_at', end).then(r => r.count ?? 0),
+      ]);
+      return { whatsapp_sent: agent + manual + templates, agent, manual, templates, web, received };
+    } catch { return null; }
+  }
+
+  /** Saldo de la cuenta de YCloud, para ver de un vistazo si queda crédito. */
+  private async ycloudBalance(): Promise<{ amount: number; currency: string } | null> {
+    try {
+      // Se resuelve al usarlo: el módulo de WhatsApp depende de este y no al revés.
+      const yc: any = this.moduleRef?.get(YCloudProviderService, { strict: false });
+      const b = await yc?.getBalance?.();
+      return b && Number.isFinite(Number(b.amount)) ? { amount: Number(b.amount), currency: String(b.currency ?? 'USD') } : null;
+    } catch { return null; }
   }
 
   private brief(rows: CostRow[]) {

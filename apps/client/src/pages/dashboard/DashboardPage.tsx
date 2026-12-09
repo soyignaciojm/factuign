@@ -1,6 +1,7 @@
 import DashboardAgenda from './DashboardAgenda';
 import DashboardWhatsapp from './DashboardWhatsapp';
 import DashboardTickets from './DashboardTickets';
+import DashboardCosts from './DashboardCosts';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatCurrency, formatDate, statusBadgeClass, STATUS_LABELS } from '@/lib/utils';
@@ -64,6 +65,8 @@ export default function DashboardPage() {
       <DashboardAgenda/>
 
       <DashboardWhatsapp/>
+
+      <DashboardCosts/>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Gráfico de ingresos */}
