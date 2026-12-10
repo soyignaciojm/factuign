@@ -148,3 +148,19 @@ export function byChannel(rows: CostRow[], webConversations: Set<string>) {
   return [...m.values()].map(o => ({ ...o, amount: round6(o.amount) }))
     .sort((a, b) => CHANNEL_ORDER.indexOf(a.channel) - CHANNEL_ORDER.indexOf(b.channel) || a.currency.localeCompare(b.currency));
 }
+
+/** Dónde se añade crédito a la cuenta de OpenAI. */
+export const OPENAI_BILLING_URL = 'https://platform.openai.com/settings/organization/billing/overview';
+
+/** Lo gastado en OpenAI (en dólares) según lo apuntado: no cuenta lo que contestó la IA de apoyo de Google. */
+export function openaiSpent(rows: Pick<CostRow, 'source' | 'model' | 'amount' | 'currency'>[]): number {
+  let total = 0;
+  for (const r of rows) {
+    if (r.source !== 'ai' || String(r.currency ?? 'USD') !== 'USD' || /gemini/i.test(String(r.model ?? ''))) continue;
+    total += Number(r.amount) || 0;
+  }
+  return Math.round(total * 10000) / 10000;
+}
+
+/** Saldo estimado de OpenAI: lo que había en la cuenta el día anotado menos lo gastado desde entonces. */
+export function creditBalance(amount: number, spent: number): number { return Math.round((amount - spent) * 100) / 100; }

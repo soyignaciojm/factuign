@@ -444,6 +444,39 @@ export class NotificationsService {
     this.logger.log(`Booking failed email → ${opts.to}`);
   }
 
+  /** Crédito de OpenAI: se ha acabado (`out`), queda poco (`low`) o la clave no vale (`key`). */
+  async sendAiCreditEmail(opts: { to: string; primaryColor?: string; kind: 'out' | 'low' | 'key'; balance?: number; reason?: string; backup: boolean; topupUrl: string; settingsUrl: string }) {
+    if (!this.getTransporter() || !opts.to) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor ?? '#6366f1';
+    const usd = (n: number) => `${n.toFixed(2).replace('.', ',')} US$`;
+    const title = opts.kind === 'out' ? 'OpenAI se ha quedado sin crédito' : opts.kind === 'key' ? 'OpenAI rechaza la clave' : `Queda poco crédito en OpenAI: ${usd(opts.balance ?? 0)}`;
+    const what = opts.kind === 'out'
+      ? 'OpenAI ha rechazado una consulta del agente porque la cuenta no tiene crédito.'
+      : opts.kind === 'key'
+        ? 'OpenAI ha rechazado una consulta del agente porque la clave guardada no es válida (caducada, borrada o mal copiada).'
+        : `Según las cuentas del programa, a tu cuenta de OpenAI le quedan unos ${usd(opts.balance ?? 0)}. Es una estimación: no cuenta lo gastado con esa cuenta desde otros programas.`;
+    const now = opts.kind === 'low'
+      ? (opts.backup ? 'Si se acaba, el agente seguirá contestando con la IA de apoyo de Google.' : 'Si se acaba, el agente dejará de contestar: a cada cliente se le dirá que se le pasa nota y te llegará un aviso. No hay IA de apoyo configurada.')
+      : (opts.backup ? '<strong>El agente sigue contestando</strong> con la IA de apoyo de Google. Lo demás que usa OpenAI (fichas de contacto, audios, informes, borradores de correo) no funciona hasta que lo resuelvas.'
+        : '<strong>El agente no está contestando</strong>: a cada cliente se le dice que se le pasa nota. No hay IA de apoyo configurada.');
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${opts.kind === 'low' ? '#b45309' : '#b91c1c'};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Inteligencia artificial</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(title)}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 12px">${esc(what)}</p>
+  <p style="margin:0 0 16px">${now}</p>
+  ${opts.reason ? `<p style="margin:0 0 18px;padding:12px 16px;background:#fef2f2;border-left:3px solid #b91c1c;border-radius:6px"><strong>Lo que ha respondido OpenAI:</strong> ${esc(opts.reason)}</p>` : ''}
+  <a href="${esc(opts.kind === 'key' ? opts.settingsUrl : opts.topupUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">${opts.kind === 'key' ? 'Cambiar la clave' : 'Añadir crédito en OpenAI'}</a>
+  <a href="${esc(opts.settingsUrl)}" style="display:inline-block;margin-left:8px;color:${color};text-decoration:none;font-weight:600;font-size:14px;padding:11px 12px">Abrir la configuración</a>
+  ${opts.kind === 'key' ? '' : '<p style="margin:18px 0 0;color:#6b7280;font-size:13px">Después de añadir crédito, anota el saldo nuevo en Configuración → Integraciones para que la cuenta vuelva a cuadrar.</p>'}
+</td></tr></table></body></html>`;
+    await this.send(opts.to, title, html, [], 'Ignacio Jiménez');
+    this.logger.log(`AI credit email (${opts.kind}) → ${opts.to}`);
+  }
+
   /** Ticket de soporte: al negocio cuando escribe el cliente, o al cliente cuando se le responde. */
   async sendTicketEmail(opts: { to: string; toTeam: boolean; number: number; subject: string; text: string; clientName: string; companyName: string; primaryColor?: string; link: string }) {
     if (!this.getTransporter()) return;

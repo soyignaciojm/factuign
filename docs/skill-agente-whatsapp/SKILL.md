@@ -150,6 +150,13 @@ datos del contacto, base de conocimiento, estado de la conversación). No metas 
 proveedor cobra a una décima parte el principio que se repite, y de eso depende que una conversación cueste céntimos.
 Cada consulta a la IA se apunta con `trackAi` (pantalla «Costes», solo administrador).
 
+**Si OpenAI no puede contestar (10-dic-2026).** El modelo es fijo y nadie lo elige en pantalla. Si falla, contestan los de
+reserva de OpenAI; si la cuenta está **sin crédito** o la clave no vale, no se prueban los otros modelos de OpenAI: contesta
+la **IA de apoyo de Google** (`whatsapp/agent-google.ts`, solo si hay `GOOGLE_AI_API_KEY` guardada en Configuración →
+Integraciones) y a Ignacio le llega un correo (uno cada 6 h como mucho). Sin apoyo configurado, el cliente recibe «Le paso
+nota…». El apoyo usa el mismo texto, las mismas funciones y los mismos frenos del servidor; al cambiar una regla, recuerda
+que también puede contestarla Google. El saldo de OpenAI que se ve en pantalla es una estimación (lo anotado menos lo gastado).
+
 ## 5. Lo que hace solo (flujos)
 
 **Formaciones.** Los proyectos de tipo `training` son la fuente oficial: `trainingsBlock()` los mete en el

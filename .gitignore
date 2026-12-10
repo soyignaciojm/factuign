@@ -35,3 +35,4 @@ node_modules
 # Copias de la compilación anterior a un despliegue (van a ~/copias-despliegue, no al repositorio)
 dist-new.antes-*/
 apps/instance/agent-rules.json
+apps/instance/ai-credit.json

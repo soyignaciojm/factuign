@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import AiCreditCard from './AiCreditCard';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { api } from '@/lib/api';
@@ -508,6 +509,7 @@ function IntegrationsSection() {
   return (
     <Section title="Integraciones" desc="Credenciales de servicios externos. Los cambios se aplican sin reiniciar.">
       <div className="space-y-4">
+        <AiCreditCard google={status?.google_ai} onSaved={() => qc.invalidateQueries({ queryKey: ['integrations-status'] })}/>
         <Card title="Stripe" configured={status?.stripe?.configured} preview={status?.stripe?.key_preview} testKey="stripe" testEp="/admin/config/test/stripe">
           <form onSubmit={stripeF.handleSubmit(d => saveSection('/admin/config/stripe', d, 'stripe'))} className="space-y-2">
             <div><label className="label">Secret Key</label><input {...stripeF.register('secret_key')} type="password" className="input" placeholder="sk_live_…"/></div>
@@ -570,10 +572,10 @@ function IntegrationsSection() {
             </div>
           </form>
         </Card>
-        <Card title="OpenAI (Informes IA)" configured={status?.openai?.configured} preview={status?.openai?.key_preview} testKey="openai" testEp="/admin/config/test/openai">
+        <Card title="OpenAI (ChatGPT): clave" configured={status?.openai?.configured} preview={status?.openai?.key_preview} testKey="openai" testEp="/admin/config/test/openai">
           <form onSubmit={oaiF.handleSubmit(d => saveSection('/admin/config/openai', d, 'openai'))} className="space-y-2">
             <div><label className="label">API Key</label><input {...oaiF.register('api_key')} type="password" className="input" placeholder="sk-…"/></div>
-            <p className="text-xs text-gray-400">Necesaria para el generador de informes de coste en Presupuestos. Usa el modelo <strong>gpt-4o</strong>.</p>
+            <p className="text-xs text-gray-400">Es la que usan el agente de WhatsApp y del chat de la web, los informes, los audios y los borradores de correo. El saldo y el crédito están arriba del todo.</p>
             <div className="flex gap-2"><button type="submit" className="btn-primary text-xs py-1.5 px-3"><Save size={13}/> Guardar</button>{saved.openai && <span className="text-emerald-600 text-xs self-center">✓</span>}</div>
           </form>
           <AIPromptConfig />
