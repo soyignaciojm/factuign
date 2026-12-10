@@ -206,6 +206,24 @@ export class McpService {
         },
       },
       {
+        name: 'listar_etiquetas',
+        description: 'Lista las etiquetas que existen para clasificar clientes y cuántos clientes tiene cada una.',
+        inputSchema: { type: 'object', properties: {} },
+      },
+      {
+        name: 'etiquetar_cliente',
+        description: 'Pone o quita etiquetas a un cliente. Las etiquetas se indican por su nombre; si una etiqueta que se quiere poner no existe, se crea. No toca las demás etiquetas que el cliente ya tenga. Devuelve las etiquetas con que queda el cliente.',
+        inputSchema: {
+          type: 'object',
+          required: ['cliente'],
+          properties: {
+            cliente: { type: 'string', description: 'Id del cliente o su email (tal como lo devuelve buscar_clientes)' },
+            poner:   { type: 'array', items: { type: 'string' }, description: 'Nombres de las etiquetas que se le ponen' },
+            quitar:  { type: 'array', items: { type: 'string' }, description: 'Nombres de las etiquetas que se le quitan' },
+          },
+        },
+      },
+      {
         name: 'crear_cliente',
         description: 'Crea un nuevo cliente en factuIGN. Si el email ya existe devuelve el cliente existente.',
         inputSchema: {
@@ -478,10 +496,13 @@ export class McpService {
         const { data, error } = await q;
         if (error) throw new Error(error.message);
         if (!data?.length) return 'No se encontraron clientes' + (args.search ? ` para "${args.search}"` : '') + '.';
+        const { data: tagRows } = await this.sb.from('crm_client_tags').select('client_id, tag:crm_tags(name)').in('client_id', data.map(c => c.id));
+        const tagsOf = (id: string) => (tagRows ?? []).filter((r: any) => r.client_id === id).map((r: any) => r.tag?.name).filter(Boolean);
         return data.map(c =>
           `• ${c.name} (${c.email})` +
           (c.company ? ` — ${c.company}` : '') +
           (c.city ? ` — ${c.city}` : '') +
+          (tagsOf(c.id).length ? `\n  Etiquetas: ${tagsOf(c.id).join(', ')}` : '') +
           `\n  ID: ${c.id}`
         ).join('\n\n');
       }
@@ -667,6 +688,65 @@ export class McpService {
           const title = r.full_analysis?.project_name ?? r.full_analysis?.project_summary?.slice?.(0, 60) ?? 'Sin título';
           return `• ${new Date(r.created_at).toLocaleDateString('es-ES')} — ${r.client?.name ?? 'Sin cliente'} — ${typeof title === 'string' ? title : 'Informe'}\n  ${appUrl}/quotes/report/${r.id}`;
         }).join('\n\n');
+      }
+
+      /* ── Etiquetas de clientes ────────────────────────────────────────── */
+      case 'listar_etiquetas': {
+        const { data: tags, error } = await this.sb.from('crm_tags').select('id, name').eq('tenant_id', tenantId).order('name');
+        if (error) throw new Error(error.message);
+        if (!tags?.length) return 'No hay etiquetas todavía. Se crean solas al poner una con etiquetar_cliente.';
+        const { data: links } = await this.sb.from('crm_client_tags').select('tag_id').in('tag_id', tags.map(t => t.id));
+        const count = new Map<string, number>();
+        for (const l of links ?? []) count.set(l.tag_id, (count.get(l.tag_id) ?? 0) + 1);
+        return tags.map(t => `• ${t.name} — ${count.get(t.id) ?? 0} clientes`).join('\n');
+      }
+
+      case 'etiquetar_cliente': {
+        const ref = String(args.cliente ?? '').trim();
+        const names = (v: any): string[] => [...new Set((Array.isArray(v) ? v : v ? [v] : []).map((x: any) => String(x ?? '').trim().slice(0, 60)).filter(Boolean))].slice(0, 20) as string[];
+        const add = names(args.poner), del = names(args.quitar);
+        if (!ref) return 'Falta indicar el cliente (su id o su email).';
+        if (!add.length && !del.length) return 'Indica al menos una etiqueta para poner o para quitar.';
+        const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref);
+        if (!isId && !/^[^\s@%*,()]+@[^\s@%*,()]+\.[^\s@%*,()]+$/.test(ref)) return 'El cliente se indica con su id o con su email. Búscalo antes con buscar_clientes.';
+        const cq = this.sb.from('clients').select('id, name, email').eq('tenant_id', tenantId).limit(2);
+        const { data: found, error: cErr } = await (isId ? cq.eq('id', ref) : cq.ilike('email', ref.replace(/_/g, '\\_')));
+        if (cErr) throw new Error(cErr.message);
+        if (!found?.length) return `No hay ningún cliente con ${isId ? 'ese id' : `el email ${ref}`}.`;
+        if (found.length > 1) return 'Hay más de un cliente con ese email: indica el id.';
+        const client = found[0];
+        const { data: all, error: tErr } = await this.sb.from('crm_tags').select('id, name').eq('tenant_id', tenantId);
+        if (tErr) throw new Error(tErr.message);
+        const byName = new Map<string, { id: string; name: string }>((all ?? []).map(t => [String(t.name).trim().toLowerCase(), t]));
+        const created: string[] = [];
+        const addIds: string[] = [];
+        for (const n of add) {
+          let tag = byName.get(n.toLowerCase());
+          if (!tag) {
+            const { data: made, error } = await this.sb.from('crm_tags').insert({ tenant_id: tenantId, name: n, color: '#6366f1' }).select('id, name').single();
+            if (error || !made) throw new Error(error?.message ?? 'No se ha podido crear la etiqueta');
+            tag = made; byName.set(n.toLowerCase(), made); created.push(n);
+          }
+          addIds.push(tag!.id);
+        }
+        const delIds = del.map(n => byName.get(n.toLowerCase())?.id).filter(Boolean) as string[];
+        const unknown = del.filter(n => !byName.has(n.toLowerCase()));
+        const { data: current } = await this.sb.from('crm_client_tags').select('tag_id').eq('client_id', client.id);
+        const has = new Set((current ?? []).map(r => r.tag_id));
+        const toAdd = addIds.filter(id => !has.has(id) && !delIds.includes(id));
+        if (toAdd.length) {
+          const { error } = await this.sb.from('crm_client_tags').insert(toAdd.map(tag_id => ({ client_id: client.id, tag_id })));
+          if (error) throw new Error(error.message);
+        }
+        if (delIds.length) {
+          const { error } = await this.sb.from('crm_client_tags').delete().eq('client_id', client.id).in('tag_id', delIds);
+          if (error) throw new Error(error.message);
+        }
+        const { data: now } = await this.sb.from('crm_client_tags').select('tag:crm_tags(name)').eq('client_id', client.id);
+        const list = (now ?? []).map((r: any) => r.tag?.name).filter(Boolean).sort();
+        return `${client.name} (${client.email}) queda con: ${list.length ? list.join(', ') : 'ninguna etiqueta'}.`
+          + (created.length ? `\nEtiquetas nuevas creadas: ${created.join(', ')}.` : '')
+          + (unknown.length ? `\nNo existían (nada que quitar): ${unknown.join(', ')}.` : '');
       }
 
       /* ── Campañas de WhatsApp ─────────────────────────────────────────── */
