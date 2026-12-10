@@ -153,7 +153,8 @@ export class McpService {
         return {
           jsonrpc: '2.0', id,
           result: {
-            protocolVersion: '2024-11-05',
+            // Se contesta con la versión que pide el programa si es una de las conocidas (solo se usan herramientas).
+            protocolVersion: ['2024-11-05', '2025-03-26', '2025-06-18'].includes(params?.protocolVersion) ? params.protocolVersion : '2024-11-05',
             capabilities: { tools: {} },
             serverInfo: { name: 'factuIGN', version: '1.0.0' },
             instructions: 'factuIGN lleva la facturación, los clientes y el WhatsApp de un negocio (agente automático y campañas de mensajes programados). Para configurar el agente de WhatsApp, llama primero a guia_configurar_agente y sigue su método (paso a paso o a partir de un documento del usuario). Para crear una campaña, llama primero a guia_crear_campana y sigue su paso a paso con el usuario (objetivo, público, oferta, imágenes y vídeos, mensajes). Las campañas se crean aquí solo como estructura en borrador: nunca se activan desde aquí; las activa el usuario en la pantalla de Campañas (Chats → Campañas) y entonces se crean las plantillas de WhatsApp. Añadir personas a una campaña es una acción hacia fuera: enseña primero lo que vas a hacer y espera confirmación.',
