@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>factuIGN</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="factuIGN">
+<meta name="format-detection" content="telephone=no">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="/marca/app-192.png">
+<link rel="icon" href="/favicon.svg">
+<!--
+  factuIGN para iPad antiguo (iOS 9, Safari 9).
+  Todo el código es del estilo antiguo a propósito: sin funciones flecha, sin let/const, sin fetch, sin rejilla CSS.
+  No usar nada más moderno aquí: en ese iPad la página se quedaría en blanco.
+-->
+<style>
+* { -webkit-box-sizing: border-box; box-sizing: border-box; -webkit-tap-highlight-color: rgba(0,0,0,0); }
+html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 16px; color: #1f2937;
+  background: #eef0f7; background: -webkit-linear-gradient(315deg, #eef1fb 0%, #f6f1fb 50%, #eaf4f6 100%); background: linear-gradient(135deg, #eef1fb 0%, #f6f1fb 50%, #eaf4f6 100%); }
+button, input, textarea, select { font-family: inherit; font-size: 16px; }
+button { cursor: pointer; }
+[data-act] { cursor: pointer; }
+.hide { display: none !important; }
+svg.ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+svg.sm { width: 16px; height: 16px; }
+
+/* Entrada */
+#login { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: 60px 20px; }
+.loginbox { max-width: 380px; margin: 0 auto; padding: 28px; border-radius: 22px; background: rgba(255,255,255,.78); border: 1px solid rgba(255,255,255,.9);
+  -webkit-box-shadow: 0 18px 50px rgba(40,40,90,.16); box-shadow: 0 18px 50px rgba(40,40,90,.16); -webkit-backdrop-filter: blur(18px); }
+.loginbox h1 { margin: 0 0 4px; font-size: 26px; }
+.loginbox p { margin: 0 0 20px; color: #6b7280; font-size: 15px; }
+label { display: block; font-size: 13px; font-weight: 600; color: #4b5563; margin: 14px 0 6px; }
+.inp { display: block; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #d5d8e3; background: rgba(255,255,255,.9); -webkit-appearance: none; outline: none; }
+.inp:focus { border-color: #6366f1; }
+.btn { display: inline-block; padding: 12px 18px; border-radius: 12px; border: none; color: #fff; background: #6366f1; font-weight: 600; text-decoration: none; }
+.btn.block { display: block; width: 100%; margin-top: 20px; }
+.btn.ghost { background: rgba(255,255,255,.8); color: #374151; border: 1px solid #d5d8e3; }
+.btn.small { padding: 8px 12px; font-size: 14px; border-radius: 10px; }
+.btn[disabled] { opacity: .5; }
+.err { color: #b91c1c; font-size: 14px; margin-top: 12px; }
+
+/* Estructura */
+#app { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+#rail { position: absolute; top: 12px; left: 12px; bottom: 12px; width: 84px; border-radius: 22px; padding: 26px 0 10px; text-align: center; overflow: hidden;
+  background: #1e1b3a; background: rgba(28,26,56,.88); -webkit-backdrop-filter: blur(16px); -webkit-box-shadow: 0 12px 34px rgba(30,30,70,.25); box-shadow: 0 12px 34px rgba(30,30,70,.25); }
+.nav { display: block; margin: 0 8px 6px; padding: 10px 2px 8px; border-radius: 14px; color: rgba(255,255,255,.72); font-size: 11px; font-weight: 600; position: relative; }
+.nav svg { display: block; margin: 0 auto 4px; }
+.nav.on { background: #fff; color: #1e1b3a; }
+.nav .dot { position: absolute; top: 6px; right: 14px; min-width: 18px; height: 18px; line-height: 18px; border-radius: 9px; background: #ef4444; color: #fff; font-size: 11px; padding: 0 4px; }
+#out { position: absolute; left: 0; right: 0; bottom: 8px; }
+#main { position: absolute; top: 0; left: 108px; right: 0; bottom: 0; }
+.screen { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+.scroll { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding: 26px 16px 30px 4px; }
+.head { margin: 0 0 14px; }
+.head h2 { margin: 0; font-size: 24px; display: inline-block; }
+.head .sub { color: #6b7280; font-size: 14px; margin-top: 2px; }
+.head .right { float: right; }
+.card { background: rgba(255,255,255,.74); border: 1px solid rgba(255,255,255,.95); border-radius: 18px; padding: 16px; margin-bottom: 14px;
+  -webkit-box-shadow: 0 6px 22px rgba(40,40,90,.08); box-shadow: 0 6px 22px rgba(40,40,90,.08); }
+.card h3 { margin: 0 0 10px; font-size: 16px; }
+.muted { color: #6b7280; }
+.small { font-size: 13px; }
+.row { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
+.grow { -webkit-flex: 1; flex: 1; min-width: 0; }
+.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpis { display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin: 0 -6px; }
+.kpi { -webkit-flex: 1 1 150px; flex: 1 1 150px; margin: 0 6px 12px; padding: 14px; border-radius: 16px; background: rgba(255,255,255,.74); border: 1px solid rgba(255,255,255,.95); }
+.kpi b { display: block; font-size: 22px; margin-top: 4px; }
+.kpi span { font-size: 12px; color: #6b7280; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; }
+.item { padding: 11px 0; border-top: 1px solid rgba(0,0,0,.06); }
+.item:first-child { border-top: none; }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 9px; font-size: 12px; font-weight: 600; background: #eef2ff; color: #4338ca; margin-right: 6px; }
+.tag.red { background: #fee2e2; color: #b91c1c; } .tag.amber { background: #fef3c7; color: #92400e; } .tag.green { background: #d1fae5; color: #047857; }
+.tag.gray { background: #e5e7eb; color: #4b5563; } .tag.blue { background: #dbeafe; color: #1d4ed8; } .tag.violet { background: #ede9fe; color: #6d28d9; }
+.empty { text-align: center; color: #9ca3af; padding: 30px 10px; }
+.load { text-align: center; color: #9ca3af; padding: 20px; }
+
+/* Dos columnas (chats, clientes, facturas) */
+.cols { position: absolute; top: 12px; left: 0; right: 12px; bottom: 12px; border-radius: 22px; overflow: hidden; background: rgba(255,255,255,.7); border: 1px solid rgba(255,255,255,.95);
+  -webkit-box-shadow: 0 10px 30px rgba(40,40,90,.1); box-shadow: 0 10px 30px rgba(40,40,90,.1); }
+.colL { position: absolute; top: 0; left: 0; bottom: 0; width: 320px; border-right: 1px solid rgba(0,0,0,.07); }
+.colR { position: absolute; top: 0; left: 320px; right: 0; bottom: 0; }
+.colhead { position: absolute; top: 0; left: 0; right: 0; height: 104px; padding: 16px 14px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.colhead h2 { margin: 0 0 10px; font-size: 20px; }
+.collist { position: absolute; top: 104px; left: 0; right: 0; bottom: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.li { padding: 12px 14px; border-bottom: 1px solid rgba(0,0,0,.05); }
+.li.on { background: rgba(99,102,241,.1); }
+.li .t { font-weight: 600; }
+.li .s { font-size: 13px; color: #6b7280; margin-top: 2px; }
+.li .when { float: right; font-size: 12px; color: #9ca3af; font-weight: 400; margin-left: 8px; }
+.badge { float: right; min-width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 10px; background: #6366f1; color: #fff; font-size: 12px; padding: 0 5px; margin-left: 6px; }
+.seg { display: -webkit-flex; display: flex; background: rgba(0,0,0,.06); border-radius: 11px; padding: 3px; }
+.seg div { -webkit-flex: 1; flex: 1; text-align: center; padding: 7px 4px; border-radius: 9px; font-size: 14px; font-weight: 600; color: #4b5563; }
+.seg div.on { background: #fff; color: #111827; }
+
+/* Conversación */
+.chathead { position: absolute; top: 0; left: 0; right: 0; height: 64px; padding: 10px 14px; border-bottom: 1px solid rgba(0,0,0,.06); }
+.chatmsgs { position: absolute; top: 64px; left: 0; right: 0; bottom: 70px; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px; }
+.chatbox { position: absolute; left: 0; right: 0; bottom: 0; height: 70px; padding: 12px 14px; border-top: 1px solid rgba(0,0,0,.06); }
+.chatbox textarea { position: absolute; left: 14px; right: 112px; top: 12px; height: 46px; resize: none; padding: 11px 14px; border-radius: 14px; border: 1px solid #d5d8e3; background: #fff; -webkit-appearance: none; outline: none; }
+.chatbox button { position: absolute; right: 14px; top: 12px; height: 46px; width: 88px; }
+.msg { margin: 0 0 10px; overflow: hidden; }
+.bub { display: inline-block; max-width: 78%; padding: 9px 13px; border-radius: 16px; background: #fff; border: 1px solid rgba(0,0,0,.06); white-space: pre-wrap; word-wrap: break-word; text-align: left; }
+.msg.out { text-align: right; }
+.msg.out .bub { background: #6366f1; color: #fff; border-color: transparent; }
+.msg.out.ai .bub { background: #e0e7ff; color: #1e1b4b; }
+.msg .meta { font-size: 11px; color: #9ca3af; margin-top: 3px; }
+.msg a { color: inherit; text-decoration: underline; }
+.day { text-align: center; font-size: 12px; color: #9ca3af; margin: 8px 0 12px; }
+.detail { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 16px 26px; }
+.kv { padding: 7px 0; border-top: 1px solid rgba(0,0,0,.05); font-size: 15px; overflow: hidden; }
+.kv:first-child { border-top: none; }
+.kv span { color: #6b7280; float: left; width: 130px; }
+.kv b { font-weight: 500; display: block; margin-left: 130px; word-wrap: break-word; }
+table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.t td, table.t th { padding: 8px 6px; border-top: 1px solid rgba(0,0,0,.06); text-align: left; vertical-align: top; }
+table.t th { border-top: none; color: #6b7280; font-size: 12px; text-transform: uppercase; }
+table.t .n { text-align: right; white-space: nowrap; }
+#toast { position: absolute; left: 50%; bottom: 26px; width: 420px; margin-left: -210px; padding: 12px 16px; border-radius: 14px; background: rgba(30,27,58,.94); color: #fff; font-size: 14px; text-align: center; z-index: 50; }
+@media (max-width: 800px) { .colL { width: 270px; } .colR { left: 270px; } }
+</style>
+<style id="brand"></style>
+</head>
+<body>
+
+<div id="login" class="hide">
+  <div class="loginbox">
+    <h1>factuIGN</h1>
+    <p>Versión para este iPad.</p>
+    <form id="loginform">
+      <label for="email">Correo</label>
+      <input class="inp" id="email" type="email" autocapitalize="off" autocorrect="off" autocomplete="username">
+      <label for="pass">Contraseña</label>
+      <input class="inp" id="pass" type="password" autocomplete="current-password">
+      <button class="btn block" id="loginbtn" type="submit">Entrar</button>
+      <div class="err hide" id="loginerr"></div>
+    </form>
+  </div>
+</div>
+
+<div id="app" class="hide">
+  <div id="rail"></div>
+  <div id="main">
+    <div class="screen hide" id="s-inicio"><div class="scroll" id="inicio"></div></div>
+    <div class="screen hide" id="s-chats">
+      <div class="cols">
+        <div class="colL">
+          <div class="colhead"><h2>Chats</h2><input class="inp" id="chatq" type="search" placeholder="Buscar" autocorrect="off" style="padding:9px 12px"></div>
+          <div class="collist" id="chatlist"></div>
+        </div>
+        <div class="colR" id="chatpane"></div>
+      </div>
+    </div>
+    <div class="screen hide" id="s-clientes">
+      <div class="cols">
+        <div class="colL">
+          <div class="colhead"><h2>Clientes</h2><input class="inp" id="clientq" type="search" placeholder="Buscar por nombre o correo" autocorrect="off" style="padding:9px 12px"></div>
+          <div class="collist" id="clientlist"></div>
+        </div>
+        <div class="colR"><div class="detail" id="clientpane"></div></div>
+      </div>
+    </div>
+    <div class="screen hide" id="s-facturas">
+      <div class="cols">
+        <div class="colL">
+          <div class="colhead"><h2>Facturas</h2><div class="seg" id="invseg"><div data-act="invtype" data-v="invoice" class="on">Facturas</div><div data-act="invtype" data-v="quote">Presupuestos</div></div></div>
+          <div class="collist" id="invlist"></div>
+        </div>
+        <div class="colR"><div class="detail" id="invpane"></div></div>
+      </div>
+    </div>
+    <div class="screen hide" id="s-costes"><div class="scroll" id="costes"></div></div>
+  </div>
+  <div id="toast" class="hide"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ── Utilidades ─────────────────────────────────────────── */
+  function $(id) { return document.getElementById(id); }
+  function esc(v) {
+    return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function show(el, yes) { el.className = el.className.replace(/\s*\bhide\b/g, '') + (yes ? '' : ' hide'); }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  var MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  var DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+  /** Safari 9 no lee bien todas las fechas del servidor: se interpretan a mano. */
+  function parseDate(s) {
+    if (!s) return null;
+    var m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d))?(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?)?/.exec(String(s));
+    if (!m) return null;
+    if (!m[4]) return new Date(+m[1], m[2] - 1, +m[3]);
+    var t = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    var z = m[7];
+    if (z && z !== 'Z') {
+      var sign = z.charAt(0) === '-' ? -1 : 1, d = z.replace(/[+:\-]/g, '');
+      t -= sign * ((+d.substr(0, 2)) * 60 + (+d.substr(2, 2))) * 60000;
+    }
+    return new Date(t);
+  }
+  function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+  function hhmm(d) { return two(d.getHours()) + ':' + two(d.getMinutes()); }
+  function dayText(d) {
+    var now = new Date(), y = new Date(now.getTime() - 86400000);
+    if (sameDay(d, now)) return 'Hoy';
+    if (sameDay(d, y)) return 'Ayer';
+    return d.getDate() + ' ' + MONTHS[d.getMonth()] + (d.getFullYear() !== now.getFullYear() ? ' ' + d.getFullYear() : '');
+  }
+  function shortWhen(s) { var d = parseDate(s); if (!d) return ''; return sameDay(d, new Date()) ? hhmm(d) : dayText(d); }
+  function longDate(s) { var d = parseDate(s); if (!d) return ''; return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()]; }
+  function plainDate(s) { var d = parseDate(s); if (!d) return ''; return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(); }
+  function money(n, cur, dec) {
+    var v = Number(n) || 0, neg = v < 0; v = Math.abs(v);
+    var p = v.toFixed(dec === undefined ? 2 : dec).split('.');
+    p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    var sym = cur === 'USD' ? ' US$' : cur === 'EUR' || !cur ? ' €' : ' ' + cur;
+    return (neg ? '−' : '') + p[0] + (p[1] ? ',' + p[1] : '') + sym;
+  }
+  function linkify(text) {
+    var out = '', re = /(https?:\/\/[^\s<]+)/g, last = 0, m;
+    while ((m = re.exec(text))) {
+      out += esc(text.slice(last, m.index));
+      var url = m[1].replace(/[.,;:!?)]+$/, '');
+      out += '<a href="' + esc(url) + '" target="_blank">' + esc(url) + '</a>' + esc(m[1].slice(url.length));
+      last = m.index + m[1].length;
+    }
+    return out + esc(text.slice(last));
+  }
+  var ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18.5 14.5A6.5 6.5 0 0 1 21.5 20"/>',
+    file: '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
+    coins: '<circle cx="9" cy="9" r="6"/><path d="M15.5 9.3A6 6 0 1 1 9.3 15.5"/><path d="M9 6.5v5M7.5 8h2.2a1 1 0 0 1 0 2H7.5"/>',
+    out: '<path d="M9 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H9"/><path d="M16 8l4 4-4 4"/><path d="M20 12H9"/>',
+    refresh: '<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/>',
+    bot: '<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3.5" r="1"/><path d="M9 13v2M15 13v2"/>'
+  };
+  function icon(name, cls) { return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24">' + ICONS[name] + '</svg>'; }
+
+  var toastTimer = null;
+  function toast(text) {
+    var t = $('toast'); t.innerHTML = esc(text); show(t, true);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { show(t, false); }, 4500);
+  }
+
+  /* ── Sesión y peticiones ─────────────────────────────────── */
+  var KEY = 'factuign-ipad';
+  var session = null;
+  try { session = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { session = null; }
+  function saveSession() { try { if (session) localStorage.setItem(KEY, JSON.stringify(session)); else localStorage.removeItem(KEY); } catch (e) {} }
+
+  function raw(method, path, body, token, cb) {
+    var x = new XMLHttpRequest();
+    x.open(method, '/v1' + path, true);
+    x.setRequestHeader('Accept', 'application/json');
+    if (body !== null && body !== undefined) x.setRequestHeader('Content-Type', 'application/json');
+    if (token) x.setRequestHeader('Authorization', 'Bearer ' + token);
+    x.timeout = 30000;
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var data = null;
+      try { data = x.responseText ? JSON.parse(x.responseText) : null; } catch (e) { data = null; }
+      if (x.status >= 200 && x.status < 300) return cb(null, data, x.status);
+      var msg = data && data.message ? (data.message instanceof Array ? data.message.join('. ') : String(data.message)) : '';
+      cb({ status: x.status, message: msg || (x.status === 0 ? 'Sin conexión con el servidor.' : 'Error ' + x.status) }, null, x.status);
+    };
+    x.send(body !== null && body !== undefined ? JSON.stringify(body) : null);
+  }
+  var refreshing = null;
+  function refresh(cb) {
+    if (refreshing) { refreshing.push(cb); return; }
+    refreshing = [cb];
+    raw('POST', '/auth/refresh', { refresh_token: session && session.refresh_token }, null, function (err, data) {
+      var list = refreshing; refreshing = null;
+      if (!err && data && data.access_token) { session.access_token = data.access_token; session.refresh_token = data.refresh_token; saveSession(); }
+      for (var i = 0; i < list.length; i++) list[i](err || !data ? (err || { status: 401 }) : null);
+    });
+  }
+  /** Petición con sesión. Si la sesión ha caducado la renueva una vez; si no se puede, vuelve a la entrada. */
+  function api(method, path, body, cb) {
+    if (!session) return cb({ status: 401, message: 'Sin sesión' });
+    raw(method, path, body, session.access_token, function (err, data) {
+      if (err && err.status === 401 && session && session.refresh_token) {
+        return refresh(function (rerr) {
+          if (rerr) { logout(); return cb({ status: 401, message: 'La sesión ha caducado.' }); }
+          raw(method, path, body, session.access_token, cb);
+        });
+      }
+      cb(err, data);
+    });
+  }
+  function logout() {
+    session = null; saveSession(); stopTimers();
+    show($('app'), false); show($('login'), true); $('pass').value = '';
+  }
+
+  /* ── Entrada ─────────────────────────────────────────────── */
+  $('loginform').onsubmit = function (ev) {
+    ev.preventDefault();
+    var email = $('email').value.replace(/^\s+|\s+$/g, ''), pass = $('pass').value, errEl = $('loginerr'), btn = $('loginbtn');
+    show(errEl, false);
+    if (!email || !pass) { errEl.innerHTML = 'Escribe el correo y la contraseña.'; show(errEl, true); return false; }
+    btn.disabled = true; btn.innerHTML = 'Entrando…';
+    raw('POST', '/auth/login', { email: email, password: pass }, null, function (err, data) {
+      btn.disabled = false; btn.innerHTML = 'Entrar';
+      if (err || !data || !data.access_token) {
+        errEl.innerHTML = esc(err && err.status === 429 ? 'Demasiados intentos. Espera un minuto.' : (err && err.message) || 'No se ha podido entrar.');
+        show(errEl, true); return;
+      }
+      if (!data.user || data.user.role !== 'admin') { errEl.innerHTML = 'Esta versión es solo para el administrador.'; show(errEl, true); return; }
+      session = { access_token: data.access_token, refresh_token: data.refresh_token, email: data.user.email };
+      saveSession(); start();
+    });
+    return false;
+  };
+
+  /* ── Menú ────────────────────────────────────────────────── */
+  var TABS = [
+    { id: 'inicio', label: 'Inicio', icon: 'home' },
+    { id: 'chats', label: 'Chats', icon: 'chat' },
+    { id: 'clientes', label: 'Clientes', icon: 'users' },
+    { id: 'facturas', label: 'Facturas', icon: 'file' },
+    { id: 'costes', label: 'Costes', icon: 'coins' }
+  ];
+  var tab = 'inicio', unread = 0;
+  function drawRail() {
+    var h = '';
+    for (var i = 0; i < TABS.length; i++) {
+      var t = TABS[i];
+      h += '<div class="nav' + (t.id === tab ? ' on' : '') + '" data-act="tab" data-v="' + t.id + '">' + icon(t.icon)
+        + (t.id === 'chats' && unread ? '<span class="dot">' + (unread > 99 ? '99' : unread) + '</span>' : '') + t.label + '</div>';
+    }
+    h += '<div id="out"><div class="nav" data-act="logout">' + icon('out') + 'Salir</div></div>';
+    $('rail').innerHTML = h;
+  }
+  function go(id) {
+    tab = id; drawRail();
+    for (var i = 0; i < TABS.length; i++) show($('s-' + TABS[i].id), TABS[i].id === id);
+    if (id === 'inicio') loadInicio();
+    if (id === 'chats') loadChats(true);
+    if (id === 'clientes') { if (!clients.loaded) loadClients(); }
+    if (id === 'facturas') { if (!inv.loaded) loadInvoices(); }
+    if (id === 'costes') loadCostes();
+  }
+
+  /* ── Inicio ──────────────────────────────────────────────── */
+  var ALERT = {
+    call: ['Llamar por teléfono', 'violet'], handoff: ['Te toca a ti', 'red'], failed: ['No entregado', 'red'],
+    unanswered: ['Esperando respuesta', 'amber'], unread: ['Sin leer', 'blue'], lead: ['Lead nuevo', 'green'], no_data: ['Sin datos', 'gray']
+  };
+  var AGENDA = { delivery: ['Entrega', 'red'], session: ['Sesión', 'blue'], meeting_date: ['Reunión', 'violet'], task: ['Tarea', 'amber'], call: ['Videollamada', 'green'] };
+  var home = { overview: null, alerts: null, agenda: null };
+  function loadInicio() {
+    drawInicio();
+    api('GET', '/dashboard/overview', null, function (e, d) { if (!e) { home.overview = d; drawInicio(); } });
+    api('GET', '/dashboard/whatsapp', null, function (e, d) { if (!e) { home.alerts = d; drawInicio(); } });
+    api('GET', '/dashboard/agenda', null, function (e, d) { if (!e) { home.agenda = d; drawInicio(); } });
+  }
+  function agendaRow(it, late) {
+    var k = AGENDA[it.kind] || [it.kind, 'gray'];
+    var when = it.date ? longDate(it.date) + (it.time ? ' · ' + esc(it.time) : '') : '';
+    return '<div class="item"><span class="tag ' + (late ? 'red' : k[1]) + '">' + esc(k[0]) + '</span><b>' + esc(it.title) + '</b>'
+      + '<div class="small muted">' + esc(when) + (it.client ? ' · ' + esc(it.client) : '') + (it.context ? ' · ' + esc(it.context) : '') + '</div></div>';
+  }
+  function drawInicio() {
+    var now = new Date();
+    var h = '<div class="head"><div class="right"><button class="btn ghost small" data-act="reload">' + icon('refresh', 'sm') + ' Actualizar</button></div>'
+      + '<h2>' + esc(brandName || 'factuIGN') + '</h2><div class="sub">' + DAYS[now.getDay()] + ', ' + now.getDate() + ' de ' + MONTHS[now.getMonth()] + '</div></div>';
+    var o = home.overview;
+    if (o) {
+      h += '<div class="kpis"><div class="kpi"><span>Cobrado este mes</span><b>' + money(o.revenue_this_month) + '</b></div>'
+        + '<div class="kpi"><span>Cobrado en total</span><b>' + money(o.revenue_received) + '</b></div>'
+        + '<div class="kpi"><span>Facturas pendientes</span><b>' + (o.invoices_pending || 0) + '</b></div>'
+        + '<div class="kpi"><span>Vencidas</span><b>' + (o.invoices_overdue || 0) + '</b></div></div>';
+    }
+    var a = home.alerts;
+    h += '<div class="card"><h3>Chats: lo que pide atención</h3>';
+    if (!a) h += '<div class="load">Cargando…</div>';
+    else if (!a.alerts || !a.alerts.length) h += '<div class="muted">Nada pendiente.</div>';
+    else {
+      for (var i = 0; i < a.alerts.length && i < 25; i++) {
+        var al = a.alerts[i], k = ALERT[al.kind] || [al.kind, 'gray'];
+        h += '<div class="item"' + (al.conversation_id ? ' data-act="openconv" data-v="' + esc(al.conversation_id) + '"' : '') + '><span class="when small muted" style="float:right">' + esc(shortWhen(al.at)) + '</span>'
+          + '<span class="tag ' + k[1] + '">' + esc(k[0]) + '</span><b>' + esc(al.who) + '</b><div class="small muted">' + esc(al.text) + '</div></div>';
+      }
+    }
+    h += '</div>';
+    var g = home.agenda;
+    h += '<div class="card"><h3>A tener en cuenta</h3>';
+    if (!g) h += '<div class="load">Cargando…</div>';
+    else {
+      var n = 0, j;
+      for (j = 0; g.overdue && j < g.overdue.length; j++) { h += agendaRow(g.overdue[j], true); n++; }
+      for (j = 0; g.upcoming && j < g.upcoming.length && j < 30; j++) { h += agendaRow(g.upcoming[j], false); n++; }
+      if (!n) h += '<div class="muted">Nada en los próximos días.</div>';
+    }
+    h += '</div>';
+    if (g && g.projects && g.projects.length) {
+      h += '<div class="card"><h3>Proyectos abiertos</h3>';
+      for (var p = 0; p < g.projects.length; p++) {
+        var pr = g.projects[p];
+        h += '<div class="item"><b>' + esc(pr.name) + '</b>' + (pr.client ? ' <span class="muted">· ' + esc(pr.client) + '</span>' : '')
+          + '<div class="small muted">' + pr.sections_done + ' de ' + pr.sections_total + ' apartados'
+          + (pr.days_left !== null && pr.days_left !== undefined ? ' · ' + (pr.days_left < 0 ? 'entrega vencida hace ' + (-pr.days_left) + ' días' : 'entrega en ' + pr.days_left + ' días') : '')
+          + (pr.next ? ' · siguiente: ' + esc(pr.next.name) + ' (' + esc(plainDate(pr.next.date)) + ')' : '') + '</div></div>';
+      }
+      h += '</div>';
+    }
+    $('inicio').innerHTML = h;
+  }
+
+  /* ── Chats ───────────────────────────────────────────────── */
+  var chats = { list: [], open: null, msgs: [], sig: '', q: '', sending: false };
+  function convName(c) {
+    if (c.client && c.client.name) return c.client.name;
+    if (c.contact_data && c.contact_data.name) return c.contact_data.name;
+    var ph = String(c.phone || '');
+    return ph.indexOf('web:') === 0 ? 'Visitante web · ' + ph.slice(-6) : ph;
+  }
+  function isWeb(c) { return String(c.phone || '').indexOf('web:') === 0; }
+  function findConv(id) { for (var i = 0; i < chats.list.length; i++) if (chats.list[i].id === id) return chats.list[i]; return null; }
+  function loadChats(redraw) {
+    if (redraw && !chats.list.length) $('chatlist').innerHTML = '<div class="load">Cargando…</div>';
+    api('GET', '/whatsapp-inbox/conversations', null, function (e, d) {
+      if (e) { if (!chats.list.length) $('chatlist').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+      chats.list = d || [];
+      var u = 0;
+      for (var i = 0; i < chats.list.length; i++) if (!chats.open || chats.list[i].id !== chats.open) u += Number(chats.list[i].unread_count) || 0;
+      if (u !== unread) { unread = u; drawRail(); }
+      drawChatList();
+      if (tab === 'chats' && !chats.open) drawChatPane();
+    });
+  }
+  function drawChatList() {
+    var q = chats.q.toLowerCase(), h = '', n = 0;
+    for (var i = 0; i < chats.list.length; i++) {
+      var c = chats.list[i], name = convName(c);
+      if (q && (name + ' ' + (c.phone || '') + ' ' + (c.last_message || '')).toLowerCase().indexOf(q) < 0) continue;
+      n++;
+      var un = c.id !== chats.open && Number(c.unread_count) > 0 ? '<span class="badge">' + c.unread_count + '</span>' : '';
+      h += '<div class="li' + (c.id === chats.open ? ' on' : '') + '" data-act="conv" data-v="' + esc(c.id) + '">'
+        + '<div class="t cut"><span class="when">' + esc(shortWhen(c.last_message_at)) + '</span>' + esc(name) + '</div>'
+        + '<div class="s cut">' + un + (isWeb(c) ? '<span class="tag gray">Web</span>' : '') + (c.ai_agent_enabled ? '' : '<span class="tag amber">Agente en pausa</span>') + esc(c.last_message || '') + '</div></div>';
+    }
+    $('chatlist').innerHTML = h || '<div class="empty">' + (chats.list.length ? 'Ninguna conversación coincide.' : 'Todavía no hay conversaciones.') + '</div>';
+    if (!n && !chats.list.length) return;
+  }
+  function drawChatPane() {
+    var c = chats.open && findConv(chats.open);
+    if (!c) { $('chatpane').innerHTML = '<div class="empty" style="padding-top:120px">Elige una conversación de la lista.</div>'; return; }
+    var cd = c.contact_data || {};
+    var sub = [isWeb(c) ? 'Chat de la web' : c.phone, cd.company, cd.email || (c.client && c.client.email)];
+    var subText = [];
+    for (var i = 0; i < sub.length; i++) if (sub[i]) subText.push(sub[i]);
+    $('chatpane').innerHTML = '<div class="chathead"><div class="row"><div class="grow"><div class="cut" style="font-weight:700;font-size:17px">' + esc(convName(c)) + '</div>'
+      + '<div class="small muted cut">' + esc(subText.join(' · ')) + '</div></div>'
+      + '<button class="btn small ' + (c.ai_agent_enabled ? '' : 'ghost') + '" data-act="agent" id="agentbtn">' + icon('bot', 'sm') + ' ' + (c.ai_agent_enabled ? 'Agente activo' : 'Agente en pausa') + '</button></div></div>'
+      + '<div class="chatmsgs" id="chatmsgs"><div class="load">Cargando…</div></div>'
+      + '<div class="chatbox"><textarea id="chattext" placeholder="Escribe un mensaje"></textarea><button class="btn" data-act="send" id="sendbtn">Enviar</button></div>';
+    chats.sig = '';
+  }
+  var STATUS = { sent: 'enviado', delivered: 'entregado', read: 'leído', failed: 'no entregado', received: '' };
+  function drawMsgs(force) {
+    var box = $('chatmsgs'); if (!box) return;
+    var m = chats.msgs, last = m.length ? m[m.length - 1] : null;
+    var sig = m.length + '|' + (last ? last.id + '|' + last.status : '');
+    if (!force && sig === chats.sig) return;
+    var atBottom = !chats.sig || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    chats.sig = sig;
+    var h = '', prev = null;
+    for (var i = 0; i < m.length; i++) {
+      var x = m[i], d = parseDate(x.created_at) || new Date();
+      if (!prev || !sameDay(prev, d)) h += '<div class="day">' + esc(dayText(d)) + '</div>';
+      prev = d;
+      var out = x.direction === 'outbound';
+      var body = x.content ? linkify(String(x.content)) : '';
+      if (x.media_url && /^https?:\/\//.test(x.media_url)) body += (body ? '<br>' : '') + '<a href="' + esc(x.media_url) + '" target="_blank">Ver archivo adjunto</a>';
+      if (!body) body = '<i>' + esc(x.message_type === 'template' ? 'Plantilla' + (x.template_name ? ': ' + x.template_name : '') : 'Mensaje sin texto (' + (x.message_type || '') + ')') + '</i>';
+      var meta = hhmm(d) + (out ? (x.is_ai ? ' · agente' : ' · tú') + (STATUS[x.status] ? ' · ' + STATUS[x.status] : '') : '');
+      h += '<div class="msg' + (out ? ' out' : '') + (out && x.is_ai ? ' ai' : '') + '"><div class="bub">' + body + '</div><div class="meta">' + esc(meta) + '</div></div>';
+    }
+    box.innerHTML = h || '<div class="empty">Sin mensajes.</div>';
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+  function loadMsgs() {
+    var id = chats.open; if (!id) return;
+    api('GET', '/whatsapp-inbox/conversations/' + id + '/messages', null, function (e, d) {
+      if (chats.open !== id) return;
+      if (e) { if (!chats.msgs.length && $('chatmsgs')) $('chatmsgs').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+      chats.msgs = d || []; drawMsgs(false);
+    });
+  }
+  function openConv(id) {
+    chats.open = id; chats.msgs = [];
+    var c = findConv(id); if (c) c.unread_count = 0;
+    drawChatList(); drawChatPane(); loadMsgs();
+  }
+  function sendMsg() {
+    var ta = $('chattext'), btn = $('sendbtn'); if (!ta || chats.sending) return;
+    var text = ta.value.replace(/^\s+|\s+$/g, ''); if (!text) return;
+    var id = chats.open;
+    chats.sending = true; btn.disabled = true; btn.innerHTML = '…';
+    api('POST', '/whatsapp-inbox/conversations/' + id + '/send-text', { text: text }, function (e) {
+      chats.sending = false;
+      if ($('sendbtn')) { $('sendbtn').disabled = false; $('sendbtn').innerHTML = 'Enviar'; }
+      if (e) { toast('No se ha enviado: ' + e.message); return; }
+      if (chats.open === id && $('chattext')) $('chattext').value = '';
+      loadMsgs(); loadChats(false);
+    });
+  }
+  function toggleAgent() {
+    var c = chats.open && findConv(chats.open); if (!c) return;
+    var want = !c.ai_agent_enabled;
+    api('PUT', '/whatsapp-inbox/conversations/' + c.id + '/ai-agent', { enabled: want }, function (e) {
+      if (e) { toast('No se ha podido cambiar: ' + e.message); return; }
+      c.ai_agent_enabled = want; var text = $('chattext') ? $('chattext').value : '';
+      drawChatList(); drawChatPane(); if ($('chattext')) $('chattext').value = text; drawMsgs(true);
+      toast(want ? 'El agente vuelve a contestar en esta conversación.' : 'Agente en pausa: en esta conversación contestas tú.');
+    });
+  }
+  $('chatq').oninput = function () { chats.q = this.value; drawChatList(); };
+
+  /* ── Clientes ────────────────────────────────────────────── */
+  var clients = { list: [], loaded: false, open: null, timer: null };
+  function loadClients() {
+    var q = $('clientq').value.replace(/^\s+|\s+$/g, '');
+    $('clientlist').innerHTML = '<div class="load">Cargando…</div>';
+    api('GET', '/clients?limit=100&sort=name:asc' + (q ? '&search=' + encodeURIComponent(q) : ''), null, function (e, d) {
+      if (e) { $('clientlist').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+      clients.loaded = true; clients.list = (d && d.data) || []; drawClients();
+      if (!clients.open) $('clientpane').innerHTML = '<div class="empty" style="padding-top:110px">Elige un cliente de la lista.</div>';
+    });
+  }
+  function drawClients() {
+    var h = '';
+    for (var i = 0; i < clients.list.length; i++) {
+      var c = clients.list[i];
+      h += '<div class="li' + (c.id === clients.open ? ' on' : '') + '" data-act="client" data-v="' + esc(c.id) + '"><div class="t cut">' + esc(c.name)
+        + '</div><div class="s cut">' + (c.no_contact ? '<span class="tag red">No contacto</span>' : '') + esc(c.company || c.email || c.phone_whatsapp || '') + '</div></div>';
+    }
+    $('clientlist').innerHTML = h || '<div class="empty">Ningún cliente coincide.</div>';
+  }
+  $('clientq').oninput = function () { clearTimeout(clients.timer); clients.timer = setTimeout(loadClients, 450); };
+  function kv(label, value) { return value ? '<div class="kv"><span>' + esc(label) + '</span><b>' + esc(value) + '</b></div>' : ''; }
+  var CTYPE = { student: 'Alumno', project: 'Cliente de proyecto', both: 'Alumno y cliente de proyecto', contact: 'Contacto' };
+  var CSTATUS = { active: ['Activo', 'green'], frozen: ['Congelado', 'blue'], not_interested: ['No quiere la formación', 'gray'] };
+  function openClient(id) {
+    clients.open = id; drawClients();
+    var c = null;
+    for (var i = 0; i < clients.list.length; i++) if (clients.list[i].id === id) c = clients.list[i];
+    if (!c) return;
+    var conv = null;
+    for (var j = 0; j < chats.list.length; j++) if (chats.list[j].client_id === id) { conv = chats.list[j]; break; }
+    var top = '<div class="head"><div class="right">' + (conv ? '<button class="btn small" data-act="openconv" data-v="' + esc(conv.id) + '">' + icon('chat', 'sm') + ' Abrir chat</button>' : '') + '</div>'
+      + '<h2>' + esc(c.name) + '</h2><div class="sub">' + esc(c.company || '') + '</div></div>';
+    var data = '<div class="card"><h3>Datos</h3>' + kv('Correo', c.email) + kv('WhatsApp', c.phone_whatsapp) + kv('Empresa', c.company) + kv('NIF/CIF', c.nif_cif)
+      + kv('Dirección', [c.address, c.postal_code, c.city].join(' ').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '')) + kv('Web', c.website) + kv('Nota', c.notes) + kv('Alta', plainDate(c.created_at)) + '</div>';
+    $('clientpane').innerHTML = top + '<div id="clientsum"><div class="card"><div class="load">Cargando el resumen…</div></div></div>' + data;
+    $('clientpane').scrollTop = 0;
+    api('GET', '/clients/' + id + '/summary', null, function (e, s) {
+      if (clients.open !== id || !$('clientsum')) return;
+      if (e || !s) { $('clientsum').innerHTML = ''; return; }
+      var st = CSTATUS[s.status] || null, f = s.facts || {};
+      var h = '<div class="card">' + (s.no_contact ? '<span class="tag red">No contacto · ' + s.no_contact.days + ' días</span>' : '')
+        + '<span class="tag">' + esc(CTYPE[s.type] || s.type) + '</span>' + (st ? '<span class="tag ' + st[1] + '">' + esc(st[0]) + '</span>' : '')
+        + '<div style="margin-top:10px;font-size:17px;font-weight:600">' + esc(s.headline || '') + '</div>' + (s.status_note ? '<div class="small muted">' + esc(s.status_note) + '</div>' : '') + '</div>';
+      h += '<div class="kpis"><div class="kpi"><span>Facturado</span><b>' + money(f.invoiced, f.currency) + '</b></div><div class="kpi"><span>Cobrado</span><b>' + money(f.collected, f.currency)
+        + '</b></div><div class="kpi"><span>Por cobrar</span><b>' + money(f.outstanding, f.currency) + '</b></div></div>';
+      if (s.pending && s.pending.length) {
+        h += '<div class="card"><h3>Pendiente</h3>';
+        for (var i = 0; i < s.pending.length; i++) {
+          var p = s.pending[i];
+          h += '<div class="item">' + (p.severity === 'late' ? '<span class="tag red">Con retraso</span>' : p.severity === 'soon' ? '<span class="tag amber">Pronto</span>' : '') + esc(p.text)
+            + (p.date ? ' <span class="small muted">· ' + esc(plainDate(p.date)) + '</span>' : '') + '</div>';
+        }
+        h += '</div>';
+      }
+      if (s.enrollments && s.enrollments.length) {
+        h += '<div class="card"><h3>Formaciones</h3>';
+        for (var k = 0; k < s.enrollments.length; k++) {
+          var en = s.enrollments[k], steps = [];
+          for (var q = 0; en.steps && q < en.steps.length; q++) steps.push((en.steps[q].done ? '✓ ' : '· ') + en.steps[q].label);
+          h += '<div class="item"><b>' + esc(en.name) + '</b> ' + (en.closed ? '<span class="tag green">Cerrada</span>' : en.missing ? '<span class="tag amber">' + esc(en.missing) + '</span>' : '')
+            + '<div class="small muted">' + esc(steps.join('   ')) + '</div></div>';
+        }
+        h += '</div>';
+      }
+      $('clientsum').innerHTML = h;
+    });
+  }
+
+  /* ── Facturas y presupuestos ─────────────────────────────── */
+  var inv = { type: 'invoice', list: [], loaded: false, open: null };
+  var ISTATUS = { draft: ['Borrador', 'gray'], sent: ['Enviada', 'blue'], viewed: ['Vista', 'blue'], paid: ['Pagada', 'green'], partially_paid: ['Cobrada en parte', 'amber'], refunded: ['Rectificada', 'gray'],
+    overdue: ['Vencida', 'red'], cancelled: ['Cancelada', 'gray'], converted: ['Convertido en factura', 'violet'], accepted: ['Aceptado', 'green'] };
+  function statusTag(s) { var k = ISTATUS[s] || [s, 'gray']; return '<span class="tag ' + k[1] + '">' + esc(k[0]) + '</span>'; }
+  function loadInvoices() {
+    $('invlist').innerHTML = '<div class="load">Cargando…</div>';
+    var type = inv.type;
+    api('GET', '/invoices?limit=100&sort=created_at:desc&type=' + type, null, function (e, d) {
+      if (inv.type !== type) return;
+      if (e) { $('invlist').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+      inv.loaded = true; inv.list = (d && d.data) || []; inv.open = null; drawInvoices();
+      $('invpane').innerHTML = '<div class="empty" style="padding-top:110px">Elige un documento de la lista.</div>';
+    });
+  }
+  function drawInvoices() {
+    var h = '';
+    for (var i = 0; i < inv.list.length; i++) {
+      var x = inv.list[i];
+      h += '<div class="li' + (x.id === inv.open ? ' on' : '') + '" data-act="inv" data-v="' + esc(x.id) + '"><div class="t cut"><span class="when" style="color:#111827;font-weight:600">' + money(x.total, x.currency) + '</span>' + esc(x.invoice_number || '') + '</div>'
+        + '<div class="s cut">' + statusTag(x.status) + esc((x.client && x.client.name) || '') + '</div></div>';
+    }
+    $('invlist').innerHTML = h || '<div class="empty">' + (inv.type === 'quote' ? 'No hay presupuestos.' : 'No hay facturas.') + '</div>';
+  }
+  function openInvoice(id) {
+    inv.open = id; drawInvoices();
+    var x = null;
+    for (var i = 0; i < inv.list.length; i++) if (inv.list[i].id === id) x = inv.list[i];
+    if (!x) return;
+    var h = '<div class="head"><h2>' + esc(x.invoice_number || '') + '</h2><div class="sub">' + statusTag(x.status) + esc((x.client && x.client.name) || '') + '</div></div>';
+    h += '<div class="card">' + kv('Fecha', plainDate(x.created_at)) + kv('Vence', plainDate(x.due_date)) + kv('Enviada', plainDate(x.sent_at)) + kv('Pagada', plainDate(x.paid_at))
+      + kv('Aceptado', x.accepted_at ? plainDate(x.accepted_at) + (x.accepted_by ? ' · ' + x.accepted_by : '') : '') + kv('Proyecto', x.project && x.project.name) + kv('Correo', x.client && x.client.email) + '</div>';
+    var items = x.items instanceof Array ? x.items : [];
+    if (items.length) {
+      h += '<div class="card"><h3>Conceptos</h3><table class="t"><tr><th>Concepto</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Importe</th></tr>';
+      for (var j = 0; j < items.length; j++) {
+        var it = items[j], qn = Number(it.quantity) || 0, pu = Number(it.unit_price) || 0;
+        var line = it.total !== undefined && it.total !== null ? Number(it.total) : it.amount !== undefined && it.amount !== null ? Number(it.amount) : qn * pu;
+        h += '<tr><td>' + esc(it.description || it.name || '') + '</td><td class="n">' + qn + '</td><td class="n">' + money(pu, x.currency) + '</td><td class="n">' + money(line, x.currency) + '</td></tr>';
+      }
+      h += '</table></div>';
+    }
+    h += '<div class="card">' + kv(Number(x.tax_amount) ? 'Base imponible' : 'Subtotal', money(x.subtotal, x.currency)) + (Number(x.discount_amount) ? kv('Descuento', money(x.discount_amount, x.currency)) : '')
+      + (Number(x.tax_amount) ? kv('IVA ' + (Number(x.tax_rate) || 0) + ' %', money(x.tax_amount, x.currency)) : '') + '<div class="kv"><span>Total</span><b style="font-weight:700;font-size:18px">' + money(x.total, x.currency) + '</b></div></div>';
+    if (x.notes) h += '<div class="card"><h3>Notas</h3><div style="white-space:pre-wrap">' + esc(x.notes) + '</div></div>';
+    if (x.client_id) h += '<a class="btn ghost" target="_blank" href="/portal/c/' + esc(x.client_id) + '/' + (x.type === 'quote' ? 'quote' : 'invoice') + '/' + esc(x.id) + '">Abrir como lo ve el cliente</a>';
+    $('invpane').innerHTML = h; $('invpane').scrollTop = 0;
+  }
+
+  /* ── Costes ──────────────────────────────────────────────── */
+  var CHANNEL = { whatsapp: 'Agente en WhatsApp', web: 'Agente en el chat de la web', correos: 'Correos (borradores)', informes: 'Informes de reunión', campanas: 'Análisis de campañas',
+    conocimiento: 'Base de conocimiento', plantillas: 'Plantillas y mensajes de pago (YCloud)' };
+  function loadCostes() {
+    var now = new Date();
+    var head = '<div class="head"><div class="right"><button class="btn ghost small" data-act="reload">' + icon('refresh', 'sm') + ' Actualizar</button></div><h2>Costes</h2><div class="sub">Este mes</div></div>';
+    $('costes').innerHTML = head + '<div class="load">Cargando…</div>';
+    var from = now.getFullYear() + '-' + two(now.getMonth() + 1) + '-01';
+    api('GET', '/costs/summary?from=' + from, null, function (e, d) {
+      if (e) { $('costes').innerHTML = head + '<div class="card">' + esc(e.status === 403 ? 'Solo el administrador puede ver los costes.' : e.message) + '</div>'; return; }
+      if (!d || !d.ready) { $('costes').innerHTML = head + '<div class="card">' + esc((d && d.message) || 'El control de costes no está disponible.') + '</div>'; return; }
+      var h = head, i, tot = d.totals || [];
+      h += '<div class="kpis">';
+      if (!tot.length) h += '<div class="kpi"><span>Total del mes</span><b>' + money(0, 'USD') + '</b></div>';
+      for (i = 0; i < tot.length; i++) {
+        h += '<div class="kpi"><span>Total (' + esc(tot[i].currency) + ')</span><b>' + money(tot[i].total, tot[i].currency) + '</b></div>'
+          + '<div class="kpi"><span>Inteligencia artificial</span><b>' + money(tot[i].ai, tot[i].currency) + '</b></div>'
+          + '<div class="kpi"><span>Cobrado por YCloud</span><b>' + money(tot[i].whatsapp, tot[i].currency) + '</b></div>';
+      }
+      if (d.ycloud && d.ycloud.amount !== undefined) h += '<div class="kpi"><span>Saldo en YCloud</span><b>' + money(d.ycloud.amount, d.ycloud.currency, 2) + '</b></div>';
+      h += '</div>';
+      h += '<div class="card"><h3>Por canal</h3>';
+      var ch = d.by_channel || [];
+      if (!ch.length) h += '<div class="muted">Sin gasto este mes.</div>';
+      else {
+        h += '<table class="t"><tr><th>Canal</th><th class="n">Usos</th><th class="n">Importe</th></tr>';
+        for (i = 0; i < ch.length; i++) h += '<tr><td>' + esc(CHANNEL[ch[i].channel] || ch[i].channel) + '</td><td class="n">' + ch[i].count + '</td><td class="n">' + money(ch[i].amount, ch[i].currency, 4) + '</td></tr>';
+        h += '</table>';
+      }
+      h += '</div>';
+      var m = d.messages;
+      if (m) {
+        h += '<div class="card"><h3>Mensajes del mes</h3>' + kv('Enviados por WhatsApp', String(m.whatsapp_sent)) + kv('· por el agente', String(m.agent)) + kv('· a mano o automáticos', String(m.manual))
+          + kv('· plantillas', String(m.templates)) + kv('Chat de la web', String(m.web)) + kv('Recibidos', String(m.received)) + '</div>';
+      }
+      var ppl = d.people || [];
+      if (ppl.length) {
+        h += '<div class="card"><h3>Por persona</h3><table class="t"><tr><th>Persona</th><th class="n">Importe</th></tr>';
+        for (i = 0; i < ppl.length && i < 15; i++) h += '<tr><td>' + esc(ppl[i].name || ppl[i].who || ppl[i].phone || '') + '</td><td class="n">' + money(ppl[i].amount !== undefined ? ppl[i].amount : ppl[i].total, ppl[i].currency, 4) + '</td></tr>';
+        h += '</table></div>';
+      }
+      $('costes').innerHTML = h;
+    });
+  }
+
+  /* ── Toques ──────────────────────────────────────────────── */
+  document.addEventListener('click', function (ev) {
+    var el = ev.target;
+    while (el && el !== document.body && !(el.getAttribute && el.getAttribute('data-act'))) el = el.parentNode;
+    if (!el || el === document.body || !el.getAttribute) return;
+    var act = el.getAttribute('data-act'), v = el.getAttribute('data-v');
+    if (act === 'tab') go(v);
+    else if (act === 'logout') { if (window.confirm('¿Cerrar la sesión en este iPad?')) logout(); }
+    else if (act === 'reload') { if (tab === 'inicio') loadInicio(); else if (tab === 'costes') loadCostes(); }
+    else if (act === 'conv') openConv(v);
+    else if (act === 'openconv') { go('chats'); openConv(v); }
+    else if (act === 'send') sendMsg();
+    else if (act === 'agent') toggleAgent();
+    else if (act === 'client') openClient(v);
+    else if (act === 'inv') openInvoice(v);
+    else if (act === 'invtype') {
+      if (inv.type === v) return;
+      inv.type = v;
+      var kids = $('invseg').children;
+      for (var i = 0; i < kids.length; i++) kids[i].className = kids[i].getAttribute('data-v') === v ? 'on' : '';
+      loadInvoices();
+    }
+  }, false);
+
+  /* ── Refrescos y arranque ────────────────────────────────── */
+  var timers = [];
+  function stopTimers() { for (var i = 0; i < timers.length; i++) clearInterval(timers[i]); timers = []; }
+  var brandName = '';
+  function applyBrand(color) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(color || '')) return;
+    var r = parseInt(color.substr(1, 2), 16), g = parseInt(color.substr(3, 2), 16), b = parseInt(color.substr(5, 2), 16);
+    $('brand').innerHTML = '.btn{background:' + color + '}.btn.ghost{background:rgba(255,255,255,.8)}.badge{background:' + color + '}.msg.out .bub{background:' + color + '}'
+      + '.msg.out.ai .bub{background:rgba(' + r + ',' + g + ',' + b + ',.14);color:#1f2937}.li.on{background:rgba(' + r + ',' + g + ',' + b + ',.1)}.inp:focus{border-color:' + color + '}'
+      + '.tag{background:rgba(' + r + ',' + g + ',' + b + ',.12);color:' + color + '}';
+  }
+  function start() {
+    show($('login'), false); show($('app'), true);
+    stopTimers(); go('inicio'); loadChats(false);
+    api('GET', '/company', null, function (e, d) { if (!e && d) { brandName = d.name || ''; applyBrand(d.primary_color); if (tab === 'inicio') drawInicio(); } });
+    timers.push(setInterval(function () { if (session && !document.hidden) loadChats(false); }, 20000));
+    timers.push(setInterval(function () { if (session && !document.hidden && tab === 'chats' && chats.open) loadMsgs(); }, 8000));
+    timers.push(setInterval(function () { if (session && !document.hidden && tab === 'inicio') loadInicio(); }, 120000));
+  }
+  if (session && session.access_token) {
+    // Se comprueba que la sesión guardada sigue valiendo antes de enseñar nada.
+    api('GET', '/auth/me', null, function (e) { if (e) { if (session) logout(); else show($('login'), true); } else start(); });
+  } else show($('login'), true);
+})();
+</script>
+</body>
+</html>
