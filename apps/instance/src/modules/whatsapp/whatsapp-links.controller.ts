@@ -86,6 +86,12 @@ export class WhatsappLinksPublicController {
   .ok{display:flex;align-items:flex-start;gap:10px;margin:12px 0 0;font-size:14px;font-weight:500;color:#111827;cursor:pointer}
   .ok input{width:20px;height:20px;margin:1px 0 0;flex:none;accent-color:#25D366}
   .warn{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font-size:14px;text-align:left}
+  .pol{position:fixed;top:0;left:0;right:0;bottom:0;z-index:20;background:#fff;display:flex;flex-direction:column}
+  .pol[hidden]{display:none}
+  .polbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:15px}
+  .polbar button{width:auto;margin:0;padding:9px 16px;font-size:15px;background:#111827}
+  .polbar button:hover{background:#374151}
+  .pol iframe{flex:1;width:100%;border:0}
   small{display:block;margin-top:12px;color:#9ca3af;font-size:12px;text-align:center}
 </style></head><body><main class="card">${body}</main></body></html>`;
   }
@@ -129,11 +135,37 @@ ${missing ? '<p class="warn" role="alert">Para continuar hay que marcar la casil
   ${utmFields}
   <label for="t">Tu mensaje</label>
   <textarea id="t" name="t" maxlength="600" placeholder="Por ejemplo: quiero información sobre la formación" autofocus>${esc(kept)}</textarea>
-  <div class="legal">Usaremos los datos que nos des (tu nombre, tu teléfono y lo que nos cuentes) solo para conocerte y gestionar tu solicitud. Quedarás en nuestra base de datos como persona que solicita formación en IA, desarrollo de aplicaciones con IA o consultoría de IA. Puedes leer la <a href="${esc(PRIVACY_URL)}" target="_blank" rel="noopener">política de privacidad</a>.
+  <div class="legal">Usaremos los datos que nos des (tu nombre, tu teléfono y lo que nos cuentes) solo para conocerte y gestionar tu solicitud. Quedarás en nuestra base de datos como persona que solicita formación en IA, desarrollo de aplicaciones con IA o consultoría de IA. Puedes leer la <a id="pollink" href="${esc(PRIVACY_URL)}">política de privacidad</a>.
     <label class="ok" for="ok"><input type="checkbox" id="ok" name="ok" value="1" required> <span>He leído y acepto la política de privacidad</span></label>
   </div>
   <button type="submit">Aceptar y continuar</button>
 </form>
+<div class="pol" id="pol" hidden>
+  <div class="polbar"><b>Política de privacidad</b><button type="button" id="polx">Volver</button></div>
+  <iframe id="polf" title="Política de privacidad"></iframe>
+</div>
+<script>
+(function () {
+  // La política se abre encima de esta página (en el móvil, abrirla aparte hacía perder el mensaje).
+  var pol = document.getElementById('pol'), frame = document.getElementById('polf'), link = document.getElementById('pollink'), t = document.getElementById('t');
+  var key = 'wa-msg-${esc(link.slug)}';
+  function close() { pol.hidden = true; document.body.style.overflow = ''; }
+  if (link && pol && frame) {
+    link.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      if (!frame.getAttribute('src')) frame.setAttribute('src', link.href);
+      pol.hidden = false; document.body.style.overflow = 'hidden';
+    });
+    document.getElementById('polx').addEventListener('click', close);
+  }
+  // Lo escrito se guarda mientras se escribe: si la persona sale y vuelve, sigue ahí.
+  try {
+    if (t && !t.value) t.value = sessionStorage.getItem(key) || '';
+    if (t) t.addEventListener('input', function () { try { sessionStorage.setItem(key, t.value); } catch (e) {} });
+    window.addEventListener('pageshow', function () { if (t && !t.value) t.value = sessionStorage.getItem(key) || ''; });
+  } catch (e) {}
+})();
+</script>
 <small>Se abrirá la aplicación de WhatsApp. Solo tienes que pulsar enviar.</small>`, brand.color));
   }
 
