@@ -48,7 +48,7 @@ label { display: block; font-size: 13px; font-weight: 600; color: #4b5563; margi
 #app { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
 #rail { position: absolute; top: 12px; left: 12px; bottom: 12px; width: 84px; border-radius: 22px; padding: 26px 0 10px; text-align: center; overflow: hidden;
   background: #1e1b3a; background: rgba(28,26,56,.88); -webkit-backdrop-filter: blur(16px); -webkit-box-shadow: 0 12px 34px rgba(30,30,70,.25); box-shadow: 0 12px 34px rgba(30,30,70,.25); }
-.nav { display: block; margin: 0 8px 6px; padding: 10px 2px 8px; border-radius: 14px; color: rgba(255,255,255,.72); font-size: 11px; font-weight: 600; position: relative; }
+.nav { display: block; margin: 0 8px 4px; padding: 9px 2px 7px; border-radius: 14px; color: rgba(255,255,255,.72); font-size: 11px; font-weight: 600; position: relative; }
 .nav svg { display: block; margin: 0 auto 4px; }
 .nav.on { background: #fff; color: #1e1b3a; }
 .nav .dot { position: absolute; top: 6px; right: 14px; min-width: 18px; height: 18px; line-height: 18px; border-radius: 9px; background: #ef4444; color: #fff; font-size: 11px; padding: 0 4px; }
@@ -121,7 +121,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.t td, table.t th { padding: 8px 6px; border-top: 1px solid rgba(0,0,0,.06); text-align: left; vertical-align: top; }
 table.t th { border-top: none; color: #6b7280; font-size: 12px; text-transform: uppercase; }
 table.t .n { text-align: right; white-space: nowrap; }
-#toast { position: absolute; left: 50%; bottom: 26px; width: 420px; margin-left: -210px; padding: 12px 16px; border-radius: 14px; background: rgba(30,27,58,.94); color: #fff; font-size: 14px; text-align: center; z-index: 50; }
+#toast { position: absolute; left: 50%; bottom: 26px; width: 420px; margin-left: -210px; padding: 12px 16px; border-radius: 14px; background: rgba(30,27,58,.94); color: #fff; font-size: 15px; text-align: center; z-index: 50; -webkit-box-shadow: 0 10px 30px rgba(0,0,0,.3); box-shadow: 0 10px 30px rgba(0,0,0,.3); }
 @media (max-width: 800px) { .colL { width: 270px; } .colR { left: 270px; } }
 </style>
 <style id="brand"></style>
@@ -154,6 +154,15 @@ table.t .n { text-align: right; white-space: nowrap; }
           <div class="collist" id="chatlist"></div>
         </div>
         <div class="colR" id="chatpane"></div>
+      </div>
+    </div>
+    <div class="screen hide" id="s-correos">
+      <div class="cols">
+        <div class="colL">
+          <div class="colhead"><h2><button class="btn ghost small" data-act="mailreload" style="float:right;margin-top:-4px">Actualizar</button>Correos</h2><div class="seg" id="mailseg"><div data-act="mailfolder" data-v="inbox" class="on">Recibidos</div><div data-act="mailfolder" data-v="sent">Enviados</div></div></div>
+          <div class="collist" id="maillist"></div>
+        </div>
+        <div class="colR"><div class="detail" id="mailpane"></div></div>
       </div>
     </div>
     <div class="screen hide" id="s-clientes">
@@ -236,6 +245,7 @@ table.t .n { text-align: right; white-space: nowrap; }
     return out + esc(text.slice(last));
   }
   var ICONS = {
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
     chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18.5 14.5A6.5 6.5 0 0 1 21.5 20"/>',
@@ -248,10 +258,39 @@ table.t .n { text-align: right; white-space: nowrap; }
   function icon(name, cls) { return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24">' + ICONS[name] + '</svg>'; }
 
   var toastTimer = null;
-  function toast(text) {
+  function toast(text, act, v) {
     var t = $('toast'); t.innerHTML = esc(text); show(t, true);
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { show(t, false); }, 4500);
+    if (act) { t.setAttribute('data-act', act); t.setAttribute('data-v', v || ''); } else { t.removeAttribute('data-act'); t.removeAttribute('data-v'); }
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { show(t, false); }, act ? 12000 : 4500);
   }
+
+  /* ── Avisos con la aplicación abierta (este iPad no admite avisos con la aplicación cerrada) ── */
+  var AC = window.AudioContext || window.webkitAudioContext, actx = null;
+  function unlockSound() {
+    // Safari solo deja sonar después de un toque: se prepara el sonido en el primero.
+    try {
+      if (!AC) return;
+      if (!actx) actx = new AC();
+      if (actx.state === 'suspended' && actx.resume) actx.resume();
+      var b = actx.createBufferSource(); b.buffer = actx.createBuffer(1, 1, 22050); b.connect(actx.destination);
+      if (b.start) b.start(0); else b.noteOn(0);
+    } catch (e) {}
+  }
+  document.addEventListener('touchend', unlockSound, false);
+  document.addEventListener('click', unlockSound, false);
+  function tone(freq, at, len) {
+    var o = actx.createOscillator(), g = actx.createGain ? actx.createGain() : actx.createGainNode();
+    o.type = 'sine'; o.frequency.value = freq; g.gain.value = 0.25; o.connect(g); g.connect(actx.destination);
+    var t0 = actx.currentTime + at;
+    if (o.start) { o.start(t0); o.stop(t0 + len); } else { o.noteOn(t0); o.noteOff(t0 + len); }
+  }
+  function beep() { try { if (actx) { tone(880, 0, 0.16); tone(1175, 0.2, 0.22); } } catch (e) {} }
+  var pendingNotes = 0;
+  function notify(text, act, v) {
+    toast(text, act, v); beep();
+    pendingNotes++; document.title = '(' + pendingNotes + ') factuIGN';
+  }
+  function clearNotes() { pendingNotes = 0; document.title = 'factuIGN'; }
 
   /* ── Sesión y peticiones ─────────────────────────────────── */
   var KEY = 'factuign-ipad';
@@ -265,7 +304,7 @@ table.t .n { text-align: right; white-space: nowrap; }
     x.setRequestHeader('Accept', 'application/json');
     if (body !== null && body !== undefined) x.setRequestHeader('Content-Type', 'application/json');
     if (token) x.setRequestHeader('Authorization', 'Bearer ' + token);
-    x.timeout = 30000;
+    x.timeout = 70000;
     x.onreadystatechange = function () {
       if (x.readyState !== 4) return;
       var data = null;
@@ -328,6 +367,7 @@ table.t .n { text-align: right; white-space: nowrap; }
   var TABS = [
     { id: 'inicio', label: 'Inicio', icon: 'home' },
     { id: 'chats', label: 'Chats', icon: 'chat' },
+    { id: 'correos', label: 'Correos', icon: 'mail' },
     { id: 'clientes', label: 'Clientes', icon: 'users' },
     { id: 'facturas', label: 'Facturas', icon: 'file' },
     { id: 'costes', label: 'Costes', icon: 'coins' }
@@ -348,6 +388,7 @@ table.t .n { text-align: right; white-space: nowrap; }
     for (var i = 0; i < TABS.length; i++) show($('s-' + TABS[i].id), TABS[i].id === id);
     if (id === 'inicio') loadInicio();
     if (id === 'chats') loadChats(true);
+    if (id === 'correos') { if (!mail.loaded) loadMail(); }
     if (id === 'clientes') { if (!clients.loaded) loadClients(); }
     if (id === 'facturas') { if (!inv.loaded) loadInvoices(); }
     if (id === 'costes') loadCostes();
@@ -420,7 +461,7 @@ table.t .n { text-align: right; white-space: nowrap; }
   }
 
   /* ── Chats ───────────────────────────────────────────────── */
-  var chats = { list: [], open: null, msgs: [], sig: '', q: '', sending: false };
+  var chats = { list: [], open: null, msgs: [], sig: '', q: '', sending: false, seen: null };
   function convName(c) {
     if (c.client && c.client.name) return c.client.name;
     if (c.contact_data && c.contact_data.name) return c.contact_data.name;
@@ -434,8 +475,16 @@ table.t .n { text-align: right; white-space: nowrap; }
     api('GET', '/whatsapp-inbox/conversations', null, function (e, d) {
       if (e) { if (!chats.list.length) $('chatlist').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
       chats.list = d || [];
+      var seen = {}, fresh = null, freshN = 0;
+      for (var k = 0; k < chats.list.length; k++) {
+        var cv = chats.list[k], n = Number(cv.unread_count) || 0;
+        seen[cv.id] = n;
+        if (chats.seen && n > (chats.seen[cv.id] || 0) && !(tab === 'chats' && chats.open === cv.id)) { freshN++; if (!fresh) fresh = cv; }
+      }
+      chats.seen = seen;
+      if (fresh) notify(freshN > 1 ? 'Mensajes nuevos en ' + freshN + ' conversaciones' : 'Mensaje nuevo de ' + convName(fresh) + (fresh.last_message ? ': ' + String(fresh.last_message).slice(0, 90) : ''), freshN > 1 ? 'tab' : 'openconv', freshN > 1 ? 'chats' : fresh.id);
       var u = 0;
-      for (var i = 0; i < chats.list.length; i++) if (!chats.open || chats.list[i].id !== chats.open) u += Number(chats.list[i].unread_count) || 0;
+      for (var i = 0; i < chats.list.length; i++) if (!(tab === 'chats' && chats.list[i].id === chats.open)) u += Number(chats.list[i].unread_count) || 0;
       if (u !== unread) { unread = u; drawRail(); }
       drawChatList();
       if (tab === 'chats' && !chats.open) drawChatPane();
@@ -529,6 +578,136 @@ table.t .n { text-align: right; white-space: nowrap; }
     });
   }
   $('chatq').oninput = function () { chats.q = this.value; drawChatList(); };
+
+  /* ── Correos ─────────────────────────────────────────────── */
+  var mail = { folder: 'inbox', list: [], loaded: false, open: null, data: null, busy: false, top: null };
+  /** Mira si ha entrado correo nuevo (cada pocos minutos, con la aplicación abierta). */
+  function checkMail() {
+    api('GET', '/email-inbox/mailbox?folder=inbox&limit=10', null, function (e, d) {
+      if (e || !d || !d.messages) return;
+      var top = 0, first = null;
+      for (var i = 0; i < d.messages.length; i++) if (Number(d.messages[i].uid) > top) { top = Number(d.messages[i].uid); first = d.messages[i]; }
+      if (mail.top !== null && top > mail.top && first) {
+        notify('Correo nuevo de ' + addrNames(first.from) + ': ' + String(first.subject || '(sin asunto)').slice(0, 90), 'tab', 'correos');
+        if (mail.folder === 'inbox' && !mail.open) { if (tab === 'correos') loadMail(); else mail.loaded = false; }
+      }
+      mail.top = top;
+    });
+  }
+  function addrNames(l) {
+    var out = [];
+    for (var i = 0; l && i < l.length; i++) out.push(l[i].name || l[i].address);
+    return out.join(', ') || '(desconocido)';
+  }
+  function addrFull(l, onlyAddress) {
+    var out = [];
+    for (var i = 0; l && i < l.length; i++) out.push(l[i].name && !onlyAddress ? l[i].name + ' <' + l[i].address + '>' : l[i].address);
+    return out.join(', ');
+  }
+  function findMail(uid) { for (var i = 0; i < mail.list.length; i++) if (String(mail.list[i].uid) === String(uid)) return mail.list[i]; return null; }
+  function loadMail() {
+    var folder = mail.folder;
+    $('maillist').innerHTML = '<div class="load">Leyendo el buzón…</div>';
+    api('GET', '/email-inbox/mailbox?folder=' + folder + '&limit=80', null, function (e, d) {
+      if (mail.folder !== folder) return;
+      if (e) { $('maillist').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+      mail.loaded = true; mail.list = (d && d.messages) || []; mail.open = null; mail.data = null; drawMail();
+      $('mailpane').innerHTML = '<div class="empty" style="padding-top:110px">Elige un correo de la lista.</div>';
+    });
+  }
+  function drawMail() {
+    var h = '';
+    for (var i = 0; i < mail.list.length; i++) {
+      var m = mail.list[i];
+      h += '<div class="li' + (String(m.uid) === String(mail.open) ? ' on' : '') + '" data-act="mail" data-v="' + esc(m.uid) + '">'
+        + '<div class="t cut"' + (m.unread ? '' : ' style="font-weight:500"') + '><span class="when">' + esc(shortWhen(m.date)) + '</span>' + esc(addrNames(mail.folder === 'sent' ? m.to : m.from)) + '</div>'
+        + '<div class="s cut">' + (m.client ? '<span class="tag">Cliente</span>' : '') + (m.draft === 'ready' ? '<span class="tag amber">Borrador listo</span>' : m.draft === 'sent' ? '<span class="tag green">Respondido</span>' : '')
+        + esc(m.subject || '(sin asunto)') + '</div></div>';
+    }
+    $('maillist').innerHTML = h || '<div class="empty">No hay correos.</div>';
+  }
+  function mailNote(text, ok) { var n = $('mailnote'); if (n) { n.innerHTML = esc(text); n.style.color = ok ? '#047857' : '#b91c1c'; } }
+  function mailBusy(yes) {
+    mail.busy = yes;
+    var ids = ['maildraftbtn', 'mailsendbtn'];
+    for (var i = 0; i < ids.length; i++) if ($(ids[i])) $(ids[i]).disabled = yes;
+  }
+  function drawReply() {
+    var box = $('mailreply'); if (!box) return;
+    var d = mail.data && mail.data.draft;
+    box.innerHTML = '<div class="card"><h3>' + (d && d.sent_at ? 'Respuesta enviada' : d ? 'Borrador de respuesta' : 'Responder')
+      + '<button class="btn ghost small" id="maildraftbtn" data-act="maildraft" style="float:right;margin-top:-6px">' + (d ? 'Volver a preparar' : 'Preparar borrador') + '</button></h3>'
+      + '<textarea class="inp" id="mailtext" rows="' + (d ? 11 : 5) + '" placeholder="Escribe aquí tu respuesta, o pulsa «Preparar borrador»." style="resize:none;line-height:1.45"></textarea>'
+      + '<div style="margin-top:12px"><button class="btn" id="mailsendbtn" data-act="mailsend">Enviar respuesta</button> <span class="small muted">Sale desde tu buzón, con tu firma.</span></div>'
+      + '<div class="small" id="mailnote" style="margin-top:8px"></div></div>';
+    $('mailtext').value = d ? d.text || '' : '';
+  }
+  function openMail(uid) {
+    var m = findMail(uid); if (!m) return;
+    mail.open = m.uid; mail.data = null; mail.busy = false; drawMail();
+    var folder = mail.folder;
+    var h = '<div class="head"><div class="right"><button class="btn ghost small" data-act="maildel" style="color:#b91c1c">Borrar</button></div><h2 style="font-size:20px;display:block;margin-right:90px;word-wrap:break-word">' + esc(m.subject || '(sin asunto)') + '</h2>'
+      + '<div class="sub" style="word-wrap:break-word">De: ' + esc(addrFull(m.from)) + '<br>Para: ' + esc(addrFull(m.to, true)) + '<br>' + esc(longDate(m.date) + ' · ' + (parseDate(m.date) ? hhmm(parseDate(m.date)) : ''))
+      + (m.client ? ' <span class="tag" style="margin-left:6px">Cliente: ' + esc(m.client.name) + '</span>' : '') + '</div></div>'
+      + '<div class="card" id="mailbody"><div class="load">Abriendo el correo…</div></div><div id="mailreply"></div>';
+    $('mailpane').innerHTML = h; $('mailpane').scrollTop = 0;
+    api('GET', '/email-inbox/message?folder=' + folder + '&uid=' + encodeURIComponent(m.uid), null, function (e, d) {
+      if (String(mail.open) !== String(m.uid) || mail.folder !== folder || !$('mailbody')) return;
+      if (e) { $('mailbody').innerHTML = '<span style="color:#b91c1c">' + esc(e.message) + '</span>'; return; }
+      mail.data = d || {};
+      var b = '<div style="white-space:pre-wrap;word-wrap:break-word;line-height:1.5">' + (d && d.text ? linkify(String(d.text)) : '(Este correo no tiene texto)') + '</div>';
+      var at = (d && d.attachments) || [];
+      if (at.length) {
+        b += '<div style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(0,0,0,.06)"><b class="small">Adjuntos</b>';
+        for (var i = 0; i < at.length; i++) b += '<div class="small">' + esc(at[i].name) + ' <span class="muted">(' + Math.max(1, Math.round((at[i].size || 0) / 1024)) + ' KB)</span></div>';
+        b += '<div class="small muted">Los archivos están en tu buzón; aquí solo se ve el nombre.</div></div>';
+      }
+      $('mailbody').innerHTML = b;
+      if (folder === 'inbox') drawReply();
+    });
+  }
+  function mailDraft() {
+    var m = findMail(mail.open); if (!m || !mail.data || mail.busy) return;
+    var had = !!mail.data.draft;
+    if (($('mailtext').value.replace(/\s+/g, '') || had) && !window.confirm('Se va a escribir un borrador nuevo y se perderá el texto actual. ¿Seguir?')) return;
+    mailBusy(true); mailNote('Preparando el borrador… puede tardar medio minuto.', true);
+    api('POST', '/email-inbox/draft', { uid: m.uid, force: had }, function (e, r) {
+      if (String(mail.open) !== String(m.uid)) return;
+      mailBusy(false);
+      if (e) { mailNote(e.message, false); return; }
+      if (r && r.draft) { mail.data.draft = r.draft; m.draft = 'ready'; drawMail(); drawReply(); }
+      else mailNote((r && r.skipped) || 'No se ha podido preparar el borrador.', false);
+    });
+  }
+  function mailSend() {
+    var m = findMail(mail.open); if (!m || !mail.data || mail.busy) return;
+    var text = $('mailtext').value.replace(/^\s+|\s+$/g, '');
+    if (!text) { mailNote('Escribe la respuesta antes de enviar.', false); return; }
+    var gaps = text.match(/\[[^\]\n]{2,60}\]/g) || [];
+    if (gaps.length) { mailNote('Quedan datos por completar entre corchetes: ' + gaps.slice(0, 4).join(' ') + '. Complétalos o bórralos antes de enviar.', false); return; }
+    var to = mail.data.reply_to || (m.from && m.from[0] && m.from[0].address) || 'el remitente';
+    if (!window.confirm('Se va a enviar este correo a ' + to + '. ¿Enviar?')) return;
+    mailBusy(true); mailNote('Enviando…', true);
+    api('POST', '/email-inbox/reply', { uid: m.uid, text: text }, function (e, r) {
+      if (String(mail.open) !== String(m.uid)) { if (e) toast('No se ha enviado el correo: ' + e.message); else toast('Correo enviado.'); return; }
+      mailBusy(false);
+      if (e) { mailNote('No se ha enviado: ' + e.message, false); return; }
+      m.draft = 'sent'; drawMail();
+      mailNote('Enviado a ' + ((r && r.to) || to) + (r && r.archived ? ' y guardado en Enviados.' : '.'), true);
+    });
+  }
+  function mailDelete() {
+    var m = findMail(mail.open); if (!m) return;
+    if (!window.confirm('¿Borrar este correo? Se mueve a la papelera de tu buzón.')) return;
+    api('DELETE', '/email-inbox/message?folder=' + mail.folder + '&uid=' + encodeURIComponent(m.uid), null, function (e) {
+      if (e) { toast('No se ha podido borrar: ' + e.message); return; }
+      var rest = [];
+      for (var i = 0; i < mail.list.length; i++) if (mail.list[i] !== m) rest.push(mail.list[i]);
+      mail.list = rest;
+      if (String(mail.open) === String(m.uid)) { mail.open = null; mail.data = null; $('mailpane').innerHTML = '<div class="empty" style="padding-top:110px">Correo borrado.</div>'; }
+      drawMail();
+    });
+  }
 
   /* ── Clientes ────────────────────────────────────────────── */
   var clients = { list: [], loaded: false, open: null, timer: null };
@@ -699,6 +878,8 @@ table.t .n { text-align: right; white-space: nowrap; }
     while (el && el !== document.body && !(el.getAttribute && el.getAttribute('data-act'))) el = el.parentNode;
     if (!el || el === document.body || !el.getAttribute) return;
     var act = el.getAttribute('data-act'), v = el.getAttribute('data-v');
+    clearNotes();
+    if (el.id === 'toast') show(el, false);
     if (act === 'tab') go(v);
     else if (act === 'logout') { if (window.confirm('¿Cerrar la sesión en este iPad?')) logout(); }
     else if (act === 'reload') { if (tab === 'inicio') loadInicio(); else if (tab === 'costes') loadCostes(); }
@@ -707,6 +888,18 @@ table.t .n { text-align: right; white-space: nowrap; }
     else if (act === 'send') sendMsg();
     else if (act === 'agent') toggleAgent();
     else if (act === 'client') openClient(v);
+    else if (act === 'mail') openMail(v);
+    else if (act === 'mailreload') loadMail();
+    else if (act === 'maildraft') mailDraft();
+    else if (act === 'mailsend') mailSend();
+    else if (act === 'maildel') mailDelete();
+    else if (act === 'mailfolder') {
+      if (mail.folder === v) return;
+      mail.folder = v;
+      var mk = $('mailseg').children;
+      for (var q = 0; q < mk.length; q++) mk[q].className = mk[q].getAttribute('data-v') === v ? 'on' : '';
+      loadMail();
+    }
     else if (act === 'inv') openInvoice(v);
     else if (act === 'invtype') {
       if (inv.type === v) return;
@@ -735,6 +928,8 @@ table.t .n { text-align: right; white-space: nowrap; }
     timers.push(setInterval(function () { if (session && !document.hidden) loadChats(false); }, 20000));
     timers.push(setInterval(function () { if (session && !document.hidden && tab === 'chats' && chats.open) loadMsgs(); }, 8000));
     timers.push(setInterval(function () { if (session && !document.hidden && tab === 'inicio') loadInicio(); }, 120000));
+    chats.seen = null; mail.top = null; checkMail();
+    timers.push(setInterval(function () { if (session && !document.hidden) checkMail(); }, 240000));
   }
   if (session && session.access_token) {
     // Se comprueba que la sesión guardada sigue valiendo antes de enseñar nada.
