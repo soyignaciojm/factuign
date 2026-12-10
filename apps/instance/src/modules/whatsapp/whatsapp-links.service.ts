@@ -17,7 +17,7 @@ export interface WhatsappLink {
 }
 
 /** Origen de una conversación: el enlace por el que entró y, si los había, sus parámetros UTM. */
-export interface LinkOrigin { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; via: 'marker' | 'click' | 'text'; }
+export interface LinkOrigin { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; privacy_at?: string; via: 'marker' | 'click' | 'text'; }
 
 interface PendingClick { slug: string; text: string; at: number; utm: Record<string, string>; }
 

@@ -50,7 +50,7 @@ interface Conversation {
 
 /** Datos que el contacto ha ido dando en la conversación, antes de convertirlo en cliente. */
 interface ContactData { name?: string; email?: string; company?: string; city?: string; address?: string; interest?: string; business?: string; need?: string; tools?: string; volume?: string; urgency?: string; budget?: string; notes?: string; pipeline?: string; _updated_at?: string; _lead_at?: string;
-  origin?: { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; at?: string } | null; }
+  origin?: { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; privacy_at?: string; at?: string } | null; }
 interface PipelineOpt { key: string; label: string; tag: string; when: string; }
 
 /** Nombre a mostrar: el del cliente, si no el que ha dicho en el chat, y si no el teléfono. */
@@ -494,6 +494,7 @@ function OriginBlock({ origin }: { origin: ContactData['origin'] }) {
       <p className="text-sm text-gray-800">{origin.label}</p>
       {utm && <p className="text-xs text-gray-400 break-words">{utm}</p>}
       {origin.at && <p className="text-[11px] text-gray-400">Entró el {formatDateTime(origin.at)}</p>}
+      {origin.privacy_at && <p className="text-[11px] text-emerald-700">Aceptó la política de privacidad el {formatDateTime(origin.privacy_at)}</p>}
     </div>
   );
 }
