@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import axios from 'axios';
-import { askGoogle, googleModel } from '../whatsapp/agent-google';
+import { askGoogle, googleError, googleModel } from '../whatsapp/agent-google';
 import { writeFileSync, readFileSync, existsSync, renameSync } from 'fs';
 import { join, resolve } from 'path';
 import { applyEnvVars } from './env-file.util';
@@ -231,8 +231,7 @@ export class AdminConfigService {
       const text = String(res.data?.choices?.[0]?.message?.content ?? '').trim();
       return text ? { ok: true, model: res.data?.model ?? await googleModel(key) } : { ok: false, error: 'Google ha respondido vacío.' };
     } catch (e: any) {
-      const d = e.response?.data;
-      return { ok: false, error: String((Array.isArray(d) ? d[0]?.error?.message : d?.error?.message) ?? e.message).slice(0, 300) };
+      return { ok: false, error: googleError(e) };
     }
   }
 

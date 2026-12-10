@@ -1,5 +1,5 @@
 import { agentModels, askAgentModels, forgetModelFailures, usableAnswer, noCredit, AGENT_MODEL, AGENT_FALLBACKS, GOOGLE_AGENT, MODEL_REST_MS } from '../agent-model.util';
-import { googleBody, pickGoogleModel } from '../agent-google';
+import { googleBody, pickGoogleModel, rankGoogleModels } from '../agent-google';
 import { creditBalance, openaiSpent } from '../../costs/costs.util';
 
 const ok = (text = 'Hola') => ({ data: { choices: [{ message: { content: text } }] } });
@@ -97,6 +97,8 @@ describe('modelo del agente: fijo y con reserva', () => {
     expect(pickGoogleModel(['models/gemini-3-flash', 'models/gemini-2.5-flash'])).toBe('gemini-3-flash');
     expect(pickGoogleModel(['models/gemini-3-flash-preview', 'models/text-embedding-004'])).toBe('gemini-3-flash-preview');
     expect(pickGoogleModel([])).toBe('gemini-2.5-flash');
+    // Detrás del mejor quedan los siguientes, por si el más nuevo está saturado.
+    expect(rankGoogleModels(['models/gemini-3.8-flash', 'models/gemini-flash-latest', 'models/gemini-omni-1.2-flash', 'models/gemini-3.7-flash', 'models/gemini-2.5-flash', 'models/gemini-3.5-flash-lite', 'models/gemini-3-flash-preview'])).toEqual(['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-2.5-flash', 'gemini-3-flash-preview']);
     const b = googleBody({ model: 'x', messages: [{ role: 'system', content: 'A' }, { role: 'system', content: 'B' }, { role: 'user', content: 'Hola' }], max_completion_tokens: 200, tools: [1] }, 'gemini-3-flash');
     expect(b.messages).toEqual([{ role: 'system', content: 'A\n\nB' }, { role: 'user', content: 'Hola' }]);
     expect(b.max_tokens).toBe(1700);

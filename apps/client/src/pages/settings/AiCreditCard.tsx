@@ -55,10 +55,18 @@ export default function AiCreditCard({ google, onSaved }: { google?: { configure
   });
   const gsave = useMutation({
     mutationFn: async () => {
-      if (gkey.trim()) await api.post('/admin/config/google-ai', { api_key: gkey.trim() });
-      return api.post('/admin/config/test/google-ai', {}).then(r => r.data as { ok: boolean; model?: string; error?: string });
+      const saved = !!gkey.trim();
+      if (saved) await api.post('/admin/config/google-ai', { api_key: gkey.trim() });
+      const test = await api.post('/admin/config/test/google-ai', {}).then(r => r.data as { ok: boolean; model?: string; error?: string });
+      return { ...test, saved };
     },
-    onSuccess: r => { setGkey(''); setGnote(r.ok ? { ok: true, text: 'Funciona: Google ha contestado a la prueba.' } : { ok: false, text: r.error ?? 'Google no ha contestado.' }); qc.invalidateQueries({ queryKey: ['ai-credit'] }); onSaved?.(); },
+    onSuccess: r => {
+      setGkey('');
+      // Guardar y probar son dos cosas: la clave queda guardada aunque la prueba no salga.
+      const pre = r.saved ? 'Clave guardada. ' : '';
+      setGnote(r.ok ? { ok: true, text: `${pre}Funciona: Google ha contestado a la prueba.` } : { ok: false, text: `${pre}La prueba no ha salido: ${r.error ?? 'Google no ha contestado.'}` });
+      qc.invalidateQueries({ queryKey: ['ai-credit'] }); onSaved?.();
+    },
     onError: e => setGnote({ ok: false, text: errorText(e) }),
   });
   if (isLoading || !data) return null;
