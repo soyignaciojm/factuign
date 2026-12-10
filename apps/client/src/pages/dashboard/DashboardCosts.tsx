@@ -74,6 +74,7 @@ export default function DashboardCosts() {
           <p className="text-[11px] font-semibold text-gray-400 uppercase flex items-center gap-1"><Wallet size={11}/> Saldo en YCloud</p>
           <p className="text-lg font-bold text-gray-900" style={{ fontFamily: 'DM Mono, monospace' }}>{data.ycloud ? money(data.ycloud.amount, data.ycloud.currency) : '—'}</p>
           <p className="text-[11px] text-gray-500">{data.ycloud ? 'crédito disponible' : 'no se ha podido consultar'}</p>
+          <a href="https://www.ycloud.com/console/#/app/billing/buyCredits" target="_blank" rel="noreferrer" className="text-[11px] font-semibold hover:underline" style={{ color: 'var(--primary)' }}>Añadir crédito en YCloud</a>
         </div>
       </div>
 

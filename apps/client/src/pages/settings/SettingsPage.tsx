@@ -447,7 +447,7 @@ function YCloudSetupGuide() {
             </div>
           </div>
           <p className="text-xs text-gray-500 flex items-center gap-1.5">
-            <ExternalLink size={12}/> Panel de YCloud: <a href="https://www.ycloud.com/app" target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">ycloud.com/app</a>
+            <ExternalLink size={12}/> Panel de YCloud: <a href="https://www.ycloud.com/console/" target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">ycloud.com/console</a>
           </p>
         </div>
       )}
@@ -529,6 +529,7 @@ function IntegrationsSection() {
         </Card>
         <Card title="YCloud (WhatsApp)" configured={status?.ycloud?.configured} preview={status?.ycloud?.key_preview} testKey="ycloud" testEp="/admin/config/test/ycloud">
           <YCloudSetupGuide />
+          <p className="text-xs mb-2"><a href="https://www.ycloud.com/console/#/app/billing/buyCredits" target="_blank" rel="noreferrer" className="font-semibold hover:underline inline-flex items-center gap-1" style={{ color: 'var(--primary)' }}><ExternalLink size={12}/> Añadir crédito en YCloud</a></p>
           <form onSubmit={yF.handleSubmit(d => saveSection('/admin/config/ycloud', d, 'ycloud'))} className="space-y-2">
             <div><label className="label">API Key</label><input {...yF.register('api_key')} type="password" className="input"/></div>
             <div><label className="label">Número WhatsApp</label><input {...yF.register('phone_number_id')} className="input" placeholder="+34600000000"/></div>

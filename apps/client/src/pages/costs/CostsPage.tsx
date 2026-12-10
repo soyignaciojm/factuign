@@ -172,7 +172,7 @@ export default function CostsPage() {
                   <tr className="border-t border-gray-100"><td className="py-2 pl-4 text-gray-600">Plantillas</td><td className="py-2 text-right text-gray-800">{data.messages.templates}</td></tr>
                   <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">En el chat de la web</td><td className="py-2 text-right text-gray-800">{data.messages.web}</td></tr>
                   <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Recibidos de clientes</td><td className="py-2 text-right text-gray-800">{data.messages.received}</td></tr>
-                  <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Saldo en YCloud</td><td className="py-2 text-right text-gray-800">{data.ycloud ? money(data.ycloud.amount, data.ycloud.currency) : '—'}</td></tr>
+                  <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Saldo en YCloud <a href="https://www.ycloud.com/console/#/app/billing/buyCredits" target="_blank" rel="noreferrer" className="ml-2 text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>Añadir crédito</a></td><td className="py-2 text-right text-gray-800">{data.ycloud ? money(data.ycloud.amount, data.ycloud.currency) : '—'}</td></tr>
                 </tbody></table>
               ) : <p className="text-xs text-gray-400">No se han podido contar.</p>}
               <p className="text-xs text-gray-400 mt-3">«Cobrado por YCloud» es lo que YCloud comunica que cobra por cada mensaje entregado; los que marca como gratuitos (hasta ahora, las respuestas dentro de las 24 horas) no suman. No incluye la cuota de tu plan de YCloud, si la tienes.</p>
