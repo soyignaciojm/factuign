@@ -11,7 +11,23 @@ export function agentModels(): string[] {
   // En una instalación en marcha el modelo es siempre el fijo: la variable solo cuenta en pruebas.
   const test = process.env.NODE_ENV === 'production' ? '' : (process.env.WHATSAPP_AGENT_MODEL || '').trim();
   const first = test || AGENT_MODEL;
-  return [first, ...AGENT_FALLBACKS.filter(m => m !== first)];
+  // Con clave de Google guardada, su modelo queda el último: contesta cuando OpenAI no puede.
+  const google = (process.env.GOOGLE_AI_API_KEY || '').trim() ? [GOOGLE_AGENT] : [];
+  return [first, ...AGENT_FALLBACKS.filter(m => m !== first), ...google];
+}
+
+/** Nombre interno de la IA de apoyo de Google (el modelo real lo elige `agent-google.ts`). */
+export const GOOGLE_AGENT = 'google:apoyo';
+export function isGoogleAgent(model: string): boolean { return model.startsWith('google:'); }
+
+/** La cuenta de OpenAI se ha quedado sin crédito (o tiene el pago parado): no sirve probar otro modelo suyo. */
+export function noCredit(err: any): boolean {
+  const e = err?.response?.data?.error;
+  return /insufficient_quota|credit_balance_exhausted|billing_not_active|billing_hard_limit_reached|account_deactivated/.test(`${e?.code ?? ''} ${e?.type ?? ''}`);
+}
+/** Por qué no puede contestar un proveedor entero: sin crédito o con la clave mal. */
+export function providerDown(err: any): 'credit' | 'key' | '' {
+  return noCredit(err) ? 'credit' : Number(err?.response?.status) === 401 ? 'key' : '';
 }
 
 /** Tiempo que se deja de lado un modelo que acaba de fallar, para no hacer esperar a cada cliente por él. */
@@ -42,7 +58,7 @@ export function passingFailure(err: any): boolean {
  */
 export async function askAgentModels<T = any>(
   ask: (model: string) => Promise<T>,
-  o: { models?: string[]; now?: () => number; wait?: (ms: number) => Promise<void>; warn?: (text: string) => void } = {},
+  o: { models?: string[]; now?: () => number; wait?: (ms: number) => Promise<void>; warn?: (text: string) => void; down?: (why: 'credit' | 'key', reason: string) => void } = {},
 ): Promise<{ res: T; model: string } | { res: null; model: null; reason: string }> {
   const now = o.now ?? Date.now, wait = o.wait ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
   const all = o.models ?? agentModels();
@@ -50,7 +66,10 @@ export async function askAgentModels<T = any>(
   // Los que están descansando quedan como último recurso: mejor intentarlo que no contestar.
   const order = [...awake, ...all.filter(m => !awake.includes(m))];
   let reason = 'sin respuesta';
+  let openaiDown = false;
   for (const model of order) {
+    // Sin crédito o con la clave mal, los demás modelos de OpenAI fallarían igual: se pasa directamente al apoyo.
+    if (openaiDown && !isGoogleAgent(model)) { resting.set(model, now() + MODEL_REST_MS); continue; }
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await ask(model);
@@ -59,6 +78,8 @@ export async function askAgentModels<T = any>(
         break;
       } catch (err: any) {
         reason = String(err?.response?.data?.error?.message ?? err?.response?.status ?? err?.code ?? err?.message ?? 'error').replace(/sk-[\w*-]+/g, 'sk-…').slice(0, 200);
+        const why = isGoogleAgent(model) ? '' : providerDown(err);
+        if (why) { openaiDown = true; o.down?.(why, reason); break; }
         if (attempt === 0 && passingFailure(err)) { await wait(1200); continue; }
         break;
       }

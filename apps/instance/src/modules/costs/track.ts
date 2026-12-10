@@ -24,3 +24,11 @@ export function setCostSink(fn: ((e: AiCostEvent) => void) | null) { sink = fn; 
 export function trackAi(e: AiCostEvent): void {
   try { sink?.(e); } catch { /* el control de costes nunca rompe una respuesta */ }
 }
+
+/** OpenAI no puede contestar por falta de crédito o por la clave: `backup` dice si ha contestado la IA de apoyo. */
+export interface AiDownEvent { why: 'credit' | 'key'; reason: string; backup: boolean }
+let downSink: ((e: AiDownEvent) => void) | null = null;
+export function setAiDownSink(fn: ((e: AiDownEvent) => void) | null) { downSink = fn; }
+export function reportAiDown(e: AiDownEvent): void {
+  try { downSink?.(e); } catch { /* un aviso nunca rompe una respuesta */ }
+}

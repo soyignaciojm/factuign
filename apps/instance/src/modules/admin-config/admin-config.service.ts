@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import axios from 'axios';
+import { askGoogle, googleError, googleModel } from '../whatsapp/agent-google';
 import { writeFileSync, readFileSync, existsSync, renameSync } from 'fs';
 import { join, resolve } from 'path';
 import { applyEnvVars } from './env-file.util';
@@ -52,6 +53,10 @@ export class AdminConfigService {
       openai: {
         configured:  !!g('OPENAI_API_KEY'),
         key_preview: this.preview(g('OPENAI_API_KEY')),
+      },
+      google_ai: {
+        configured:  !!g('GOOGLE_AI_API_KEY'),
+        key_preview: this.preview(g('GOOGLE_AI_API_KEY')),
       },
       google_calendar: {
         configured:   !!g('GOOGLE_OAUTH_CLIENT_ID') && !!g('GOOGLE_OAUTH_CLIENT_SECRET'),
@@ -208,6 +213,26 @@ export class AdminConfigService {
     if (dto.instructions !== undefined) vars.AI_REPORT_INSTRUCTIONS = dto.instructions;
     await this.updateEnvVars(vars);
     return { ok: true };
+  }
+
+  async saveGoogleAiConfig(dto: { api_key?: string }) {
+    const vars: Record<string, string> = {};
+    if (dto.api_key) vars.GOOGLE_AI_API_KEY = dto.api_key.trim();
+    await this.updateEnvVars(vars);
+    return { ok: true, message: 'IA de apoyo de Google guardada' };
+  }
+
+  /** Prueba de verdad: pide una respuesta corta al modelo que usaría el agente. */
+  async testGoogleAi(apiKey?: string): Promise<{ ok: boolean; model?: string; error?: string }> {
+    const key = (apiKey || process.env.GOOGLE_AI_API_KEY || this.config.get<string>('GOOGLE_AI_API_KEY') || '').trim();
+    if (!key) return { ok: false, error: 'No hay clave guardada. Guarda la clave primero.' };
+    try {
+      const res = await askGoogle(model => ({ model, messages: [{ role: 'system', content: 'Responde solo: vale' }, { role: 'user', content: 'Hola' }], max_tokens: 20 }), key, 15000);
+      const text = String(res.data?.choices?.[0]?.message?.content ?? '').trim();
+      return text ? { ok: true, model: res.data?.model ?? await googleModel(key) } : { ok: false, error: 'Google ha respondido vacío.' };
+    } catch (e: any) {
+      return { ok: false, error: googleError(e) };
+    }
   }
 
   async testOpenAI(apiKey?: string): Promise<{ ok: boolean; model?: string; error?: string }> {

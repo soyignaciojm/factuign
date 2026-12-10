@@ -1,4 +1,5 @@
 import DashboardCosts from './DashboardCosts';
+import { AiCreditBar } from '@/pages/settings/AiCreditCard';
 import DashboardAgenda from './DashboardAgenda';
 import DashboardWhatsapp from './DashboardWhatsapp';
 import DashboardTickets from './DashboardTickets';
@@ -43,6 +44,7 @@ export default function DashboardPage() {
 
   return (
     <div className="p-6 space-y-6">
+      <AiCreditBar/>
       <div>
         <h1 className="text-xl font-bold text-gray-900">Dashboard</h1>
         <p className="text-sm text-gray-500 mt-0.5">Lo que tienes por delante y cómo va el negocio</p>

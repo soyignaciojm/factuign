@@ -55,6 +55,8 @@ export const envSchema = z.object({
   LICENSE_CHECK_INTERVAL_H: z.coerce.number().default(24),
   LICENSE_GRACE_PERIOD_H:   z.coerce.number().default(72),
   OPENAI_API_KEY: z.string().default(''),
+  // IA de apoyo de Google (Gemini): contesta el agente cuando OpenAI no puede.
+  GOOGLE_AI_API_KEY: z.string().default(''),
   // Modelo de OpenAI del agente de WhatsApp y del chat web (vacío = gpt-4o-mini)
   WHATSAPP_AGENT_MODEL: z.string().default(''),
   MCP_API_KEY: z.string().default(''),

@@ -31,3 +31,6 @@ apps/instance/email-drafts.json
 
 # enlaces a dependencias de otra carpeta
 node_modules
+
+# Datos de la instalación
+apps/instance/ai-credit.json
