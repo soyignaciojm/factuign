@@ -734,6 +734,26 @@ function McpSection() {
             </p>
           </Section>
 
+          <Section title="Otros programas (n8n y similares)" desc="Para los que no admiten una dirección con la clave dentro: la dirección va por un lado y la clave por otro.">
+            <div className="space-y-3">
+              <div>
+                <p className="label">Dirección del servidor</p>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 font-mono text-xs text-gray-700 break-all select-all">{data?.http_url ?? '— cargando… —'}</div>
+                  <CopyButton text={data?.http_url ?? ''}/>
+                </div>
+              </div>
+              <div>
+                <p className="label">Clave (en el programa suele llamarse «Bearer token» o «API key»)</p>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 font-mono text-xs text-gray-700 break-all select-all">{data?.api_key ? '•'.repeat(24) : '— cargando… —'}</div>
+                  <CopyButton text={data?.api_key ?? ''}/>
+                </div>
+              </div>
+              <p className="text-xs text-gray-500">Si el programa pide el tipo de conexión, elige «HTTP» (o «Streamable HTTP»). Si solo admite «SSE», usa <span className="font-mono">{data?.sse_plain_url ?? ''}</span> con la misma clave.</p>
+            </div>
+          </Section>
+
           {/* Pasos */}
           <Section title="Pasos para conectar" desc="Solo hay que hacerlo una vez">
             <ol className="space-y-3">
