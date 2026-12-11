@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import MeetTranscriptsCard from './MeetTranscriptsCard';
 import { Loader2, Save, CalendarClock, Check, Copy, ExternalLink, Link2, Unlink, ChevronDown, MapPin, Video, Users, BellRing } from 'lucide-react';
 
 interface GcalStatus { credentials_configured: boolean; connected: boolean; email: string | null; redirect_uri: string; }
@@ -291,6 +292,8 @@ export default function AgendaSection() {
           </div>
         </div>
       )}
+
+      {status.connected && <MeetTranscriptsCard/>}
 
       <p className="text-xs text-gray-400 flex items-center gap-1">
         <ExternalLink size={11}/> Para que el agente reserve citas, elige el objetivo "Reservar citas" en la pestaña Agente IA WhatsApp.

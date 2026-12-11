@@ -444,6 +444,30 @@ export class NotificationsService {
     this.logger.log(`Booking failed email → ${opts.to}`);
   }
 
+  /** Informe de reunión creado solo desde una transcripción de Meet (`ready`) o que no se ha podido crear (`failed`). */
+  async sendMeetReportEmail(opts: { to: string; primaryColor?: string; kind: 'ready' | 'failed'; title: string; client: string | null; summary: string; url: string }) {
+    if (!this.getTransporter() || !opts.to) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor ?? '#6366f1';
+    const ok = opts.kind === 'ready';
+    const client = !ok ? '' : opts.client
+      ? `<p style="margin:0 0 12px"><strong>Cliente:</strong> ${esc(opts.client)}</p>`
+      : `<p style="margin:0 0 12px;padding:12px 16px;background:#fffbeb;border-left:3px solid #b45309;border-radius:6px"><strong>Sin asociar a un cliente.</strong> No he podido saber con seguridad de quién es esta reunión: abre el informe, pulsa «Editar» y elige el cliente.</p>`;
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${ok ? color : '#b91c1c'};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">${ok ? 'Informe de reunión listo' : 'Informe de reunión sin crear'}</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(opts.title)}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 12px">${ok ? 'He recogido la transcripción de Google Meet y he preparado el informe. Al cliente no se le ha enviado nada: revísalo y envíalo tú cuando quieras.' : 'Había una transcripción de Google Meet y no he podido convertirla en informe. Puedes crearlo a mano pegando la transcripción.'}</p>
+  ${client}
+  ${opts.summary ? `<p style="margin:0 0 18px;padding:12px 16px;background:#f9fafb;border-left:3px solid ${ok ? color : '#b91c1c'};border-radius:6px">${esc(opts.summary)}</p>` : ''}
+  <a href="${esc(opts.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">${ok ? 'Abrir el informe' : 'Crear el informe a mano'}</a>
+</td></tr></table></body></html>`;
+    await this.send(opts.to, ok ? `Informe de reunión listo: ${opts.title}` : `Informe de reunión sin crear: ${opts.title}`, html, [], 'Ignacio Jiménez');
+    this.logger.log(`Meet report email (${opts.kind}) → ${opts.to}`);
+  }
+
   /** Crédito de OpenAI: se ha acabado (`out`), queda poco (`low`) o la clave no vale (`key`). */
   async sendAiCreditEmail(opts: { to: string; primaryColor?: string; kind: 'out' | 'low' | 'key'; balance?: number; reason?: string; backup: boolean; topupUrl: string; settingsUrl: string }) {
     if (!this.getTransporter() || !opts.to) return;

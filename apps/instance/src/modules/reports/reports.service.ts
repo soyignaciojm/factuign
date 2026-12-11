@@ -375,7 +375,13 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
     if (body.report) {
       // Los eventos ya creados en Google Calendar se conservan aunque el formulario no los envíe.
       const { data: prev } = await this.client.from('design_reports').select('full_analysis').eq('id', id).eq('tenant_id', tenantId).maybeSingle();
-      payload.full_analysis = { ...body.report, kind: 'meeting', calendar_events: (prev as any)?.full_analysis?.calendar_events ?? {} };
+      const before = (prev as any)?.full_analysis ?? {};
+      // Lo que no viene del formulario se conserva: eventos del calendario, envíos y el origen en Meet.
+      payload.full_analysis = {
+        ...body.report, kind: 'meeting', calendar_events: before.calendar_events ?? {},
+        ...(before.meet ? { meet: before.meet } : {}),
+        ...(before.sent && !(body.report as any).sent ? { sent: before.sent } : {}),
+      };
       payload.ai_summary = body.report.summary ?? '';
     }
     if (body.client_id !== undefined) payload.client_id = body.client_id || null;

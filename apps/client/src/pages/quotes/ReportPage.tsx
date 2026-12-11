@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { ArrowLeft, Sparkles, Loader2, Download, Pencil, Save, X, Plus, Trash2, Users, CalendarDays, Send, Check as CheckIcon } from 'lucide-react';
+import { ArrowLeft, Sparkles, Loader2, Download, Pencil, Save, X, Plus, Trash2, Users, CalendarDays, Send, Video, Check as CheckIcon } from 'lucide-react';
 
 interface MeetingReport {
   kind: 'meeting';
@@ -292,6 +292,7 @@ function ViewReport({ id }: { id: string }) {
               {data.client
                 ? <Link to={`/clients/${data.client.id}`} className="underline hover:text-gray-900">{data.client.name}</Link>
                 : <span className="text-amber-600">Sin cliente asociado (pulsa Editar para asignarlo)</span>}
+              {(r as any).meet?.auto && <span className="inline-flex items-center gap-1 ml-2 text-emerald-700"><Video size={13}/> Traído de Meet</span>}
             </p>
           </>
         )}

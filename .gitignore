@@ -36,3 +36,4 @@ node_modules
 dist-new.antes-*/
 apps/instance/agent-rules.json
 apps/instance/ai-credit.json
+apps/instance/meet-transcripts.json

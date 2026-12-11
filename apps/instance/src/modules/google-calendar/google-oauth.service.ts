@@ -17,6 +17,8 @@ export class GoogleOAuthService {
     'https://www.googleapis.com/auth/calendar.events',
     'https://www.googleapis.com/auth/calendar.readonly',
     'https://www.googleapis.com/auth/userinfo.email',
+    // Leer las reuniones de Meet terminadas y sus transcripciones (informes de reunión automáticos).
+    'https://www.googleapis.com/auth/meetings.space.readonly',
   ];
 
   constructor(
