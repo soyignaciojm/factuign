@@ -9,6 +9,7 @@ import BusinessSection from './BusinessSection';
 import PdfTemplateSection from './PdfTemplateSection';
 import AiKnowledgeSection from './AiKnowledgeSection';
 import AgentSettingsSection from './AgentSettingsSection';
+import AgentLabSection from './AgentLab';
 import AgendaSection from './AgendaSection';
 import ApiKeysSection from './ApiKeysSection';
 import WhatsappLinksSection from './WhatsappLinksSection';
@@ -880,7 +881,7 @@ export default function SettingsPage() {
         {tab === 'pdf'          && <PdfTemplateSection />}
         {tab === 'verifactu'    && <VerifactuSection/>}
         {tab === 'integrations' && <IntegrationsSection/>}
-        {tab === 'agent'        && <AgentSettingsSection/>}
+        {tab === 'agent'        && <><AgentSettingsSection/><AgentLabSection/></>}
         {tab === 'wa-links'     && <WhatsappLinksSection/>}
         {tab === 'webchat'      && <WebChatSection/>}
         {tab === 'agenda'       && <AgendaSection/>}

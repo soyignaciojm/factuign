@@ -3,7 +3,16 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Plus, Trash2, Loader2, Save, Check, AlertTriangle } from 'lucide-react';
 
-interface CallCase { key: string; label: string; when: string; }
+interface CallCase { key: string; label: string; when: string; active?: boolean; know?: string[]; questions?: string[]; tell?: string; fallback?: string; }
+const KNOW: { key: string; title: string }[] = [
+  { key: 'business', title: 'Su empresa y a qué se dedica' },
+  { key: 'need', title: 'Qué necesita o qué quiere conseguir' },
+  { key: 'tools', title: 'Cómo lo hacen hoy y qué herramientas usan' },
+  { key: 'volume', title: 'Cuántas personas son o qué volumen manejan' },
+  { key: 'urgency', title: 'Para cuándo lo quiere' },
+  { key: 'budget', title: 'Qué presupuesto maneja (se pregunta una vez)' },
+];
+const MAX_QUESTIONS = 5;
 interface Pipeline { key: string; label: string; tag: string; when: string; }
 interface Profile {
   signer_name: string; signer_role: string; show_photo: boolean; no_teach: string;
@@ -81,7 +90,8 @@ export default function BusinessSection() {
       <Block title="Cuándo se da videollamada" hint="El agente solo reserva videollamada contigo en estos casos, y antes recoge todos los datos. Para cualquier otra cosa responde él o te pasa nota.">
         <div className="space-y-3">
           {p.call_cases.map((c, i) => (
-            <div key={i} className="rounded-xl border border-gray-100 p-3 grid sm:grid-cols-[1fr_1.4fr_auto] gap-3 items-end">
+            <div key={i} className="rounded-xl border border-gray-100 p-3">
+            <div className="grid sm:grid-cols-[1fr_1.4fr_auto] gap-3 items-end">
               <div>
                 <label className="label" htmlFor={`bz-cl-${i}`}>Caso</label>
                 <input id={`bz-cl-${i}`} className="input" maxLength={80} value={c.label} onChange={e => setCase(i, { label: e.target.value })} placeholder="Proyecto a medida"/>
@@ -92,9 +102,55 @@ export default function BusinessSection() {
               </div>
               <button type="button" className="btn-ghost text-xs py-2 px-2" aria-label={`Quitar el caso ${c.label}`} onClick={() => set({ call_cases: p.call_cases.filter((_, n) => n !== i) })}><Trash2 size={15}/></button>
             </div>
+            <label className="flex items-center gap-2 mt-3 text-sm text-gray-700">
+              <input type="checkbox" checked={c.active !== false} onChange={e => setCase(i, { active: e.target.checked })}/>
+              Activo (si lo apagas, el agente deja de dar cita por este caso)
+            </label>
+            <details className="mt-2">
+              <summary className="text-sm text-gray-600 cursor-pointer select-none">Qué pregunta y qué dice antes de reservar</summary>
+              <div className="mt-3 space-y-4">
+                <div>
+                  <p className="label">Qué tiene que saber antes de reservar</p>
+                  <p className="text-xs text-gray-500">Si falta algo de lo marcado, el agente lo pregunta antes de reservar.</p>
+                  <div className="mt-1.5 grid sm:grid-cols-2 gap-x-4 gap-y-1.5">
+                    {KNOW.map(k => (
+                      <label key={k.key} className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer">
+                        <input type="checkbox" className="mt-1" checked={(c.know ?? []).includes(k.key)}
+                          onChange={e => setCase(i, { know: e.target.checked ? [...(c.know ?? []), k.key] : (c.know ?? []).filter(x => x !== k.key) })}/>
+                        <span>{k.title}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="label">Preguntas propias</p>
+                  <p className="text-xs text-gray-500">Escríbelas como se las harías tú a la persona. Hasta {MAX_QUESTIONS}.</p>
+                  <div className="mt-1.5 space-y-2">
+                    {(c.questions ?? []).map((q, n) => (
+                      <div key={n} className="flex gap-2">
+                        <input className="input flex-1" maxLength={200} value={q} aria-label={`Pregunta ${n + 1}`} placeholder="¿Qué aplicación te interesa?"
+                          onChange={e => setCase(i, { questions: (c.questions ?? []).map((x, m) => (m === n ? e.target.value : x)) })}/>
+                        <button type="button" className="btn-ghost text-xs py-2 px-2" aria-label="Quitar la pregunta" onClick={() => setCase(i, { questions: (c.questions ?? []).filter((_, m) => m !== n) })}><Trash2 size={15}/></button>
+                      </div>
+                    ))}
+                  </div>
+                  <button type="button" className="btn-ghost text-xs mt-2" disabled={(c.questions ?? []).length >= MAX_QUESTIONS} onClick={() => setCase(i, { questions: [...(c.questions ?? []), ''] })}><Plus size={13}/> Añadir pregunta</button>
+                </div>
+                <div>
+                  <label className="label" htmlFor={`bz-ct-${i}`}>Qué le dice antes de reservar</label>
+                  <p className="text-xs text-gray-500">Condiciones que debe conocer (coste, forma de trabajo…). El programa se las envía tal cual, una vez, y le pregunta si le encaja. Vacío = no se dice nada.</p>
+                  <textarea id={`bz-ct-${i}`} className="input mt-1" rows={3} maxLength={900} value={c.tell ?? ''} onChange={e => setCase(i, { tell: e.target.value })}/>
+                </div>
+                <div>
+                  <label className="label" htmlFor={`bz-cf-${i}`}>Si lo que busca no encaja</label>
+                  <textarea id={`bz-cf-${i}`} className="input mt-1" rows={2} maxLength={400} value={c.fallback ?? ''} onChange={e => setCase(i, { fallback: e.target.value })} placeholder="ofrécele un desarrollo a medida"/>
+                </div>
+              </div>
+            </details>
+            </div>
           ))}
         </div>
-        <button type="button" className="btn-ghost text-sm mt-3" disabled={p.call_cases.length >= 8} onClick={() => set({ call_cases: [...p.call_cases, { key: '', label: '', when: '' }] })}><Plus size={15}/> Añadir caso</button>
+        <button type="button" className="btn-ghost text-sm mt-3" disabled={p.call_cases.length >= 8} onClick={() => set({ call_cases: [...p.call_cases, { key: '', label: '', when: '', active: true, know: ['business', 'need'], questions: [], tell: '', fallback: '' }] })}><Plus size={15}/> Añadir caso</button>
         {p.call_cases.length === 0 && <p className="text-xs text-gray-500 mt-2">Sin casos, el agente nunca reservará videollamada: te pasará nota.</p>}
       </Block>
 

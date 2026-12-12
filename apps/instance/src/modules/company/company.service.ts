@@ -32,7 +32,9 @@ export class CompanyService {
   }
 
   async setBusiness(tenantId: string, body: any) {
-    const profile = normalizeBusiness(body);
+    // La pantalla de Negocio no edita las indicaciones del administrador: se conservan siempre las guardadas.
+    const current = await loadBusiness(this.sb, tenantId);
+    const profile = normalizeBusiness({ ...body, agent_notes: current.agent_notes });
     const { error } = await this.sb.from('tenants').update({ business: profile }).eq('id', tenantId);
     if (error) throw new BadRequestException(/business/.test(error.message) ? 'Falta ejecutar la migración 032 (columna «business») en la base de datos.' : error.message);
     clearBusinessCache();
