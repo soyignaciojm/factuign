@@ -110,7 +110,12 @@ export default function PortalInvoicePage() {
       setPayMeta({ phase_label: res.phase_label, phase_amount: res.phase_amount });
       setStripePromise(loadStripe(res.publishable_key));
       setClientSecret(res.client_secret);
-    } catch { setPayError('No se pudo iniciar el pago. Inténtalo de nuevo.'); }
+    } catch (e: any) {
+      // El servidor dice el motivo (p. ej. factura sin emitir): se enseña tal cual.
+      let why = '';
+      try { why = String(JSON.parse(e?.message ?? '')?.message ?? ''); } catch { /* sin detalle */ }
+      setPayError(why && why.length < 160 ? why : 'No se pudo iniciar el pago. Inténtalo de nuevo.');
+    }
     finally { setPayLoading(false); }
   };
 
@@ -147,6 +152,8 @@ export default function PortalInvoicePage() {
   const isRefunded    = invoice.status === 'refunded';
   const isSplit       = invoice.payment_plan === 'split_50_50';
   const isDepositPaid = isSplit && invoice.status === 'partially_paid';
+  // Solo se cobra una factura emitida (lo mismo que comprueba el servidor).
+  const canPay        = ['sent', 'viewed', 'overdue', 'partially_paid'].includes(invoice.status);
   const primary = company?.primary_color ?? '#7c3aed';
   const resolvedClientId = clientId ?? invoice.client?.id;
 
@@ -277,6 +284,12 @@ export default function PortalInvoicePage() {
                       }
                     }} />
                 </Elements>
+              ) : !canPay ? (
+                <p className="text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3">
+                  {invoice.status === 'draft'
+                    ? 'Esta factura todavía no está emitida. Podrás pagarla en cuanto la recibas.'
+                    : 'Esta factura no se puede pagar en este momento.'}
+                </p>
               ) : (
                 <>
                   <button onClick={initPayment} disabled={payLoading}

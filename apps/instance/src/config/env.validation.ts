@@ -37,6 +37,8 @@ export const envSchema = z.object({
   IMAP_USER: z.string().default(''),
   IMAP_PASS: z.string().default(''),
   IMAP_SYNC: z.string().default(''),
+  // `off` pausa la recogida de transcripciones de Google Meet.
+  MEET_TRANSCRIPTS: z.string().default(''),
   APP_URL: z.string().default('http://localhost:4000'),
   LICENSE_KEY:            z.string().default(''),
   LICENSE_PUBLIC_KEY:     z.string().default(''),

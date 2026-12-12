@@ -34,3 +34,4 @@ node_modules
 
 # Datos de la instalación
 apps/instance/ai-credit.json
+apps/instance/meet-transcripts.json

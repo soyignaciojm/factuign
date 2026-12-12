@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
-import { FileText, Sparkles, Trash2, Users, CalendarDays } from 'lucide-react';
+import { FileText, Sparkles, Trash2, Users, CalendarDays, Video } from 'lucide-react';
 
 export default function ReportsListPage() {
   const navigate = useNavigate();
@@ -56,6 +56,8 @@ export default function ReportsListPage() {
                   </p>
                   <p className="text-sm text-gray-600 mt-2 line-clamp-2">{a.summary}</p>
                   <p className="text-xs text-gray-400 mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                    {a.meet?.auto && <span className="inline-flex items-center gap-1 text-emerald-700"><Video size={12}/> De Meet</span>}
+                    {a.meet?.auto && !r.client && <span className="text-amber-600">Sin cliente: asócialo</span>}
                     <span className="inline-flex items-center gap-1"><Users size={12}/> {(a.participants ?? []).length} participantes</span>
                     <span>{tasks} {tasks === 1 ? 'tarea asignada' : 'tareas asignadas'}</span>
                     <span className="inline-flex items-center gap-1"><CalendarDays size={12}/> {(a.next_dates ?? []).length} fechas</span>
