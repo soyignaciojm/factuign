@@ -71,7 +71,7 @@ export class AgentLabService {
 
   /* ── Hablar como cliente ─────────────────────────────────── */
 
-  async tryAsClient(tenantId: string, input: { messages?: LabMessage[]; text?: string; contact_data?: Record<string, any>; client_id?: string; verified?: boolean }) {
+  async tryAsClient(tenantId: string, input: { messages?: LabMessage[]; text?: string; contact_data?: Record<string, any>; client_id?: string; verified?: boolean; channel?: string }) {
     const text = String(input?.text ?? '').trim().slice(0, MAX_TEXT);
     if (!text) throw new BadRequestException('Escribe un mensaje.');
     const prior = (Array.isArray(input?.messages) ? input.messages : []).slice(-40)
@@ -87,7 +87,7 @@ export class AgentLabService {
     if (clientId && input?.verified) contact._verified_at = new Date().toISOString();
     else if (!input?.verified) delete contact._verified_at;
 
-    const conv: any = { id: SANDBOX_CONVERSATION, tenant_id: tenantId, phone: '+34000000000', client_id: clientId, contact_data: contact, ai_agent_enabled: true, ai_reply_count: prior.filter(m => m.direction === 'outbound').length };
+    const conv: any = { id: SANDBOX_CONVERSATION, tenant_id: tenantId, phone: input?.channel === 'web' ? 'web:000000000000000000000000' : '+34000000000', client_id: clientId, contact_data: contact, ai_agent_enabled: true, ai_reply_count: prior.filter(m => m.direction === 'outbound').length };
     const history = [...prior, { direction: 'inbound', content: text }];
     const replies: string[] = [];
     const events: LabEvent[] = [];

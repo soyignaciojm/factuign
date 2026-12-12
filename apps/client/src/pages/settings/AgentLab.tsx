@@ -19,6 +19,7 @@ interface Item {
 }
 interface Note { id: string; text: string; active: boolean; at: string }
 interface Persona { id: string; name: string; verified: boolean }
+type Channel = 'whatsapp' | 'web';
 
 function errorText(e: any): string {
   const m = e?.response?.data?.message;
@@ -57,7 +58,7 @@ function InsightLine({ value }: { value: Insight }) {
 
 /* ── Elegir con quién se prueba ───────────────────────────── */
 
-function PersonaPicker({ value, onChange }: { value: Persona | null; onChange: (p: Persona | null) => void }) {
+function PersonaPicker({ value, onChange, channel, onChannel }: { value: Persona | null; onChange: (p: Persona | null) => void; channel: Channel; onChannel: (c: Channel) => void }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const { data, isFetching } = useQuery<any>({
@@ -71,6 +72,10 @@ function PersonaPicker({ value, onChange }: { value: Persona | null; onChange: (
         <button type="button" onClick={() => setOpen(o => !o)} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white/70 px-2.5 py-1 text-gray-700 hover:bg-white">
           <User size={12}/> {value ? `Como ${value.name}` : 'Contacto nuevo'} <ChevronDown size={12}/>
         </button>
+        <label className="inline-flex items-center gap-1.5 text-gray-600 cursor-pointer">
+          <input type="checkbox" checked={channel === 'web'} onChange={e => onChannel(e.target.checked ? 'web' : 'whatsapp')}/>
+          Escribe por el chat de la web
+        </label>
         {value && (
           <label className="inline-flex items-center gap-1.5 text-gray-600 cursor-pointer">
             <input type="checkbox" checked={value.verified} onChange={e => onChange({ ...value, verified: e.target.checked })}/>
@@ -112,6 +117,7 @@ function LabWindow({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const [persona, setPersona] = useState<Persona | null>(null);
   const [context, setContext] = useState('');
+  const [channel, setChannel] = useState<Channel>('whatsapp');
   const contact = useRef<Record<string, any>>({});
   const verified = useRef(false);
   const bottom = useRef<HTMLDivElement>(null);
@@ -133,7 +139,7 @@ function LabWindow({ onClose }: { onClose: () => void }) {
   const turn = async (msg: string, prior: { from: 'client' | 'agent'; text: string }[]) => {
     const { data } = await api.post('/agent-lab/try', {
       messages: prior, text: msg, contact_data: contact.current,
-      client_id: persona?.id, verified: !!persona && (persona.verified || verified.current),
+      client_id: persona?.id, channel, verified: !!persona && (persona.verified || verified.current),
     });
     contact.current = data.contact_data ?? {};
     verified.current = !!data.insight?.verified;
@@ -222,7 +228,7 @@ function LabWindow({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="px-4 py-2 border-b border-gray-100">
-          <PersonaPicker value={persona} onChange={p => { setPersona(p); restart(); }}/>
+          <PersonaPicker value={persona} onChange={p => { setPersona(p); restart(); }} channel={channel} onChannel={c => { setChannel(c); restart(); }}/>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3">

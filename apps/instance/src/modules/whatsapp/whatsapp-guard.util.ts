@@ -70,3 +70,18 @@ export function samePhone(a: unknown, b: unknown): boolean {
   const x = String(a ?? '').replace(/\D/g, ''); const y = String(b ?? '').replace(/\D/g, '');
   return x.length >= 9 && y.length >= 9 && x.slice(-9) === y.slice(-9);
 }
+
+/**
+ * Teléfono que una persona ha escrito en un texto, o '' si no hay ninguno. Vale un móvil o fijo español de 9 cifras
+ * (con o sin +34) o un número internacional con «+». No confunde un importe, un año ni un NIF. Pura (probada).
+ */
+export function phoneIn(text: string): string {
+  for (const m of String(text ?? '').matchAll(/(?<![\w@.])(\+|00)?\d[\d\s().-]{7,18}\d(?![\w@€])/g)) {
+    const plus = !!m[1];
+    const digits = m[0].replace(/\D/g, '').replace(/^00/, '');
+    if (plus && digits.length >= 10 && digits.length <= 15) return `+${digits}`;
+    const local = digits.length === 11 && digits.startsWith('34') ? digits.slice(2) : digits;
+    if (local.length === 9 && /^[6789]/.test(local)) return local;
+  }
+  return '';
+}

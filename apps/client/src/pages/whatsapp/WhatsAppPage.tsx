@@ -49,7 +49,7 @@ interface Conversation {
 }
 
 /** Datos que el contacto ha ido dando en la conversación, antes de convertirlo en cliente. */
-interface ContactData { name?: string; email?: string; company?: string; city?: string; address?: string; interest?: string; notes?: string; pipeline?: string; _updated_at?: string; _lead_at?: string;
+interface ContactData { name?: string; email?: string; phone?: string; company?: string; city?: string; address?: string; interest?: string; notes?: string; pipeline?: string; _updated_at?: string; _lead_at?: string;
   origin?: { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; at?: string } | null; }
 interface PipelineOpt { key: string; label: string; tag: string; when: string; }
 
@@ -434,6 +434,7 @@ function ConvertToClientModal({ conversationId, initial, onClose, onDone }: {
 const CONTACT_ROWS: { key: keyof ContactData; label: string; multiline?: boolean }[] = [
   { key: 'name', label: 'Nombre' },
   { key: 'email', label: 'Email' },
+  { key: 'phone', label: 'Teléfono' },
   { key: 'company', label: 'Empresa' },
   { key: 'city', label: 'Ciudad' },
   { key: 'address', label: 'Dirección' },
