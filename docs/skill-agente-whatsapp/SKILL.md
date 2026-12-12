@@ -212,8 +212,9 @@ tiene fecha. Por correo y por WhatsApp.
 web). No es otro agente: usa `aiReply`, las mismas reglas, el mismo filtro y la misma bandeja. Sus conversaciones
 llevan `web:<id>` donde las de WhatsApp llevan el teléfono, y `YCloudProviderService.postMessage` no envía nada
 para ellas (el mensaje se guarda y el chat del visitante lo recoge). Como ahí no hay teléfono ni forma de
-volver a escribirle, el agente pide también un teléfono de contacto, y para una llamada por teléfono el número
-es imprescindible. Los botones de las citas se convierten en opciones escritas (`webOptions`). Archivos:
+volver a escribirle, **el teléfono es obligatorio** (Ignacio, 12-dic-2026): el programa lo pide justo después del
+nombre aunque el modelo no lo haga, lo guarda en `contact_data.phone` y sin él no se reserva, no se registra el
+contacto ni se inscribe. Los botones de las citas se convierten en opciones escritas (`webOptions`). Archivos:
 `whatsapp/webchat.service.ts`, `webchat.controller.ts`, `webchat-widget.ts`. Cualquier regla nueva del agente
 vale para los dos canales: simúlala pensando también en el chat web.
 
