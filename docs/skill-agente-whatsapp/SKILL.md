@@ -44,6 +44,14 @@ de la empresa, no un profesor que da clases gratis»*. Por eso:
 | Algo que no encaja o el agente no sabe qué hacer | Nota al departamento: correo a Ignacio y al cliente «Le paso nota de lo que me comentas al departamento correspondiente y se pondrán en contacto contigo». |
 
 La videollamada es solo para quien **quiere hacer algo de verdad**, nunca para una consulta o por curiosidad.
+**Desde el 12-dic-2026 los casos de videollamada son una lista editable** (Configuración → Agente IA → «Casos de
+videollamada»; `whatsapp/agent-call-cases.ts`, datos en `apps/instance/agent-call-cases.json`). Vienen los tres de
+la tabla y un cuarto, «Demo de OneWay o Wayp». Cada caso dice a quién va dirigido, qué hay que saber antes de
+reservar (casillas + preguntas propias), un texto de condiciones que el programa envía tal cual antes de reservar
+(`contact_data._case_told`) y qué hacer si no encaja. Ignacio quiere cambiar esto él mismo desde la pantalla:
+no lo escribas fijo en el código. Al simular casos con la base de conocimiento real, usa una copia del simulador
+con `aiKnowledge` real (el guion normal va sin ella).
+
 Además de la regla en el prompt hay un seguro en el servidor: `book_appointment` exige `reason_type`
 (`formacion_empresa`, `consultoria_ia`, `centro_formacion`) y `need`; sin eso no se reserva y se deriva.
 
@@ -184,6 +192,14 @@ lo guarda (`log_no_interest`) y avisa a Ignacio.
 **Campañas (desde el 1-dic-2026).** Chats → Campañas envía secuencias programadas (`whatsapp/campaigns.service.ts`).
 El motor ve cada entrante antes que el agente (`inboundHooks`): el agente calla solo si la persona pulsa un botón de
 campaña o si esa campaña tiene «El agente le responde» apagado; en lo demás contesta como siempre, con las mismas reglas.
+
+**Reuniones del cliente (desde el 11-dic-2026).** Si un cliente ya verificado tiene informes de reunión que se
+le han **enviado**, el agente los tiene delante (`clientMeetingsBlock`) solo para situarse. Cuando el cliente
+pregunta por la reunión o la propuesta: le dice que el informe se le envió por correo y qué día, le recuerda en
+una frase lo acordado y le pregunta si lo vio. Si tiene dudas, no le llegó o pide más, no lo resuelve él:
+«Le paso nota a Ignacio de lo que me comentas y se pondrá en contacto contigo» y correo a Ignacio
+(`[[HANDOFF]][[REUNION]]`). El orden lo asegura el servidor (`_meeting_told`). Informes sin enviar o sin
+verificar identidad: el agente no sabe nada de ellos.
 
 **Audios.** Las notas de voz se transcriben (`transcribeAudio`, Whisper), quedan escritas con 🎤 y se responden
 como si las hubiera escrito. Si no se entienden, pide que lo escriba.

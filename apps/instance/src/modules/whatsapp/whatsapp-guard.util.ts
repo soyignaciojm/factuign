@@ -95,9 +95,10 @@ const DISCOVERY: { key: string; label: string; question: string; only?: string[]
 const COMPANY_KINDS = ['empresa_proyecto', 'empresa_formacion', 'centro_formacion'];
 
 /** Lo que falta por saber del caso de una empresa, en el orden en que se pregunta. Pura (probada). */
-export function discoveryMissing(data: Record<string, string>, anyKind = false): { key: string; label: string; question: string }[] {
-  if (!anyKind && !COMPANY_KINDS.includes(String(data?.kind ?? ''))) return [];
-  return DISCOVERY.filter(d => !String(data?.[d.key] ?? '').trim());
+export function discoveryMissing(data: Record<string, string>, anyKind = false, only?: string[]): { key: string; label: string; question: string }[] {
+  // `only`: lo que pide saber el caso de videollamada en el que encaja; sin caso, la lista entera.
+  if (!only && !anyKind && !COMPANY_KINDS.includes(String(data?.kind ?? ''))) return [];
+  return DISCOVERY.filter(d => (!only || only.includes(d.key)) && !String(data?.[d.key] ?? '').trim());
 }
 
 /** Lo que ya se sabe del caso, en una línea para el agente. */

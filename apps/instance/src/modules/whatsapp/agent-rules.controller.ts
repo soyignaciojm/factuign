@@ -4,6 +4,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../auth/types';
 import type { AuthUser } from '../auth/types';
 import { listAgentRules, resetAgentRule, saveAgentRule, SERVER_SAFEGUARDS } from './agent-rules';
+import { KNOW, listCallCases, MAX_CASES, MAX_QUESTIONS, saveCallCases } from './agent-call-cases';
 
 /** Reglas fijas del agente (Configuración → Agente IA). Verlas y cambiarlas: solo el administrador. */
 @Controller('agent-rules')
@@ -11,6 +12,13 @@ import { listAgentRules, resetAgentRule, saveAgentRule, SERVER_SAFEGUARDS } from
 export class AgentRulesController {
   @Get()
   list() { return { rules: listAgentRules(), safeguards: SERVER_SAFEGUARDS }; }
+
+  /** Casos en los que el agente puede dar videollamada. Declaradas antes de ':id'. */
+  @Get('call-cases')
+  callCases() { return { cases: listCallCases(), know: KNOW.map(k => ({ key: k.key, title: k.title })), max_cases: MAX_CASES, max_questions: MAX_QUESTIONS }; }
+
+  @Put('call-cases')
+  saveCases(@Body() body: any) { return { cases: saveCallCases(body?.cases) }; }
 
   @Put(':id')
   save(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) {
