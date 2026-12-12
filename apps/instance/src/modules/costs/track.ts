@@ -21,7 +21,10 @@ export interface AiCostEvent {
 
 let sink: ((e: AiCostEvent) => void) | null = null;
 export function setCostSink(fn: ((e: AiCostEvent) => void) | null) { sink = fn; }
+/** Conversación ficticia de «Probar al agente»: su gasto se apunta, pero sin conversación (no existe en la base de datos). */
+export const SANDBOX_CONVERSATION = '00000000-0000-4000-8000-0000000000aa';
 export function trackAi(e: AiCostEvent): void {
+  if (e?.conversationId === SANDBOX_CONVERSATION) e = { ...e, conversationId: undefined };
   try { sink?.(e); } catch { /* el control de costes nunca rompe una respuesta */ }
 }
 

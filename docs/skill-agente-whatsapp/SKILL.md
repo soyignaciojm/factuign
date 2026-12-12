@@ -269,3 +269,12 @@ procesos la tocan a la vez y un objeto en memoria desfasado pisa lo que otro aca
 
 Si Ignacio corrige una regla, actualiza esta skill y la memoria `feedback_factuign_agente_comercial.md` en el
 mismo cambio, para que la siguiente sesión no repita el error.
+
+## 9. Probar y enseñar al agente desde la pantalla (12-dic-2026)
+
+Configuración → Agente IA → «Probar al agente». Ignacio habla como cliente y ve qué contesta el agente y qué habría
+hecho (ensayo: no envía ni guarda nada), o le da una indicación en lenguaje normal y decide si se guarda (casos de
+videollamada, «Indicaciones del administrador» o un dato en la base de conocimiento). Para el día a día sustituye a
+los guiones; los guiones siguen sirviendo para probar código nuevo antes de publicar. Las protecciones no se pueden
+cambiar por esa vía. Antes de proponer un cambio de programa, comprueba si Ignacio puede hacerlo él desde ahí:
+es lo que quiere. Código: `whatsapp/agent-lab.service.ts`, `agent-notes.ts`.

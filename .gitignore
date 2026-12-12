@@ -38,3 +38,5 @@ apps/instance/agent-rules.json
 apps/instance/ai-credit.json
 apps/instance/meet-transcripts.json
 apps/instance/agent-call-cases.json
+apps/instance/agent-notes.json
+apps/instance/agent-changes.json
