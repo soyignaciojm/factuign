@@ -54,6 +54,7 @@ export class ProvisionerApi {
   list()                     { return this.call<ProvStatus[]>('GET', '/instances', undefined, 60000); }
   status(slug: string)       { return this.call<ProvStatus>('GET', `/instances/${slug}`, undefined, 30000); }
   create(p: { slug: string; email: string; name: string; company: string; license_key: string }) { return this.call<ProvStatus>('POST', '/instances', p); }
+  setEmail(slug: string, email: string) { return this.call<ProvStatus>('POST', `/instances/${slug}/email`, { email }, 90000); }
   retry(slug: string)        { return this.call<ProvStatus>('POST', `/instances/${slug}/retry`, {}); }
   restart(slug: string)      { return this.call<ProvStatus>('POST', `/instances/${slug}/restart`, {}, 200000); }
   stop(slug: string)         { return this.call<ProvStatus>('POST', `/instances/${slug}/stop`, {}, 200000); }

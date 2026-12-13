@@ -6,6 +6,9 @@ import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SaasLicensesService } from './saas-licenses.service';
 import { ProvisionerClient, ProvisionerError, ProvCapacity, ProvStatus } from './provisioner.client';
+import { ImapFlow } from 'imapflow';
+import { simpleParser } from 'mailparser';
+import { looksLikeBounce, parseBounce } from './saas-bounces';
 import { PRODUCT, PRODUCTS, SaasProduct, SaasPlan, productOf, planOf, planName, penv, envName, defaultUsers, validUsers } from './saas.products';
 import {
   DAY, HOUR, SaasInstance, SaasStatus, slugify, validSlug, validEmail, normalizeEmail, emailHash, sha256,
@@ -612,7 +615,9 @@ export class SaasService {
       if (!pr.provisioner) return;
       try { pr.capacity = await this.prov.of(pr.key).capacity(); } catch { pr.capacity = null; }
     }));
-    return { setup, products, instances: ((data ?? []) as SaasInstance[]).map(i => this.view(i)), capacity: products[0].capacity };
+    const bounced: Map<string, any> = await this.bounced().catch(() => new Map());
+    const flag = (i: SaasInstance) => { const b = bounced.get(i.id); return b && b.email === String(i.email ?? '').toLowerCase() ? { mail_bounced: { reason: b.reason, at: b.at } } : {}; };
+    return { setup, products, instances: ((data ?? []) as SaasInstance[]).map(i => ({ ...this.view(i), ...flag(i) })), capacity: products[0].capacity };
   }
 
   async detail(id: string) {
@@ -624,7 +629,9 @@ export class SaasService {
     let server: ProvStatus | null = null;
     const p = this.productOf(inst);
     if (inst.url && this.prov.configured(p) && inst.status !== 'deleted') { try { server = await this.prov.of(p).status(inst.slug); } catch { server = null; } }
-    return { instance: this.view(inst), events: events ?? [], payments: payments ?? [], server };
+    const b: any = (await this.bounced().catch(() => new Map())).get(id);
+    const mail_bounced = b && b.email === String(inst.email ?? '').toLowerCase() ? { reason: b.reason, at: b.at } : null;
+    return { instance: { ...this.view(inst), ...(mail_bounced ? { mail_bounced } : {}) }, events: events ?? [], payments: payments ?? [], server };
   }
 
   /**
@@ -773,6 +780,98 @@ export class SaasService {
       await this.log(id, 'acceso_del_proveedor', {}, actor);
       return { url: link.url };
     } catch (err: any) { throw new ServiceUnavailableException(err.message); }
+  }
+
+  /**
+   * Cambia el correo del titular: dentro de su instalación (el usuario con el que entra) y aquí.
+   * Primero la instalación; si falla, aquí no cambia nada. Después se le envía el acceso al correo nuevo.
+   */
+  async setEmail(id: string, value: unknown, actor: string) {
+    const inst = await this.get(id);
+    if (['deleted', 'deleting'].includes(inst.status)) throw new BadRequestException('Esta instalación ya no existe.');
+    if (inst.status === 'provisioning') throw new BadRequestException('La instalación se está creando: espera a que termine.');
+    const email = String(value ?? '').trim().toLowerCase();
+    if (!validEmail(email)) throw new BadRequestException('Escribe un correo válido.');
+    if (email === String(inst.email ?? '').toLowerCase()) throw new BadRequestException('Ese ya es su correo.');
+    const p = this.productOf(inst), productsOk = await this.productsReady();
+    const hash = emailHash(email, this.secret());
+    const { data: other } = await this.scope(this.sb.from(T).select('id, status').eq('email_hash', hash).neq('id', id), p, productsOk).maybeSingle();
+    if (other && (other as any).status !== 'deleted') throw new BadRequestException(`Ya hay otra instalación de ${PRODUCT[p].name} con ese correo.`);
+    if (other) await this.sb.from(T).delete().eq('id', (other as any).id);
+    const created = !!inst.url && !['pending_verification', 'waiting', 'failed'].includes(inst.status);
+    if (created) {
+      try { await this.prov.of(p).setEmail(inst.slug, email); }
+      catch (err: any) {
+        const old = /no existe|404/.test(String(err.message)) && err.status === 404;
+        throw new BadRequestException(old ? 'El servidor de instalaciones todavía no sabe cambiar el correo: hay que actualizarlo (git pull y actualizar.sh) y volver a probar.' : `No se ha podido cambiar en su instalación, así que no se ha cambiado nada: ${err.message}`);
+      }
+    }
+    const updated = await this.patch(id, { email, email_hash: hash, email_domain: email.split('@')[1] });
+    await this.log(id, 'correo_cambiado', { in_installation: created }, actor);
+    let sent = false;
+    if (['trial', 'active'].includes(updated.status)) sent = (await this.resendAccess(id, actor)).ok;
+    return { ...this.view(updated), access_sent: sent };
+  }
+
+  // ── Correos que no llegan ───────────────────────────────────
+  /**
+   * Mira en el buzón del remitente los avisos de «no entregado» de los últimos días. Si el destinatario es el
+   * titular de una instalación, queda en su historial y se avisa al proveedor: el panel deja de decir solo «enviado».
+   */
+  @Cron('0 */10 * * * *')
+  async watchBounces(): Promise<number> {
+    if (!(await this.isReady())) return 0;
+    const smtp = this.env('SMTP_HOST');
+    const host = this.env('IMAP_HOST') || (smtp ? smtp.replace(/^smtp\./i, 'imap.') : '');
+    const user = this.env('IMAP_USER') || this.env('SMTP_USER'), pass = this.env('IMAP_PASS') || this.env('SMTP_PASS');
+    if (!host || !user || !pass) return 0;
+    const { data: live } = await this.sb.from(T).select('id, email, slug, company, url').not('status', 'in', '(deleted,deleting)').not('email', 'is', null);
+    const byEmail = new Map<string, any>();
+    for (const i of (live ?? []) as any[]) byEmail.set(String(i.email).toLowerCase(), i);
+    if (!byEmail.size) return 0;
+    const client = new ImapFlow({ host, port: Number(this.env('IMAP_PORT')) || 993, secure: true, auth: { user, pass }, logger: false, socketTimeout: 60000 });
+    let found = 0;
+    const told = new Set<string>(); // un solo aviso por instalación en cada pasada
+    try {
+      await client.connect();
+      const lock = await client.getMailboxLock('INBOX');
+      try {
+        const ids = await client.search({ since: new Date(Date.now() - 3 * DAY) });
+        if (!ids || !ids.length) return 0;
+        const suspects: number[] = [];
+        for await (const m of client.fetch(ids, { envelope: true })) {
+          if (looksLikeBounce(m.envelope?.from?.[0]?.address ?? '', m.envelope?.subject ?? '')) suspects.push(m.seq);
+        }
+        for (const seq of suspects.slice(-40)) {
+          const m: any = await client.fetchOne(String(seq), { source: true, envelope: true });
+          if (!m?.source) continue;
+          const parsed = await simpleParser(m.source);
+          const extra = (parsed.attachments ?? []).filter(a => /delivery-status|rfc822-headers|text\//i.test(a.contentType)).map(a => a.content.toString('utf8')).join('\n');
+          const b = parseBounce(`${parsed.text ?? ''}\n${extra}`);
+          const inst = b ? byEmail.get(b.to) : null;
+          if (!b || !inst) continue;
+          const ref = String(parsed.messageId ?? m.envelope?.messageId ?? `${seq}-${parsed.date?.toISOString()}`).slice(0, 200);
+          const { data: seen } = await this.sb.from('saas_events').select('id').eq('instance_id', inst.id).eq('type', 'correo_rebotado').eq('detail->>ref', ref).limit(1);
+          if ((seen ?? []).length) continue;
+          await this.log(inst.id, 'correo_rebotado', { ref, email: b.to, reason: b.reason, at: (parsed.date ?? new Date()).toISOString() });
+          found++;
+          if (told.has(inst.id)) continue;
+          told.add(inst.id);
+          await this.tellOwner(`Un correo a ${inst.company ?? inst.slug} no ha llegado`, 'Correo no entregado',
+            [`Un correo enviado al titular de <strong>${inst.company ?? inst.slug}</strong> (${b.to}) ha sido devuelto.`, `Motivo: ${b.reason}`, 'Si la dirección está mal, cámbiala en el panel con «Cambiar correo»: se cambia también en su instalación y se le reenvía el acceso.']);
+        }
+      } finally { lock.release(); }
+    } catch (err: any) { this.logger.warn(`correos devueltos: ${err.message}`); }
+    finally { try { await client.logout(); } catch { /* ya cerrado */ } }
+    return found;
+  }
+
+  /** Instalaciones cuyo correo actual ha devuelto algún mensaje en los últimos 14 días. */
+  private async bounced(): Promise<Map<string, { reason: string; at: string }>> {
+    const map = new Map<string, { reason: string; at: string; email: string }>();
+    const { data } = await this.sb.from('saas_events').select('instance_id, detail, created_at').eq('type', 'correo_rebotado').gte('created_at', new Date(Date.now() - 14 * DAY).toISOString()).order('created_at', { ascending: true }).limit(500);
+    for (const e of (data ?? []) as any[]) map.set(e.instance_id, { reason: String(e.detail?.reason ?? ''), at: e.detail?.at ?? e.created_at, email: String(e.detail?.email ?? '').toLowerCase() });
+    return map as any;
   }
 
   async resendAccess(id: string, actor: string) {

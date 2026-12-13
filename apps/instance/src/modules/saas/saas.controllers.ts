@@ -64,6 +64,7 @@ export class SaasController {
   @Post(':id/enter')           enter(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.enterAs(id, this.who(u)); }
   @Post(':id/resend-access')   resend(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.resendAccess(id, this.who(u)); }
   @Post(':id/users')           users(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.billing.changeUsers(id, body?.max_users, this.who(u)); }
+  @Post(':id/email')           email(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.saas.setEmail(id, body?.email, this.who(u)); }
   @Post(':id/plan')            plan(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.billing.changePlan(id, body?.plan, this.who(u)); }
   @Post(':id/pay-link')        async payLink(@Param('id') id: string) { return { url: this.saas.payLink(await this.saas.get(id)) }; }
 

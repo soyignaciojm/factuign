@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import {
   KeyRound, Plus, ExternalLink, Trash2, PauseCircle, PlayCircle, RefreshCw, LogIn, Clock, AlertTriangle, CheckCircle2,
-  Server, Copy, X, Power, DatabaseBackup, CalendarPlus, Mail, CreditCard, Loader2, ShieldCheck, Code2, Users, Layers,
+  Server, Copy, X, Power, DatabaseBackup, CalendarPlus, Mail, CreditCard, Loader2, ShieldCheck, Code2, Users, Layers, AtSign, MailX,
 } from 'lucide-react';
 
 type ProductKey = 'oneway' | 'wayp';
@@ -21,7 +21,7 @@ interface Instance {
   license_kind: 'trial' | 'subscription' | null; license_valid_until: string | null; trial_ends_at: string | null; delete_after: string | null;
   suspended_reason: string | null; client_id: string | null; stripe_subscription_id: string | null; days_left: number | null;
   created_at: string; ready_at: string | null; deleted_at: string | null; deletion_report: any; consent_at: string | null;
-  product: ProductKey; max_users?: number | null; plan?: string; plan_name?: string;
+  product: ProductKey; max_users?: number | null; plan?: string; plan_name?: string; mail_bounced?: { reason: string; at: string } | null;
 }
 interface Overview {
   setup: { table: boolean; provisioner: boolean; license_key: boolean; domain: string; stripe: boolean; trial_days: number; grace_days: number; form_url: string; missing: string | null };
@@ -45,6 +45,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 const EVENTS: Record<string, string> = {
   solicitud: 'Solicitud desde el formulario', alta_manual: 'Alta desde el panel', correo_confirmado: 'Correo confirmado', lista_de_espera: 'A la lista de espera',
   creacion_iniciada: 'Creación iniciada', creacion_fallida: 'La creación ha fallado', reintento: 'Reintento de la creación', lista: 'Instalación lista',
+  correo_rebotado: 'Correo devuelto: no llegó', correo_cambiado: 'Correo del titular cambiado',
   plan: 'Cambio de plan', suscripcion_ajustada: 'Cuota de Stripe ajustada', recuperacion_no_enviada: 'Recuperación de contraseña NO enviada',
   correo: 'Correo enviado', correo_fallido: 'Correo NO enviado', prueba_terminada: 'Prueba terminada', prueba_ampliada: 'Prueba ampliada',
   licencia_activada: 'Licencia activada', suspendida: 'Suspendida', reanudada: 'Reanudada', parada: 'Instalación parada', arrancada: 'Instalación arrancada',
@@ -209,7 +210,8 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery<{ instance: Instance; events: any[]; payments: any[]; server: any }>({ queryKey: ['saas', id], queryFn: () => api.get(`/saas/${id}`).then(r => r.data), refetchInterval: 15000 });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [panel, setPanel] = useState<'' | 'activate' | 'extend' | 'delete' | 'users' | 'plan'>('');
+  const [panel, setPanel] = useState<'' | 'activate' | 'extend' | 'delete' | 'users' | 'plan' | 'email'>('');
+  const [newEmail, setNewEmail] = useState('');
   const [seats, setSeats] = useState('');
   const [months, setMonths] = useState('1'); const [until, setUntil] = useState(''); const [days, setDays] = useState('7');
   const [confirm, setConfirm] = useState(''); const [notify, setNotify] = useState(true);
@@ -249,6 +251,12 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
       </div>
 
       {i.provision_error && <p className="text-sm text-red-700 bg-red-50 border border-red-100 rounded-xl px-3 py-2 mb-4" role="alert">{i.provision_error}</p>}
+      {i.mail_bounced && (
+        <div className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mb-4 flex flex-wrap items-center gap-2" role="alert">
+          <MailX size={16} className="shrink-0"/><span className="flex-1 min-w-[12rem]"><strong>Los correos a este titular no llegan.</strong> {i.mail_bounced.reason} Último aviso: {fmt(i.mail_bounced.at, true)}.</span>
+          <button type="button" className="btn-outline text-sm" onClick={() => { setNewEmail(''); setPanel('email'); }}>Cambiar correo</button>
+        </div>
+      )}
       {msg && <p className={`text-sm rounded-xl px-3 py-2 mb-4 border ${msg.ok ? 'text-emerald-800 bg-emerald-50 border-emerald-100' : 'text-red-700 bg-red-50 border-red-100'}`} role="status">{msg.text}</p>}
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm mb-5">
@@ -273,6 +281,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
           {['trial', 'active', 'expired'].includes(i.status) && <Btn icon={PauseCircle} onClick={() => act('suspend', 'Licencia desactivada: el cliente ve su instalación bloqueada. Sus datos se conservan.')}>Desactivar licencia</Btn>}
           {i.status === 'suspended' && <Btn icon={PlayCircle} onClick={() => act('resume', 'Licencia reactivada.')}>Reactivar licencia</Btn>}
           {['failed', 'waiting', 'pending_verification'].includes(i.status) && <Btn icon={RefreshCw} onClick={() => act('retry', 'Creación en marcha.')}>{i.status === 'failed' ? 'Reintentar' : 'Crear ahora'}</Btn>}
+          {alive && i.status !== 'provisioning' && <Btn icon={AtSign} onClick={() => { setNewEmail(''); setPanel(panel === 'email' ? '' : 'email'); }}>Cambiar correo</Btn>}
           {usable && <Btn icon={Mail} onClick={() => act('resend-access', 'Correo de acceso enviado al titular.')}>Reenviar acceso</Btn>}
           {alive && i.status !== 'provisioning' && <Btn icon={CreditCard} onClick={() => { setMsg(null); run.mutate({ path: 'pay-link', done: 'Enlace de pago copiado: envíaselo al cliente.' }, { onSuccess: ({ r }) => navigator.clipboard?.writeText(r.url) }); }}>Copiar enlace de pago</Btn>}
           {alive && i.url && i.status !== 'provisioning' && <Btn icon={DatabaseBackup} onClick={() => act('backup', 'Copia de seguridad hecha en el servidor de instalaciones.')}>Copia de seguridad</Btn>}
@@ -287,6 +296,13 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
           <div><label className="label" htmlFor="act-until">o hasta el día</label><input id="act-until" type="date" className="input" value={until} onChange={e => setUntil(e.target.value)}/></div>
           <button type="submit" disabled={run.isPending} className="btn-primary">Activar</button>
           <p className="text-xs text-gray-500 basis-full">Úsalo cuando cobres por otra vía (transferencia, cortesía). Con Stripe la licencia se renueva sola con cada cuota. Al activarla desaparece la fecha de borrado.</p>
+        </form>
+      )}
+      {panel === 'email' && (
+        <form className="mt-3 p-4 rounded-xl border border-gray-200 bg-gray-50 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); if (window.confirm(`¿Cambiar el correo del titular a ${newEmail.trim()}? Será también el correo con el que entra en su instalación.`)) act('email', 'Correo cambiado, también en su instalación. Se le ha enviado el acceso al correo nuevo.', { body: { email: newEmail.trim() } }); }}>
+          <div className="flex-1 min-w-[14rem]"><label className="label" htmlFor="new-mail">Correo nuevo del titular</label><input id="new-mail" type="email" required className="input" value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder={i.email ?? ''}/></div>
+          <button type="submit" disabled={run.isPending || !newEmail.trim()} className="btn-primary">Cambiar</button>
+          <p className="text-xs text-gray-500 basis-full">Cambia el correo aquí y dentro de su instalación (el usuario con el que entra), y le envía el acceso a la dirección nueva. Su contraseña y sus datos no cambian.</p>
         </form>
       )}
       {panel === 'plan' && (
@@ -548,7 +564,7 @@ export default function SaasPage() {
                 <td className="px-4 py-3">
                   <button type="button" className="text-left" onClick={e => { e.stopPropagation(); setOpen(i.id); }}>
                     <span className="block font-medium text-gray-900">{i.company || (i.status === 'deleted' ? 'Instalación borrada' : i.slug)}{i.plan === 'pedidos' && <span className="ml-2 align-middle text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-gray-900 text-white">Pedidos</span>}</span>
-                    <span className="block text-xs text-gray-500">{i.name}{i.email ? ` · ${i.email}` : ''}</span>
+                    <span className="block text-xs text-gray-500">{i.name}{i.email ? ` · ${i.email}` : ''}{i.mail_bounced && <span className="ml-2 text-red-600 font-semibold">El correo no llega</span>}</span>
                   </button>
                 </td>
                 <td className="px-4 py-3"><Badge status={i.status}/></td>
