@@ -11,6 +11,7 @@
 #   instancia parar <slug>            para la instalación entera; los datos se conservan
 #   instancia arrancar <slug>         la vuelve a arrancar
 #   instancia licencia <slug>         pone la licencia que hay en la solicitud y reinicia
+#   instancia correo <slug>           cambia el correo del titular por el que hay en la solicitud (<slug>.correo)
 #   instancia enlace <slug> <tipo>    enlace de acceso del titular (recovery | magiclink)
 #   instancia copia <slug>            copia de seguridad (base de datos y ficheros)
 #   instancia borrar <slug> <slug>    BORRA TODO lo de la instalación (hay que repetir el nombre)
@@ -354,6 +355,29 @@ cmd_licencia() {
   cmd_estado "$1"
 }
 
+cmd_correo() {
+  exige "$1"
+  local f="$SOLIC/$1.correo" nuevo viejo d sk gw uid otro tmp
+  [ -f "$f" ] || die "no hay cambio de correo pendiente para $1"
+  nuevo=$(tr -d ' \n\r' < "$f" | tr 'A-Z' 'a-z')
+  [[ "$nuevo" =~ ^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "correo no válido"
+  d=$(dir_de "$1"); sk=$(var "$1" SERVICE_KEY); gw="http://127.0.0.1:$(var "$1" PORT_GW)"
+  viejo=$(jq -r '.email // ""' "$d/estado.json")
+  if [ "$viejo" != "$nuevo" ]; then
+    local H=(-H "apikey: $sk" -H "Authorization: Bearer $sk" -H 'Content-Type: application/json')
+    uid=$(curl -fsS -G "${H[@]}" "$gw/rest/v1/users" --data-urlencode "select=id" --data-urlencode "email=eq.$viejo" --data-urlencode "limit=1" | jq -r '.[0].id // ""') || die "no se ha podido consultar la instalación"
+    [ -n "$uid" ] || die "no encuentro al titular en la instalación"
+    otro=$(curl -fsS -G "${H[@]}" "$gw/rest/v1/users" --data-urlencode "select=id" --data-urlencode "email=eq.$nuevo" --data-urlencode "limit=1" | jq -r '.[0].id // ""') || die "no se ha podido consultar la instalación"
+    [ -z "$otro" ] || die "ya hay un usuario con ese correo en la instalación"
+    curl -fsS -o /dev/null -X PUT "${H[@]}" "$gw/auth/v1/admin/users/$uid" -d "$(jq -n --arg e "$nuevo" '{email:$e, email_confirm:true}')" || die "no se ha podido cambiar el correo de acceso"
+    curl -fsS -o /dev/null -X PATCH "${H[@]}" "$gw/rest/v1/users?id=eq.$uid" -d "$(jq -n --arg e "$nuevo" '{email:$e}')" || die "el acceso ya usa el correo nuevo, pero no se ha podido cambiar en la lista de usuarios"
+    tmp=$(mktemp); jq --arg e "$nuevo" '.email = $e' "$d/estado.json" > "$tmp" && cat "$tmp" > "$d/estado.json"; rm -f "$tmp"
+    log "correo $1: cambiado el del titular"
+  fi
+  mv "$f" "$f.aplicado"
+  cmd_estado "$1"
+}
+
 cmd_enlace() {
   exige "$1"
   local tipo=${2:-recovery}; [[ "$tipo" == recovery || "$tipo" == magiclink ]] || die "tipo de enlace no válido"
@@ -446,6 +470,7 @@ case "${1:-}" in
   parar)     [ $# = 2 ] || die "uso: instancia parar <slug>"; cmd_parar "$2";;
   arrancar)  [ $# = 2 ] || die "uso: instancia arrancar <slug>"; cmd_arrancar "$2";;
   licencia)  [ $# = 2 ] || die "uso: instancia licencia <slug>"; cmd_licencia "$2";;
+  correo)    [ $# = 2 ] || die "uso: instancia correo <slug>"; cmd_correo "$2";;
   enlace)    [ $# -ge 2 ] || die "uso: instancia enlace <slug> [recovery|magiclink]"; cmd_enlace "$2" "${3:-recovery}";;
   copia)     [ $# = 2 ] || die "uso: instancia copia <slug>"; cmd_copia "$2";;
   borrar)    [ $# = 3 ] || die "uso: instancia borrar <slug> <slug>"; cmd_borrar "$2" "$3";;

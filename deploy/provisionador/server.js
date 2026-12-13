@@ -204,6 +204,13 @@ async function route(req, res, body) {
       const r = await run(['licencia', slug], 180_000);
       return r.ok && r.json ? send(res, 200, r.json) : fail(res, r.message.includes('no existe') ? 404 : 500, r.message);
     }
+    if (action === 'email') {
+      const email = String(data.email || '').trim().toLowerCase();
+      if (!EMAIL_RE.test(email)) return fail(res, 400, 'correo no válido');
+      writeRequestFile(`${slug}.correo`, email);
+      const r = await run(['correo', slug], 60_000);
+      return r.ok && r.json ? send(res, 200, r.json) : fail(res, r.message.includes('no existe') ? 404 : r.message.includes('ya hay un usuario') ? 409 : 500, r.message);
+    }
     if (action === 'access-link') {
       const type = data.type === 'magiclink' ? 'magiclink' : 'recovery';
       const r = await run(['enlace', slug, type], 30_000);
