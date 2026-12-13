@@ -20,6 +20,8 @@ export interface SaasInstance {
   deleted_at: string | null; deletion_report: any; created_at: string; updated_at: string;
   /** Desde la migración 036. Sin ella no existen: todo es OneWay. */
   product?: SaasProduct; max_users?: number | null;
+  /** Desde la migración 040. Sin ella todo es el plan «base». */
+  plan?: string | null;
 }
 
 /** Nombres que no puede llevar una instalación (coinciden con los que rechaza el servidor de instalaciones). */

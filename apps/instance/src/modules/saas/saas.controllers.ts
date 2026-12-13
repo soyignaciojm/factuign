@@ -15,7 +15,7 @@ import { SaasBillingService } from './saas-billing.service';
 import { SaasLicensesService } from './saas-licenses.service';
 import { formScript, saasPage, plansPage, page } from './saas-form';
 import { fmtDate } from './saas.util';
-import { PRODUCT, productOf } from './saas.products';
+import { PRODUCT, productOf, planOf } from './saas.products';
 
 /**
  * El panel de licencias puede borrar instalaciones enteras: además del rol de la sesión, se exige
@@ -49,9 +49,9 @@ export class SaasController {
   @Get()                       overview() { return this.saas.overview(); }
   // «product» elige el programa (oneway por defecto, wayp): cada uno tiene su clave pública y sus precios.
   @Get('public-key')           publicKey(@Query('product') p: string) { return { public_key: this.licenses.publicKeyPem(productOf(p)) }; }
-  @Get('price')                price(@Query('product') p: string) { return this.billing.price(productOf(p)); }
-  @Put('price')                setPrice(@CurrentUser() u: AuthUser, @Body() body: any, @Query('product') p: string) { return this.billing.setPrices(body ?? {}, this.who(u), productOf(p)); }
-  @Post('stripe-setup')        stripeSetup(@CurrentUser() u: AuthUser, @Body() body: any, @Query('product') p: string) { return this.billing.setupStripe(body ?? {}, this.who(u), productOf(p)); }
+  @Get('price')                price(@Query('product') p: string, @Query('plan') pl: string) { return this.billing.price(productOf(p), planOf(productOf(p), pl)); }
+  @Put('price')                setPrice(@CurrentUser() u: AuthUser, @Body() body: any, @Query('product') p: string, @Query('plan') pl: string) { return this.billing.setPrices(body ?? {}, this.who(u), productOf(p), planOf(productOf(p), pl)); }
+  @Post('stripe-setup')        stripeSetup(@CurrentUser() u: AuthUser, @Body() body: any, @Query('product') p: string, @Query('plan') pl: string) { return this.billing.setupStripe(body ?? {}, this.who(u), productOf(p), planOf(productOf(p), pl)); }
   @Get(':id')                  detail(@Param('id') id: string) { return this.saas.detail(id); }
   @Post()                      create(@CurrentUser() u: AuthUser, @Body() body: any) { return this.saas.createManual(body, this.who(u)); }
   @Post(':id/retry')           retry(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.retry(id, this.who(u)); }
@@ -63,7 +63,8 @@ export class SaasController {
   @Post(':id/backup')          backup(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.backup(id, this.who(u)); }
   @Post(':id/enter')           enter(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.enterAs(id, this.who(u)); }
   @Post(':id/resend-access')   resend(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.saas.resendAccess(id, this.who(u)); }
-  @Post(':id/users')           users(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.saas.setUsers(id, body?.max_users, this.who(u)); }
+  @Post(':id/users')           users(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.billing.changeUsers(id, body?.max_users, this.who(u)); }
+  @Post(':id/plan')            plan(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.billing.changePlan(id, body?.plan, this.who(u)); }
   @Post(':id/pay-link')        async payLink(@Param('id') id: string) { return { url: this.saas.payLink(await this.saas.get(id)) }; }
 
   /** Activar la licencia a mano (cobro por transferencia, cortesía…): por meses o hasta una fecha. */

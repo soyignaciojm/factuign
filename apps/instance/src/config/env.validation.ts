@@ -85,6 +85,16 @@ export const envSchema = z.object({
   SAAS_WAYP_STRIPE_PRICE_YEAR_ID: z.string().default(''),
   SAAS_WAYP_SETUP_FEE: z.string().default(''),
   SAAS_WAYP_SETUP_FEE_YEARLY: z.string().default(''),
+  SAAS_WAYP_EXTRA_PRICE_ID: z.string().default(''),
+  SAAS_WAYP_EXTRA_PRICE_YEAR_ID: z.string().default(''),
+  // Plan «Wayp Pedidos»: sus propios precios y usuarios incluidos.
+  SAAS_WAYP_PEDIDOS_STRIPE_PRICE_ID: z.string().default(''),
+  SAAS_WAYP_PEDIDOS_STRIPE_PRICE_YEAR_ID: z.string().default(''),
+  SAAS_WAYP_PEDIDOS_SETUP_FEE: z.string().default(''),
+  SAAS_WAYP_PEDIDOS_SETUP_FEE_YEARLY: z.string().default(''),
+  SAAS_WAYP_PEDIDOS_DEFAULT_USERS: z.string().default(''),
+  SAAS_WAYP_PEDIDOS_EXTRA_PRICE_ID: z.string().default(''),
+  SAAS_WAYP_PEDIDOS_EXTRA_PRICE_YEAR_ID: z.string().default(''),
 }); 
 
 export type EnvConfig = z.infer<typeof envSchema>;

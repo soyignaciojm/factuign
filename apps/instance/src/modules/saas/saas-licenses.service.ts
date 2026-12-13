@@ -15,6 +15,8 @@ export interface LicensePayload {
   /** Solo Wayp: producto y tope de usuarios activos de la instalación. */
   product?: string;
   max_users?: number;
+  /** Plan contratado (Wayp): 'pedidos' abre el servicio de pedidos; 'base', no. */
+  tier?: string;
 }
 
 const b64 = (v: Buffer | string) => Buffer.from(v).toString('base64url');
@@ -49,7 +51,7 @@ export class SaasLicensesService {
     return createPublicKey(prv).export({ type: 'spki', format: 'pem' }).toString();
   }
 
-  issue(p: { instanceId: string; tenantName: string; kind: LicenseKind; validUntil: Date; deleteAfter?: Date | null; plan?: string; product?: SaasProduct; maxUsers?: number | null }): string {
+  issue(p: { instanceId: string; tenantName: string; kind: LicenseKind; validUntil: Date; deleteAfter?: Date | null; plan?: string; product?: SaasProduct; maxUsers?: number | null; tier?: string | null }): string {
     const prv = this.privateKey(p.product);
     if (!prv) throw new Error('Falta LICENSE_PRIVATE_KEY: no se pueden emitir licencias');
     const payload: LicensePayload = {
@@ -62,6 +64,7 @@ export class SaasLicensesService {
       ...(p.kind === 'trial' && p.deleteAfter ? { delete_after: p.deleteAfter.toISOString() } : {}),
       ...(p.product && p.product !== 'oneway' ? { product: p.product } : {}),
       ...(p.maxUsers ? { max_users: p.maxUsers } : {}),
+      ...(p.tier ? { tier: p.tier } : {}),
     };
     const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
     const body = b64(JSON.stringify(payload));

@@ -4,13 +4,14 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import {
   KeyRound, Plus, ExternalLink, Trash2, PauseCircle, PlayCircle, RefreshCw, LogIn, Clock, AlertTriangle, CheckCircle2,
-  Server, Copy, X, Power, DatabaseBackup, CalendarPlus, Mail, CreditCard, Loader2, ShieldCheck, Code2, Users,
+  Server, Copy, X, Power, DatabaseBackup, CalendarPlus, Mail, CreditCard, Loader2, ShieldCheck, Code2, Users, Layers,
 } from 'lucide-react';
 
 type ProductKey = 'oneway' | 'wayp';
 type Capacity = { instances: number; max_instances: number; mem_available_mb: number; disk_free_mb: number; can_create: boolean };
 interface ProductInfo {
   key: ProductKey; name: string; users: boolean; default_users: number | null; suggested: { month: string; year: string; setup: string };
+  plans_table?: boolean; plans?: PlanInfo[];
   table: boolean; provisioner: boolean; license_key: boolean; domain: string; stripe: boolean; trial_days: number; ready: boolean;
   env: { url: string; secret: string; domain: string }; capacity: Capacity | null;
 }
@@ -20,7 +21,7 @@ interface Instance {
   license_kind: 'trial' | 'subscription' | null; license_valid_until: string | null; trial_ends_at: string | null; delete_after: string | null;
   suspended_reason: string | null; client_id: string | null; stripe_subscription_id: string | null; days_left: number | null;
   created_at: string; ready_at: string | null; deleted_at: string | null; deletion_report: any; consent_at: string | null;
-  product: ProductKey; max_users?: number | null;
+  product: ProductKey; max_users?: number | null; plan?: string; plan_name?: string;
 }
 interface Overview {
   setup: { table: boolean; provisioner: boolean; license_key: boolean; domain: string; stripe: boolean; trial_days: number; grace_days: number; form_url: string; missing: string | null };
@@ -44,6 +45,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 const EVENTS: Record<string, string> = {
   solicitud: 'Solicitud desde el formulario', alta_manual: 'Alta desde el panel', correo_confirmado: 'Correo confirmado', lista_de_espera: 'A la lista de espera',
   creacion_iniciada: 'Creación iniciada', creacion_fallida: 'La creación ha fallado', reintento: 'Reintento de la creación', lista: 'Instalación lista',
+  plan: 'Cambio de plan', suscripcion_ajustada: 'Cuota de Stripe ajustada', recuperacion_no_enviada: 'Recuperación de contraseña NO enviada',
   correo: 'Correo enviado', correo_fallido: 'Correo NO enviado', prueba_terminada: 'Prueba terminada', prueba_ampliada: 'Prueba ampliada',
   licencia_activada: 'Licencia activada', suspendida: 'Suspendida', reanudada: 'Reanudada', parada: 'Instalación parada', arrancada: 'Instalación arrancada',
   copia: 'Copia de seguridad', acceso_del_proveedor: 'Entraste en su plataforma', acceso_reenviado: 'Acceso reenviado', pago_iniciado: 'Abrió la página de pago',
@@ -136,11 +138,20 @@ function NewInstance({ onClose, product }: { onClose: () => void; product?: Prod
   const qc = useQueryClient();
   const wayp = product?.key === 'wayp';
   const [f, setF] = useState({ name: '', company: '', email: '', phone: '' });
+  const plans = (product?.plans ?? []).filter(p => p.available);
+  const [plan, setPlan] = useState('base');
   const [users, setUsers] = useState(String(product?.default_users ?? 2));
+  const pickPlan = (k: string) => { setPlan(k); const d = plans.find(p => p.key === k); if (d?.default_users) setUsers(String(d.default_users)); };
+  const included = plans.find(p => p.key === plan)?.default_users ?? product?.default_users ?? 2;
+  // Cliente ya dado de alta: la licencia queda unida a su ficha, su portal y sus facturas.
+  const [q, setQ] = useState('');
+  const [client, setClient] = useState<{ id: string; name: string; company?: string; email?: string; phone_whatsapp?: string } | null>(null);
+  const found = useQuery<{ data: any[] }>({ queryKey: ['saas-clients', q], queryFn: () => api.get('/clients', { params: { search: q, limit: 6 } }).then(r => r.data), enabled: q.trim().length >= 2 && !client });
+  const choose = (c: any) => { setClient(c); setQ(''); setF({ name: c.name ?? '', company: c.company ?? '', email: c.email ?? '', phone: c.phone_whatsapp ?? '' }); };
   const [start, setStart] = useState<'trial' | 'paid'>(wayp ? 'paid' : 'trial');
   const [months, setMonths] = useState('1');
   const create = useMutation({
-    mutationFn: () => api.post('/saas', { ...f, product: product?.key ?? 'oneway', ...(product?.users ? { max_users: Number(users) } : {}), ...(start === 'paid' ? { months: Number(months) } : {}) }),
+    mutationFn: () => api.post('/saas', { ...f, product: product?.key ?? 'oneway', ...(client ? { client_id: client.id } : {}), ...(plans.length > 1 ? { plan } : {}), ...(product?.users ? { max_users: Number(users) } : {}), ...(start === 'paid' ? { months: Number(months) } : {}) }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['saas'] }); onClose(); },
   });
   const field = (k: keyof typeof f, label: string, type = 'text') => (
@@ -150,9 +161,34 @@ function NewInstance({ onClose, product }: { onClose: () => void; product?: Prod
     <Modal title={`Nueva instalación${product ? ` de ${product.name}` : ''}`} onClose={onClose}>
       <form className="space-y-4" onSubmit={e => { e.preventDefault(); create.mutate(); }}>
         <p className="text-sm text-gray-600">Se crea al momento, sin pasar por el formulario ni confirmar el correo. El titular recibe el correo de bienvenida con su acceso.</p>
+        <div>
+          <label className="label" htmlFor="new-client">Cliente de factuIGN (opcional)</label>
+          {client ? (
+            <p className="text-sm rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 flex items-center justify-between gap-3"><span><strong>{client.name}</strong>{client.company ? ` · ${client.company}` : ''}</span><button type="button" className="text-xs text-gray-500 hover:underline" onClick={() => setClient(null)}>Quitar</button></p>
+          ) : (
+            <>
+              <input id="new-client" className="input" placeholder="Busca por nombre, empresa o correo" value={q} onChange={e => setQ(e.target.value)} autoComplete="off"/>
+              {q.trim().length >= 2 && (
+                <ul className="mt-1 rounded-xl border border-gray-200 divide-y divide-gray-100 max-h-44 overflow-auto">
+                  {(found.data?.data ?? []).map(c => <li key={c.id}><button type="button" className="w-full text-left text-sm px-3 py-2 hover:bg-gray-50" onClick={() => choose(c)}><strong>{c.name}</strong>{c.company ? ` · ${c.company}` : ''}<span className="text-gray-400"> {c.email ?? 'sin correo'}</span></button></li>)}
+                  {!found.isLoading && !(found.data?.data ?? []).length && <li className="text-sm text-gray-500 px-3 py-2">Ningún cliente con ese texto. Puedes escribir sus datos abajo.</li>}
+                </ul>
+              )}
+            </>
+          )}
+          <p className="text-xs text-gray-500 mt-1">Si lo eliges, la licencia queda unida a su ficha: sus facturas, su portal y sus tickets. Si no, el cliente se crea solo con el primer pago.</p>
+        </div>
+        {plans.length > 1 && (
+          <fieldset>
+            <legend className="label">Plan</legend>
+            {plans.map(pl => (
+              <label key={pl.key} className="flex items-start gap-2 text-sm text-gray-700 mb-2"><input type="radio" name="new-plan" className="mt-1" checked={plan === pl.key} onChange={() => pickPlan(pl.key)}/><span><strong>{pl.name}</strong> · {pl.default_users} usuarios incluidos<br/><span className="text-gray-500">{pl.includes}</span></span></label>
+            ))}
+          </fieldset>
+        )}
         {field('name', 'Nombre del titular')}{field('company', 'Empresa')}{field('email', 'Correo', 'email')}{field('phone', 'Teléfono (opcional)', 'tel')}
         {product?.users && (
-          <div><label className="label" htmlFor="new-users">Usuarios incluidos en la licencia</label><input id="new-users" type="number" min={1} max={500} className="input w-28" value={users} onChange={e => setUsers(e.target.value)}/><p className="text-xs text-gray-500 mt-1">La instalación no deja crear más usuarios que estos. Se puede cambiar después.</p></div>
+          <div><label className="label" htmlFor="new-users">Usuarios incluidos en la licencia</label><input id="new-users" type="number" min={1} max={500} className="input w-28" value={users} onChange={e => setUsers(e.target.value)}/><p className="text-xs text-gray-500 mt-1">La instalación no deja crear más usuarios que estos. El plan incluye {included}{Number(users) > included ? `: los ${Number(users) - included} de más se cobran aparte en cada cuota, si el plan tiene precio de usuario adicional` : ''}. Se puede cambiar después.</p></div>
         )}
         <fieldset>
           <legend className="label">Cómo empieza</legend>
@@ -173,7 +209,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery<{ instance: Instance; events: any[]; payments: any[]; server: any }>({ queryKey: ['saas', id], queryFn: () => api.get(`/saas/${id}`).then(r => r.data), refetchInterval: 15000 });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [panel, setPanel] = useState<'' | 'activate' | 'extend' | 'delete' | 'users'>('');
+  const [panel, setPanel] = useState<'' | 'activate' | 'extend' | 'delete' | 'users' | 'plan'>('');
   const [seats, setSeats] = useState('');
   const [months, setMonths] = useState('1'); const [until, setUntil] = useState(''); const [days, setDays] = useState('7');
   const [confirm, setConfirm] = useState(''); const [notify, setNotify] = useState(true);
@@ -184,7 +220,11 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
     onSuccess: ({ r, a }) => {
       qc.invalidateQueries({ queryKey: ['saas'] }); setPanel(''); setConfirm('');
       if (a.open && r?.url) window.open(r.url, '_blank', 'noopener');
-      setMsg({ ok: true, text: a.done ?? 'Hecho.' });
+      // Cambios de usuarios o de plan: se dice qué ha pasado con la cuota de Stripe.
+      const bill = r?.billing === 'updated' ? ' Su cuota de Stripe ya está cambiada: la diferencia va en su próxima factura.'
+        : r?.billing === 'none' ? ' Todavía no paga por Stripe: se le cobrará así cuando contrate.'
+        : r?.billing === 'no_price' ? ' Este plan no tiene precio de usuario adicional: los usuarios de más no se están cobrando.' : '';
+      setMsg({ ok: true, text: (a.done ?? 'Hecho.') + bill });
       if (a.method === 'delete') onClose();
     },
     onError: (e) => setMsg({ ok: false, text: errorText(e) }),
@@ -202,7 +242,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <Modal title={i.company || i.slug} onClose={onClose} wide>
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-900 text-white">{i.product === 'wayp' ? 'Wayp' : 'OneWay'}</span>
+        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-900 text-white">{i.plan_name ?? (i.product === 'wayp' ? 'Wayp' : 'OneWay')}</span>
         <Badge status={i.status}/><Remaining i={i}/>
         {i.stopped && <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Parada</span>}
         {i.url && <a href={i.url} target="_blank" rel="noreferrer" className="text-sm text-gray-500 hover:underline inline-flex items-center gap-1 ml-auto">{i.url.replace('https://', '')}<ExternalLink size={13}/></a>}
@@ -227,6 +267,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="flex flex-wrap gap-2 mb-2">
           {usable && <Btn icon={LogIn} onClick={() => act('enter', 'Se ha abierto su plataforma en otra pestaña. El acceso queda anotado en el historial.', { open: true })}>Entrar en su plataforma</Btn>}
           {alive && i.status !== 'provisioning' && <Btn icon={KeyRound} onClick={() => setPanel(panel === 'activate' ? '' : 'activate')}>Activar licencia</Btn>}
+          {i.product === 'wayp' && alive && <Btn icon={Layers} onClick={() => setPanel(panel === 'plan' ? '' : 'plan')}>Cambiar plan</Btn>}
           {i.product === 'wayp' && alive && <Btn icon={Users} onClick={() => { setSeats(String(i.max_users ?? 2)); setPanel(panel === 'users' ? '' : 'users'); }}>Cambiar usuarios</Btn>}
           {['trial', 'expired'].includes(i.status) && i.license_kind === 'trial' && <Btn icon={CalendarPlus} onClick={() => setPanel(panel === 'extend' ? '' : 'extend')}>Ampliar prueba</Btn>}
           {['trial', 'active', 'expired'].includes(i.status) && <Btn icon={PauseCircle} onClick={() => act('suspend', 'Licencia desactivada: el cliente ve su instalación bloqueada. Sus datos se conservan.')}>Desactivar licencia</Btn>}
@@ -248,11 +289,20 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
           <p className="text-xs text-gray-500 basis-full">Úsalo cuando cobres por otra vía (transferencia, cortesía). Con Stripe la licencia se renueva sola con cada cuota. Al activarla desaparece la fecha de borrado.</p>
         </form>
       )}
+      {panel === 'plan' && (
+        <div className="mt-3 p-4 rounded-xl border border-gray-200 bg-gray-50">
+          <p className="text-sm text-gray-700 mb-3">Plan actual: <strong>{i.plan_name}</strong>.</p>
+          {i.plan === 'pedidos'
+            ? <button type="button" disabled={run.isPending} className="btn-outline" onClick={() => { if (window.confirm('¿Pasar esta instalación al plan Wayp? Deja de tener Pedidos por WhatsApp (sus datos se conservan) y los usuarios bajan a los que incluye ese plan.')) act('plan', 'Plan cambiado a Wayp. La instalación recibe la licencia nueva en unos segundos.', { body: { plan: 'base' } }); }}>Pasar a Wayp (sin pedidos)</button>
+            : <button type="button" disabled={run.isPending} className="btn-primary" onClick={() => { if (window.confirm('¿Pasar esta instalación al plan Wayp Pedidos? Se le abre Pedidos por WhatsApp y los usuarios suben a los que incluye ese plan.')) act('plan', 'Plan cambiado a Wayp Pedidos. La instalación recibe la licencia nueva en unos segundos.', { body: { plan: 'pedidos' } }); }}>Pasar a Wayp Pedidos</button>}
+          <p className="text-xs text-gray-500 mt-3">El plan va dentro de la licencia: el cliente no puede cambiarlo. Si ya paga por Stripe, su cuota cambia sola a la del plan nuevo y la diferencia va en su próxima factura.</p>
+        </div>
+      )}
       {panel === 'users' && (
         <form className="mt-3 p-4 rounded-xl border border-gray-200 bg-gray-50 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); act('users', 'Tope de usuarios cambiado. La instalación recibe la licencia nueva en unos segundos.', { body: { max_users: Number(seats) } }); }}>
           <div><label className="label" htmlFor="seat-n">Usuarios incluidos</label><input id="seat-n" type="number" min={1} max={500} className="input w-24" value={seats} onChange={e => setSeats(e.target.value)}/></div>
           <button type="submit" disabled={run.isPending} className="btn-primary">Guardar</button>
-          <p className="text-xs text-gray-500 basis-full">El tope va dentro de la licencia. Si lo bajas por debajo de los usuarios que ya tiene, conserva los que hay pero no puede crear ni reactivar ninguno. La cuota de Stripe no cambia sola.</p>
+          <p className="text-xs text-gray-500 basis-full">El tope va dentro de la licencia. Si lo bajas por debajo de los usuarios que ya tiene, conserva los que hay pero no puede crear ni reactivar ninguno. Si ya paga por Stripe y el plan tiene precio de usuario adicional, su cuota cambia sola.</p>
         </form>
       )}
       {panel === 'extend' && (
@@ -308,7 +358,8 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-interface Price { configured: boolean; can_setup?: boolean; webhook?: boolean; amount?: number; currency?: string; interval?: string; product?: string; year?: number | null; setup?: number; setup_yearly?: boolean }
+interface PlanInfo { key: string; name: string; includes: string; default_users: number | null; suggested: { month: string; year: string; setup: string; extra: string }; stripe: boolean; available: boolean }
+interface Price { plan?: string; included_users?: number | null; extra?: number | null; configured: boolean; can_setup?: boolean; webhook?: boolean; amount?: number; currency?: string; interval?: string; product?: string; year?: number | null; setup?: number; setup_yearly?: boolean }
 
 const euros = (n: number | null | undefined, currency = 'EUR') => n == null ? '—' : `${n.toLocaleString('es-ES', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })} ${currency === 'EUR' ? '€' : currency}`;
 const num = (v: string) => Number(v.replace(',', '.'));
@@ -324,16 +375,18 @@ function PriceField({ id, label, value, onChange, placeholder, hint }: { id: str
   );
 }
 
-function PriceCard({ product }: { product?: ProductInfo }) {
+function PriceCard({ product, plan }: { product?: ProductInfo; plan?: PlanInfo }) {
   const qc = useQueryClient();
-  const pk = product?.key ?? 'oneway', pname = product?.name ?? 'OneWay', sug = product?.suggested ?? { month: '99', year: '950', setup: '350' };
-  const key = ['saas-price', pk], params = { product: pk };
+  const pk = product?.key ?? 'oneway', pname = plan?.name ?? product?.name ?? 'OneWay', sug = { extra: '', ...(plan?.suggested ?? product?.suggested ?? { month: '99', year: '950', setup: '350' }) };
+  const seats = !!product?.users, fid = `saas-${plan?.key ?? 'base'}`;
+  const [extra, setExtra] = useState('');
+  const key = ['saas-price', pk, plan?.key ?? 'base'], params = { product: pk, ...(plan ? { plan: plan.key } : {}) };
   const { data, error } = useQuery<Price>({ queryKey: key, queryFn: () => api.get('/saas/price', { params }).then(r => r.data), retry: false });
   const [month, setMonth] = useState('');
   const [year, setYear] = useState('');
   const [setup, setSetup] = useState('');
   const [done, setDone] = useState('');
-  const clear = () => { setMonth(''); setYear(''); setSetup(''); };
+  const clear = () => { setMonth(''); setYear(''); setSetup(''); setExtra(''); };
   const touch = (fn: (v: string) => void) => (v: string) => { fn(v); setDone(''); };
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) => api.put('/saas/price', body, { params }).then(r => r.data as Price),
@@ -349,18 +402,19 @@ function PriceCard({ product }: { product?: ProductInfo }) {
   // Stripe sin preparar: se crean el producto, las cuotas y el aviso de pagos con un clic.
   if (!data.configured || !data.webhook) {
     if (!data.configured && !data.can_setup) return null; // falta la clave de Stripe: lo dice «Puesta en marcha»
-    const m = month || sug.month, y = year || sug.year, st = setup || sug.setup;
-    const valid = data.configured || (okAmount(m, 1) && okAmount(y, 1) && okAmount(st, 0));
+    const m = month || sug.month, y = year || sug.year, st = setup || sug.setup, ex = seats ? (extra || sug.extra) : '';
+    const valid = data.configured || (m.trim() !== '' && okAmount(m, 1) && okAmount(y, 1) && okAmount(st, 0) && okAmount(ex, 1));
     return (
       <section className="card p-5 mb-5">
         {title}
         <p className="text-sm text-gray-600 mt-1">{data.configured ? 'Falta conectar el aviso de pagos de Stripe: sin él, un pago no activa la licencia.' : 'Todavía no se puede cobrar en línea. Indica los precios y se crea todo en tu cuenta de Stripe.'}</p>
-        <form className="mt-4" onSubmit={e => { e.preventDefault(); if (valid && window.confirm(data.configured ? '¿Crear en tu cuenta de Stripe el aviso de pagos hacia este programa?' : `¿Crear en tu cuenta de Stripe el producto «${pname}» con ${m} al mes y ${y} al año, y el aviso de pagos? Se hace en la cuenta de Stripe que tienes conectada.`)) prepare.mutate({ amount: m, year: y, setup: st }); }}>
+        <form className="mt-4" onSubmit={e => { e.preventDefault(); if (valid && window.confirm(data.configured ? '¿Crear en tu cuenta de Stripe el aviso de pagos hacia este programa?' : `¿Crear en tu cuenta de Stripe el producto «${pname}» con ${m} al mes y ${y} al año, y el aviso de pagos? Se hace en la cuenta de Stripe que tienes conectada.`)) prepare.mutate({ amount: m, year: y, setup: st, extra: ex }); }}>
           {!data.configured && (
-            <div className="grid sm:grid-cols-3 gap-3 mb-4">
-              <PriceField id="saas-m" label="Cuota al mes" value={month} onChange={touch(setMonth)} placeholder={sug.month}/>
-              <PriceField id="saas-y" label="Cuota al año" value={year} onChange={touch(setYear)} placeholder={sug.year}/>
-              <PriceField id="saas-s" label="Configuración inicial (una vez)" value={setup} onChange={touch(setSetup)} placeholder={sug.setup} hint="0 = no se cobra"/>
+            <div className={`grid ${seats ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3 mb-4`}>
+              <PriceField id={`${fid}-m`} label="Cuota al mes" value={month} onChange={touch(setMonth)} placeholder={sug.month}/>
+              <PriceField id={`${fid}-y`} label="Cuota al año" value={year} onChange={touch(setYear)} placeholder={sug.year} hint="Vacío = sin pago anual"/>
+              <PriceField id={`${fid}-s`} label="Configuración inicial (una vez)" value={setup} onChange={touch(setSetup)} placeholder={sug.setup} hint="0 = no se cobra"/>
+              {seats && <PriceField id={`${fid}-e`} label="Usuario adicional al mes" value={extra} onChange={touch(setExtra)} placeholder={sug.extra} hint="Vacío = no se cobra"/>}
             </div>
           )}
           <button type="submit" disabled={!valid || prepare.isPending} className="btn-primary">{prepare.isPending ? <Loader2 size={16} className="animate-spin"/> : <CreditCard size={16}/>} Preparar Stripe</button>
@@ -371,22 +425,25 @@ function PriceCard({ product }: { product?: ProductInfo }) {
   }
 
   const cur = data.currency;
-  const changed = month.trim() !== '' || year.trim() !== '' || setup.trim() !== '';
-  const valid = changed && okAmount(month, 1) && okAmount(year, 1) && okAmount(setup, 0);
+  const changed = month.trim() !== '' || year.trim() !== '' || setup.trim() !== '' || extra.trim() !== '';
+  const valid = changed && okAmount(month, 1) && okAmount(year, 1) && okAmount(setup, 0) && okAmount(extra, 1);
   const saving = data.year && data.amount ? Math.round((1 - data.year / (data.amount * 12)) * 100) : 0;
   return (
     <section className="card p-5 mb-5">
       {title}
-      <div className="grid sm:grid-cols-3 gap-4 mt-3">
+      {plan && <p className="text-sm text-gray-600 mt-1">{plan.includes}</p>}
+      <div className={`grid ${seats ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-4 mt-3`}>
         <div><p className="text-xs text-gray-500">Al mes</p><p className="text-2xl font-bold text-gray-900">{euros(data.amount, cur)}</p></div>
         <div><p className="text-xs text-gray-500">Al año</p><p className="text-2xl font-bold text-gray-900">{euros(data.year, cur)}</p>{data.year ? <p className="text-xs text-gray-500">{saving > 0 ? `${saving} % menos que mes a mes` : 'Sin descuento sobre el mensual'}</p> : <p className="text-xs text-gray-500">Sin pago anual: solo se ofrece el mensual</p>}</div>
         <div><p className="text-xs text-gray-500">Configuración inicial</p><p className="text-2xl font-bold text-gray-900">{data.setup ? euros(data.setup, cur) : 'No se cobra'}</p>{!!data.setup && <p className="text-xs text-gray-500">Una vez, al contratar</p>}</div>
+        {seats && <div><p className="text-xs text-gray-500">Usuario adicional</p><p className="text-2xl font-bold text-gray-900">{data.extra ? `${euros(data.extra, cur)}` : 'No se cobra'}</p><p className="text-xs text-gray-500">{data.included_users} incluidos{data.extra ? ' · al mes por cada uno de más' : ''}</p></div>}
       </div>
-      <form className="mt-5 pt-4 border-t border-gray-100" onSubmit={e => { e.preventDefault(); if (valid && window.confirm('¿Guardar los precios nuevos? Se aplican a quien contrate a partir de ahora.')) save.mutate({ amount: month, year, setup }); }}>
-        <div className="grid sm:grid-cols-4 gap-3 items-start">
-          <PriceField id="saas-m" label="Cuota nueva al mes" value={month} onChange={touch(setMonth)} placeholder={String(data.amount ?? '')}/>
-          <PriceField id="saas-y" label="Cuota nueva al año" value={year} onChange={touch(setYear)} placeholder={data.year ? String(data.year) : 'Sin pago anual'}/>
-          <PriceField id="saas-s" label="Configuración inicial" value={setup} onChange={touch(setSetup)} placeholder={String(data.setup ?? 0)} hint="0 = no se cobra"/>
+      <form className="mt-5 pt-4 border-t border-gray-100" onSubmit={e => { e.preventDefault(); if (valid && window.confirm('¿Guardar los precios nuevos? Se aplican a quien contrate a partir de ahora.')) save.mutate({ amount: month, year, setup, extra }); }}>
+        <div className={`grid ${seats ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-3 items-start`}>
+          <PriceField id={`${fid}-m`} label="Cuota nueva al mes" value={month} onChange={touch(setMonth)} placeholder={String(data.amount ?? '')}/>
+          <PriceField id={`${fid}-y`} label="Cuota nueva al año" value={year} onChange={touch(setYear)} placeholder={data.year ? String(data.year) : 'Sin pago anual'}/>
+          <PriceField id={`${fid}-s`} label="Configuración inicial" value={setup} onChange={touch(setSetup)} placeholder={String(data.setup ?? 0)} hint="0 = no se cobra"/>
+          {seats && <PriceField id={`${fid}-e`} label="Usuario adicional" value={extra} onChange={touch(setExtra)} placeholder={data.extra ? String(data.extra) : 'No se cobra'} hint="Al mes; al año, ×12"/>}
           <div className="sm:pt-5"><button type="submit" disabled={!valid || save.isPending} className="btn-primary w-full justify-center">{save.isPending ? <Loader2 size={16} className="animate-spin"/> : null} Guardar precios</button></div>
         </div>
       </form>
@@ -451,7 +508,12 @@ export default function SaasPage() {
       )}
 
       {data && <Setup s={data.setup} product={product}/>}
-      {data?.setup.table && <PriceCard key={tab} product={product}/>}
+      {product?.plans?.length && !product.plans_table && product.table && (
+        <div className="card p-4 mb-5 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2" role="status"><ShieldCheck size={16} className="shrink-0 mt-0.5"/><span>Para vender el plan <strong>Wayp Pedidos</strong> falta pegar en Supabase la migración <strong>040_saas_planes.sql</strong>. Hasta entonces todas las instalaciones de Wayp son del plan Wayp, sin pedidos.</span></div>
+      )}
+      {data?.setup.table && (product?.plans?.length
+        ? product.plans.filter(pl => pl.available).map(pl => <PriceCard key={`${tab}-${pl.key}`} product={product} plan={pl}/>)
+        : <PriceCard key={tab} product={product}/>)}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <div className="card p-4"><p className="text-xs text-gray-500">En prueba</p><p className="text-2xl font-bold text-gray-900">{count(['trial'])}</p></div>
@@ -485,7 +547,7 @@ export default function SaasPage() {
               <tr key={i.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50 cursor-pointer" onClick={() => setOpen(i.id)}>
                 <td className="px-4 py-3">
                   <button type="button" className="text-left" onClick={e => { e.stopPropagation(); setOpen(i.id); }}>
-                    <span className="block font-medium text-gray-900">{i.company || (i.status === 'deleted' ? 'Instalación borrada' : i.slug)}</span>
+                    <span className="block font-medium text-gray-900">{i.company || (i.status === 'deleted' ? 'Instalación borrada' : i.slug)}{i.plan === 'pedidos' && <span className="ml-2 align-middle text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-gray-900 text-white">Pedidos</span>}</span>
                     <span className="block text-xs text-gray-500">{i.name}{i.email ? ` · ${i.email}` : ''}</span>
                   </button>
                 </td>
