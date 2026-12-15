@@ -149,6 +149,22 @@ psql_db() { dc "$1" exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -
 paso_hecho() { [ -f "$(dir_de "$1")/.pasos/$2" ]; }
 paso_ok()    { mkdir -p "$(dir_de "$1")/.pasos"; : > "$(dir_de "$1")/.pasos/$2"; }
 
+# La imagen del programa puede faltar: una limpieza de Docker en el servidor borra las que no usa ningún contenedor
+# (pasa cuando aún no hay ninguna instalación). Si falta, se vuelve a construir desde el código de este servidor.
+asegura_imagen() { # [slug]
+  if ! docker image inspect "$IMG_APP" >/dev/null 2>&1; then
+    [ -f "${REPO:-}/docker/Dockerfile" ] || die "falta la imagen del programa ($IMG_APP) y no encuentro el código para construirla; ejecuta deploy/actualizar.sh"
+    log "imagen $IMG_APP no encontrada: se construye de nuevo desde $REPO"
+    docker build -q -f "$REPO/docker/Dockerfile" -t "$IMG_APP" "$REPO" >> "$LOGDIR/instancias.log" 2>&1 || die "no se ha podido construir la imagen del programa (ver $LOGDIR/instancias.log)"
+  fi
+  [ -n "${1:-}" ] && existe "$1" || return 0
+  local actual f; actual=$(var "$1" IMG_APP); f="$(dir_de "$1")/.env"
+  if [ "$actual" != "$IMG_APP" ] && ! docker image inspect "$actual" >/dev/null 2>&1; then
+    grep -v '^IMG_APP=' "$f" > "$f.nuevo"; echo "IMG_APP=$IMG_APP" >> "$f.nuevo"; chmod 600 "$f.nuevo"; mv "$f.nuevo" "$f"
+    log "$1: su imagen ($actual) ya no existe; pasa a $IMG_APP"
+  fi
+}
+
 escribe_vhost() { # slug
   local s=$1 host cert key
   host="$s.$DOMINIO"
@@ -231,6 +247,7 @@ cmd_crear() {
           log "crear $CREA_S: FALLO en $PASO (código $rc)"
           if [ -d "$CREA_D" ]; then estado_set "$CREA_S" failed "$PASO" "fallo en el paso $PASO${motivo:+: $motivo}" || true; fi
         fi' EXIT
+  asegura_imagen "$s"
   if ! existe "$s"; then
     [ "$(cmd_capacidad | jq -r .can_create)" = true ] || die "sin capacidad: el servidor está lleno"
     mkdir -p "$d"/{db/data,storage,data,.pasos}
