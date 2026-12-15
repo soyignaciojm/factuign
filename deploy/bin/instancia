@@ -223,10 +223,13 @@ cmd_crear() {
   local d; d=$(dir_de "$s")
   # Pase lo que pase, si la creación se corta queda dicho en el registro y en el estado.
   PASO=preparacion
+  # La trampa se ejecuta al salir, cuando las variables locales ya no existen: se guardan aparte.
+  CREA_S=$s; CREA_D=$d
   trap 'rc=$?; if [ "$rc" -ne 0 ]; then
-          echo "ERROR: la creación de $s se ha cortado en el paso «$PASO» (ver $LOGDIR/instancias.log)" >&2
-          log "crear $s: FALLO en $PASO (código $rc)"
-          if [ -d "$d" ]; then estado_set "$s" failed "$PASO" "fallo en el paso $PASO (ver $LOGDIR/instancias.log)" || true; fi
+          motivo=$(tail -n 40 "$LOGDIR/instancias.log" 2>/dev/null | grep -v "^\[" | grep -iE "error|fail|denied|not found|no such|invalid|cannot" | tail -n 1 | cut -c1-300 || true)
+          echo "ERROR: la creación de $CREA_S se ha cortado en el paso «$PASO»${motivo:+: $motivo} (ver $LOGDIR/instancias.log)" >&2
+          log "crear $CREA_S: FALLO en $PASO (código $rc)"
+          if [ -d "$CREA_D" ]; then estado_set "$CREA_S" failed "$PASO" "fallo en el paso $PASO${motivo:+: $motivo}" || true; fi
         fi' EXIT
   if ! existe "$s"; then
     [ "$(cmd_capacidad | jq -r .can_create)" = true ] || die "sin capacidad: el servidor está lleno"
