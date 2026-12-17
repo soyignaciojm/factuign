@@ -75,43 +75,50 @@ export const PROSPECT_TOOLS = [
     },
   },
   {
+    name: 'listar_secuencias_prospeccion',
+    description: 'Lista las campañas de correo de prospección (secuencias de mensajes): nombre, cuántos mensajes tienen, si están en pausa y cómo van. Una campaña no va unida a una búsqueda: en ella puede entrar cualquier negocio.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
     name: 'ver_secuencia_prospeccion',
-    description: 'La secuencia de mensajes de una búsqueda: sus mensajes, si está en pausa, resultados (enviados, clics, respuestas, bajas), cómo va cada negocio y las plantillas de WhatsApp aprobadas que se pueden usar.',
-    inputSchema: { type: 'object', properties: { busqueda_id: { type: 'string' } }, required: ['busqueda_id'] },
+    description: 'Una campaña de correo: sus mensajes, si está en pausa, resultados (enviados, clics, respuestas, bajas), cómo va cada negocio y las plantillas de WhatsApp aprobadas que se pueden usar.',
+    inputSchema: { type: 'object', properties: { secuencia_id: { type: 'string' } }, required: ['secuencia_id'] },
   },
   {
     name: 'guardar_secuencia_prospeccion',
-    description: 'Guarda los mensajes de la secuencia de una búsqueda (sustituye a los que hubiera). Guardar no envía nada: los negocios entran con iniciar_secuencia_prospeccion. Enseña antes los textos al usuario.',
+    description: 'Crea una campaña de correo (sin secuencia_id, con «nombre») o cambia los mensajes de una que ya existe (con secuencia_id; sustituye a los que hubiera). Guardar no envía nada: los negocios entran con iniciar_secuencia_prospeccion. Enseña antes los textos al usuario.',
     inputSchema: {
       type: 'object',
       properties: {
-        busqueda_id: { type: 'string' },
+        secuencia_id: { type: 'string', description: 'Id de la campaña que se cambia. Si se omite, se crea una nueva.' },
+        nombre: { type: 'string', description: 'Nombre de la campaña (obligatorio al crearla), p. ej. «Clínicas dentales: agenda»' },
         mensajes: { type: 'array', items: STEP_SCHEMA, description: 'Hasta 6, en orden' },
         enlace: { type: 'string', description: 'Página https a la que lleva {{enlace}}' },
         texto_enlace: { type: 'string', description: 'Texto que se ve en el enlace (p. ej. «Ver cómo funciona»)' },
-        maximo_diario: { type: 'number', description: 'Envíos al día de esta secuencia, entre 1 y 50 (por defecto 20)' },
+        maximo_diario: { type: 'number', description: 'Envíos al día de esta campaña, entre 1 y 50 (por defecto 20)' },
       },
-      required: ['busqueda_id', 'mensajes'],
+      required: ['mensajes'],
     },
   },
   {
     name: 'iniciar_secuencia_prospeccion',
-    description: 'Mete negocios en la secuencia: a partir de ahí reciben los mensajes. ES UN ENVÍO REAL A TERCEROS. Llámala primero SIN «confirmar»: devuelve a quién iría, a quién no y los textos tal como saldrán. Enséñaselo al usuario y solo cuando diga que sí, llámala otra vez con confirmar=true.',
+    description: 'Mete negocios en una campaña de correo: a partir de ahí reciben los mensajes. ES UN ENVÍO REAL A TERCEROS. Llámala primero SIN «confirmar»: devuelve a quién iría, a quién no y los textos tal como saldrán. Enséñaselo al usuario y solo cuando diga que sí, llámala otra vez con confirmar=true.',
     inputSchema: {
       type: 'object',
       properties: {
-        busqueda_id: { type: 'string' },
-        negocios: { type: 'array', items: { type: 'string' }, description: 'Ids de los negocios. Si se omite, hay que indicar «fase».' },
-        fase: { type: 'string', enum: ['nuevo', 'volver', 'interesado'], description: 'Todos los negocios de la búsqueda que estén en esa fase' },
+        secuencia_id: { type: 'string' },
+        negocios: { type: 'array', items: { type: 'string' }, description: 'Ids de los negocios (de cualquier búsqueda). Si se omite, hay que indicar «fase».' },
+        fase: { type: 'string', enum: ['nuevo', 'volver', 'interesado'], description: 'Todos los negocios que estén en esa fase' },
+        busqueda_id: { type: 'string', description: 'Con «fase»: solo los negocios de esa búsqueda' },
         confirmar: { type: 'boolean', description: 'true solo después de que el usuario haya visto la vista previa y haya dicho que sí' },
       },
-      required: ['busqueda_id'],
+      required: ['secuencia_id'],
     },
   },
   {
     name: 'parar_secuencia_prospeccion',
-    description: 'Para los envíos: de un negocio concreto (negocio_id) o de toda la secuencia de una búsqueda (busqueda_id; con reanudar=true vuelve a ponerla en marcha).',
-    inputSchema: { type: 'object', properties: { negocio_id: { type: 'string' }, busqueda_id: { type: 'string' }, reanudar: { type: 'boolean' } } },
+    description: 'Para los envíos: de un negocio concreto (negocio_id) o de toda una campaña de correo (secuencia_id; con reanudar=true vuelve a ponerla en marcha).',
+    inputSchema: { type: 'object', properties: { negocio_id: { type: 'string' }, secuencia_id: { type: 'string' }, reanudar: { type: 'boolean' } } },
   },
 ];
 
@@ -120,8 +127,8 @@ const GUIDE = `PROSPECCIÓN EN FACTUIGN — cómo trabajar con el usuario
 Orden:
 1. Búsqueda: crear_busqueda_prospeccion (borrador, no gasta) → enseñar el resumen y el tope de gasto → lanzar_busqueda_prospeccion solo con su visto bueno (gasta dinero de Apify).
 2. Revisar: listar_negocios_prospeccion. Cada negocio trae por qué encaja y qué decirle.
-3. Secuencia: proponer los mensajes, enseñárselos y guardar_secuencia_prospeccion. Guardar no envía nada.
-4. Envío: iniciar_secuencia_prospeccion SIN confirmar → enseñar a quién va y los textos → con su «sí», otra vez con confirmar=true.
+3. Campaña de correo: mirar las que ya hay (listar_secuencias_prospeccion); si hace falta otra, proponer los mensajes, enseñárselos y guardar_secuencia_prospeccion con un nombre. Guardar no envía nada. Una campaña sirve para negocios de cualquier búsqueda y se puede volver a usar.
+4. Envío: iniciar_secuencia_prospeccion (secuencia_id + negocios) SIN confirmar → enseñar a quién va y los textos → con su «sí», otra vez con confirmar=true.
 5. Seguimiento: ver_secuencia_prospeccion (enviados, clics, respuestas, bajas).
 
 Cómo decide la secuencia:
@@ -158,7 +165,7 @@ export async function callProspectTool(name: string, args: Record<string, any>, 
         const phases = Object.entries(by).map(([k, v]) => `${k} ${v}`).join(', ') || 'ninguno';
         return `• ${c.name} — ${c.status}${c.step ? ` (${c.step})` : ''}${c.error ? `\n  ERROR: ${c.error}` : ''}\n  ${(c.sectors ?? []).join(', ')} · ${c.zone} · máx. ${c.max_leads} negocios · tope ${c.max_cost_usd} USD`
           + (c.status === 'lista' ? `\n  Encontrados ${st.found ?? 0} · guardados ${st.saved ?? 0} · gastado ${Number(c.cost_usd ?? 0).toFixed(2)} USD${(st.discards ?? []).length ? `\n  Fuera: ${(st.discards as any[]).map(d => `${d.n} ${d.reason}`).join('; ')}` : ''}` : '')
-          + `\n  Negocios por fase: ${phases}\n  Secuencia: ${(c.sequence?.steps ?? []).length} mensajes${c.sequence?.paused ? ' (en pausa)' : ''}\n  id: ${c.id}`;
+          + `\n  Negocios por fase: ${phases}\n  id: ${c.id}`;
       }).join('\n\n');
     }
 
@@ -200,15 +207,20 @@ export async function callProspectTool(name: string, args: Record<string, any>, 
       return done.length ? `Hecho — ${done.join(' · ')}.` : 'No has indicado nada que cambiar.';
     }
 
+    case 'listar_secuencias_prospeccion': {
+      const list = await sequence.list(tenantId);
+      if (!list.length) return 'No hay campañas de correo todavía. Se crean con guardar_secuencia_prospeccion (con «nombre» y «mensajes»).';
+      return list.map(q => `• ${q.name}${q.paused ? ' — EN PAUSA' : ''}\n  ${q.steps} mensajes${q.steps ? '' : ' (sin escribir)'} · ${q.total} negocios (${q.active} en marcha) · pulsaron el enlace ${q.clicked} · respondieron ${q.replied}\n  id: ${q.id}`).join('\n\n');
+    }
+
     case 'ver_secuencia_prospeccion': {
-      const r = await sequence.get(tenantId, String(args.busqueda_id));
+      const r = await sequence.get(tenantId, String(args.secuencia_id));
       const s = r.summary, q = r.sequence;
       return [
-        `Secuencia de «${r.campaign.name}»${q.paused ? ' — EN PAUSA' : ''}`,
+        `Campaña de correo «${r.name}»${q.paused ? ' — EN PAUSA' : ''}`,
         q.steps.length ? q.steps.map(describeStep).join('\n') : 'Sin mensajes todavía.',
         `Enlace: ${q.link || 'ninguno'}${q.link ? ` («${q.link_text}»)` : ''} · tope diario: ${q.daily_limit}`,
         `Resultados: ${s.total} negocios (${s.active} en marcha, ${s.finished} terminados, ${s.stopped} parados) · correos ${s.emails} · WhatsApp ${s.whatsapps} · pulsaron el enlace ${s.clicked} · respondieron ${s.replied} · bajas ${s.unsubscribed} · fallos ${s.errors} · aperturas (orientativo) ${s.opened_approx}`,
-        `Disponibles en la búsqueda: ${r.candidates.total} negocios, ${r.candidates.with_email} con correo, ${r.candidates.wa_consent} con permiso de WhatsApp.`,
         r.people.length ? 'Negocio a negocio:\n' + r.people.map(p => `- ${p.name}: ${STATE[p.state] ?? p.state} · ${p.sent} enviados${p.clicked_at ? ' · pulsó' : ''}${p.replied_at ? ` · respondió (${p.replied_via})` : ''}${p.next_at ? ` · siguiente ${when(p.next_at)}` : ''}${p.stopped_reason ? ` · ${p.stopped_reason}` : ''}${p.error ? ` · fallo: ${p.error}` : ''}`).join('\n') : '',
         r.templates.length ? 'Plantillas de WhatsApp aprobadas:\n' + r.templates.map(t => `- ${t.name} (${t.params} variables): ${t.text.replace(/\s+/g, ' ').slice(0, 160)}`).join('\n') : (r.templates_error || 'No hay plantillas de WhatsApp aprobadas.'),
         r.smtp ? '' : 'AVISO: el correo saliente no está configurado.',
@@ -221,17 +233,18 @@ export async function callProspectTool(name: string, args: Record<string, any>, 
         when: m?.condicion === 'si_pulso_enlace' ? 'clic' : m?.condicion === 'si_no_pulso_enlace' ? 'sin_clic' : 'siempre',
         subject: m?.asunto, body: m?.texto, template: m?.plantilla, params: m?.variables,
       }));
-      const r = await sequence.save(tenantId, String(args.busqueda_id), { steps, link: args.enlace, link_text: args.texto_enlace, daily_limit: args.maximo_diario });
-      return `Secuencia guardada (${r.sequence.steps.length} mensajes). No se ha enviado nada.\n\n${r.sequence.steps.map(describeStep).join('\n')}\n\nPara meter negocios: iniciar_secuencia_prospeccion (primero sin confirmar).`;
+      const dto = { steps, link: args.enlace, link_text: args.texto_enlace, daily_limit: args.maximo_diario, ...(args.nombre ? { name: args.nombre } : {}) };
+      const r = args.secuencia_id ? await sequence.save(tenantId, String(args.secuencia_id), dto) : await sequence.create(tenantId, dto);
+      return `Campaña de correo «${r.name}» ${args.secuencia_id ? 'guardada' : 'creada'} (${r.sequence.steps.length} mensajes). No se ha enviado nada.\n\n${r.sequence.steps.map(describeStep).join('\n')}\n\nid: ${r.id}\nPara meter negocios: iniciar_secuencia_prospeccion con ese id (primero sin confirmar).`;
     }
 
     case 'iniciar_secuencia_prospeccion': {
-      const r = await sequence.enroll(tenantId, String(args.busqueda_id), { ids: args.negocios, stage: args.fase, confirm: args.confirmar === true }, AUTHOR);
+      const r = await sequence.enroll(tenantId, String(args.secuencia_id), { ids: args.negocios, stage: args.fase, campaign_id: args.busqueda_id, confirm: args.confirmar === true }, AUTHOR);
       const excluded = r.excluded.length ? `\nSe quedan fuera (${r.excluded.length}):\n${r.excluded.map(e => `- ${e.name}: ${e.reason}`).join('\n')}` : '';
-      if (r.done) return `Hecho: ${r.will} negocios han entrado en la secuencia. ${r.note}${r.paused ? '\nAVISO: la secuencia está en pausa; no saldrá nada hasta reanudarla.' : ''}${excluded}`;
-      if (!r.will) return `Ningún negocio puede entrar en la secuencia.${excluded}`;
+      if (r.done) return `Hecho: ${r.will} negocios han entrado en la campaña «${r.sequence_name}». ${r.note}${r.paused ? '\nAVISO: la campaña está en pausa; no saldrá nada hasta reanudarla.' : ''}${excluded}`;
+      if (!r.will) return `Ningún negocio puede entrar en la campaña «${r.sequence_name}».${excluded}`;
       return [
-        `VISTA PREVIA — todavía no se ha enviado nada. Entrarían ${r.will} negocios (como mucho ${r.daily_limit} envíos al día):`,
+        `VISTA PREVIA — todavía no se ha enviado nada. En la campaña «${r.sequence_name}» entrarían ${r.will} negocios (como mucho ${r.daily_limit} envíos al día):`,
         r.people.map(p => `- ${p.name}${p.to ? ` → ${p.to}` : ''}`).join('\n') + excluded,
         `Así le saldrían a ${r.preview_for}:`,
         r.preview.map(p => `${p.n}. ${p.channel === 'email' ? 'Correo' : 'WhatsApp'} · ${p.when}${p.cond ? ` · ${p.cond}` : ''}${p.subject ? `\nAsunto: ${p.subject}` : ''}\n${p.text}`).join('\n\n'),
@@ -241,8 +254,8 @@ export async function callProspectTool(name: string, args: Record<string, any>, 
 
     case 'parar_secuencia_prospeccion': {
       if (args.negocio_id) { const r = await sequence.stop(tenantId, String(args.negocio_id)); return r.changed ? 'Ese negocio ya no recibirá más mensajes.' : 'Ese negocio no tenía la secuencia en marcha.'; }
-      if (args.busqueda_id) { const r = await sequence.pause(tenantId, String(args.busqueda_id), args.reanudar !== true); return r.paused ? 'Secuencia en pausa: no sale ningún mensaje hasta reanudarla.' : 'Secuencia reanudada.'; }
-      return 'Indica negocio_id o busqueda_id.';
+      if (args.secuencia_id) { const r = await sequence.pause(tenantId, String(args.secuencia_id), args.reanudar !== true); return r.paused ? 'Campaña en pausa: no sale ningún mensaje hasta reanudarla.' : 'Campaña reanudada.'; }
+      return 'Indica negocio_id o secuencia_id.';
     }
   }
   return undefined;

@@ -1,43 +1,49 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Loader2, Plus, Trash2, X, Mail, MessageCircle, Send, Pause, Play, AlertTriangle, CheckCircle2, Info, MousePointerClick, Reply, Ban, Clock, Zap, Hourglass, Flag, Hand, ArrowUp, ArrowDown, Link2, Eye } from 'lucide-react';
+import { Loader2, Plus, Trash2, X, Mail, MessageCircle, Send, Pause, Play, AlertTriangle, CheckCircle2, Info, MousePointerClick, Reply, Ban, Clock, Zap, Hourglass, Flag, Hand, ArrowUp, ArrowDown, Link2, Eye, ChevronRight, Sparkles } from 'lucide-react';
 
 type When = 'siempre' | 'clic' | 'sin_clic';
 interface Step { id?: string; channel: 'email' | 'whatsapp'; wait_days: number; when: When; subject: string; body: string; template: string; params: string[] }
 interface Sequence { steps: Step[]; link: string; link_text: string; daily_limit: number; paused: boolean }
 interface Person { id: string; name: string; city: string; stage: string; state: 'activo' | 'terminado' | 'parado'; next_at: string | null; sent: number; last_sent_at: string | null; opened_approx: boolean; clicked_at: string | null; replied_at: string | null; replied_via: string | null; stopped_reason: string; error: string; skipped: string[] }
+export interface SeqItem { id: string; name: string; steps: number; first_channel: 'email' | 'whatsapp' | null; paused: boolean; total: number; active: number; replied: number; clicked: number }
+export interface PendingLead { id: string; name: string }
+/** Abre el editor de una campaña desde cualquier punto de Prospección; con `lead`, recuerda a quién hay que enviársela. */
+export const SeqNav = createContext<{ open: (seqId: string, lead?: PendingLead) => void }>({ open: () => undefined });
 interface SeqData {
-  campaign: { id: string; name: string }; sequence: Sequence; in_window: boolean; smtp: boolean;
+  id: string; name: string; sequence: Sequence; in_window: boolean; smtp: boolean;
   summary: { total: number; active: number; finished: number; stopped: number; emails: number; whatsapps: number; opened_approx: number; clicked: number; replied: number; unsubscribed: number; errors: number };
   templates: { name: string; params: number; text: string }[]; templates_error: string; people: Person[];
-  candidates: { total: number; with_email: number; wa_consent: number };
 }
 interface Preview {
-  campaign: string; will: number; people: { id: string; name: string; to: string }[]; excluded: { name: string; reason: string }[];
+  sequence_id: string; sequence_name: string; will: number; people: { id: string; name: string; to: string }[]; excluded: { name: string; reason: string }[];
   preview_for: string; preview: { n: number; channel: string; when: string; cond: string; subject: string; text: string }[]; daily_limit: number; paused: boolean; done: boolean; note: string;
 }
 
 const errText = (e: any) => String(e?.response?.data?.message ?? e?.message ?? 'No se ha podido hacer.');
 const fmtWhen = (iso: string | null) => iso ? new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 const STOP: Record<string, string> = { respuesta: 'Ha respondido', baja: 'Se dio de baja', cerrado: 'Negocio cerrado en la lista', manual: 'Parado a mano', error: 'Fallo de envío' };
+/** Las ventanas se pintan sobre toda la aplicación: dentro de una tarjeta de cristal quedarían recortadas. */
+const overlay = (node: React.ReactElement) => createPortal(node, document.querySelector('.app-shell') ?? document.body);
 const newStep = (first: boolean): Step => ({ channel: 'email', wait_days: first ? 0 : 3, when: 'siempre', subject: '', body: '', template: '', params: [] });
 
 /** Vista previa y confirmación antes de meter negocios en la secuencia. Nada sale sin pulsar el botón final. */
-export function EnrollModal({ campaignId, body, onClose }: { campaignId: string; body: { ids?: string[]; stage?: string }; onClose: () => void }) {
+export function EnrollModal({ seqId, body, onClose }: { seqId: string; body: { ids?: string[]; stage?: string }; onClose: () => void }) {
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery<Preview>({
-    queryKey: ['prospecting-enroll-preview', campaignId, body], queryFn: () => api.post(`/prospecting/campaigns/${campaignId}/sequence/enroll`, body).then(r => r.data), retry: false, gcTime: 0,
+    queryKey: ['prospecting-enroll-preview', seqId, body], queryFn: () => api.post(`/prospecting/sequences/${seqId}/enroll`, body).then(r => r.data), retry: false, gcTime: 0,
   });
   const go = useMutation({
-    mutationFn: () => api.post(`/prospecting/campaigns/${campaignId}/sequence/enroll`, { ...body, confirm: true }).then(r => r.data as Preview),
-    onSuccess: () => { ['prospecting-sequence', 'prospecting-leads', 'prospecting-route'].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
+    mutationFn: () => api.post(`/prospecting/sequences/${seqId}/enroll`, { ...body, confirm: true }).then(r => r.data as Preview),
+    onSuccess: () => { ['prospecting-sequence', 'prospecting-sequences', 'prospecting-leads', 'prospecting-route'].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
   });
-  return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-label="Meter en la secuencia">
+  return overlay(
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-label="Antes de enviar">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="font-semibold text-gray-900">Antes de enviar</h2>
+          <h2 className="font-semibold text-gray-900">Antes de enviar{data ? <span className="font-normal text-gray-500"> · {data.sequence_name}</span> : null}</h2>
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar"><X size={18}/></button>
         </div>
         <div className="p-6 space-y-4 text-sm">
@@ -45,14 +51,14 @@ export function EnrollModal({ campaignId, body, onClose }: { campaignId: string;
           {error && <p className="text-red-600">{errText(error)}</p>}
           {go.isSuccess && (
             <>
-              <p className="text-emerald-700 flex gap-2"><CheckCircle2 size={16} className="flex-shrink-0 mt-0.5"/> {go.data.will} {go.data.will === 1 ? 'negocio ha entrado' : 'negocios han entrado'} en la secuencia. {go.data.note}</p>
+              <p className="text-emerald-700 flex gap-2"><CheckCircle2 size={16} className="flex-shrink-0 mt-0.5"/> {go.data.will} {go.data.will === 1 ? 'negocio ha entrado' : 'negocios han entrado'} en la campaña. {go.data.note}</p>
               <div className="flex justify-end"><button type="button" className="btn-primary" onClick={onClose}>Cerrar</button></div>
             </>
           )}
           {data && !go.isSuccess && (
             <>
               {data.will === 0
-                ? <p className="text-gray-700">Ningún negocio puede entrar en la secuencia.</p>
+                ? <p className="text-gray-700">Ningún negocio puede entrar en esta campaña.</p>
                 : <p className="text-gray-800">Van a recibir los mensajes <b>{data.will}</b> {data.will === 1 ? 'negocio' : 'negocios'} (como mucho {data.daily_limit} envíos al día):</p>}
               {data.will > 0 && <ul className="pl-4 list-disc text-gray-700 max-h-32 overflow-y-auto">{data.people.map(p => <li key={p.id}>{p.name}{p.to ? <span className="text-gray-400"> · {p.to}</span> : null}</li>)}</ul>}
               {data.excluded.length > 0 && (
@@ -74,7 +80,7 @@ export function EnrollModal({ campaignId, body, onClose }: { campaignId: string;
                     ))}
                   </div>
                   <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 flex gap-2"><AlertTriangle size={14} className="flex-shrink-0 mt-0.5"/> El correo comercial a quien no lo ha pedido exige permiso previo. Lo seguro es enviarlo a negocios con los que ya has hablado. {data.note}</p>
-                  {data.paused && <p className="text-xs text-amber-800">La secuencia está en pausa: entrarán, pero no saldrá nada hasta que la reanudes.</p>}
+                  {data.paused && <p className="text-xs text-amber-800">La campaña está en pausa: entrarán, pero no saldrá nada hasta que la reanudes.</p>}
                 </>
               )}
               {go.isError && <p className="text-red-600">{errText(go.error)}</p>}
@@ -87,6 +93,73 @@ export function EnrollModal({ campaignId, body, onClose }: { campaignId: string;
         </div>
       </div>
     </div>
+  );
+}
+
+/** Nombre para una campaña nueva. Crearla no envía nada: después se escribe en el editor. */
+function NewSequenceForm({ onCreated, cta = 'Crear y escribirla' }: { onCreated: (id: string) => void; cta?: string }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState('');
+  const make = useMutation({
+    mutationFn: () => api.post('/prospecting/sequences', { name }).then(r => r.data as { id: string }),
+    onSuccess: r => { qc.invalidateQueries({ queryKey: ['prospecting-sequences'] }); onCreated(r.id); },
+  });
+  return (
+    <form className="space-y-2" onSubmit={e => { e.preventDefault(); if (name.trim().length > 1) make.mutate(); }}>
+      <label className="label" htmlFor="seq-new-name">Nombre de la campaña nueva</label>
+      <div className="flex flex-wrap gap-2">
+        <input id="seq-new-name" className="input flex-1 min-w-[200px]" maxLength={80} value={name} onChange={e => setName(e.target.value)} placeholder="Clínicas dentales: agenda"/>
+        <button type="submit" className="btn-primary" disabled={name.trim().length < 2 || make.isPending}>{make.isPending ? <Loader2 size={15} className="animate-spin"/> : <Plus size={15}/>} {cta}</button>
+      </div>
+      {make.isError && <p className="text-sm text-red-600">{errText(make.error)}</p>}
+    </form>
+  );
+}
+
+/** Desde la ficha de un negocio: elegir en qué campaña entra, o crear una nueva para él. */
+export function ChooseSequence({ lead, onClose }: { lead: PendingLead; onClose: () => void }) {
+  const nav = useContext(SeqNav);
+  const { data, isLoading, error } = useQuery<SeqItem[]>({ queryKey: ['prospecting-sequences'], queryFn: () => api.get('/prospecting/sequences').then(r => r.data) });
+  const [picked, setPicked] = useState('');
+  if (picked) return <EnrollModal seqId={picked} body={{ ids: [lead.id] }} onClose={onClose}/>;
+  const edit = (id: string) => { onClose(); nav.open(id, lead); };
+  return overlay(
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-label="Elegir la campaña de correo">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-gray-100">
+          <div><h2 className="font-semibold text-gray-900">¿Qué campaña le envías?</h2><p className="text-sm text-gray-500 mt-0.5">A {lead.name}. Todavía no se envía nada: antes verás los textos.</p></div>
+          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar"><X size={18}/></button>
+        </div>
+        <div className="p-6 space-y-4 text-sm">
+          {isLoading && <Loader2 className="animate-spin text-gray-400 mx-auto"/>}
+          {error && <p className="text-red-600">{errText(error)}</p>}
+          {data && data.length > 0 && (
+            <ul className="rounded-xl border border-gray-200 divide-y divide-gray-100">
+              {data.map(q => (
+                <li key={q.id}>
+                  <button type="button" className="w-full flex items-center gap-3 px-3 py-3 text-left hover:bg-gray-50" onClick={() => q.steps ? setPicked(q.id) : edit(q.id)}>
+                    <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 text-white" style={{ background: 'var(--primary)' }}>{q.first_channel === 'whatsapp' ? <MessageCircle size={16}/> : <Mail size={16}/>}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold text-gray-900 truncate">{q.name}</span>
+                      <span className="block text-xs text-gray-500">{q.steps ? `${q.steps} ${q.steps === 1 ? 'mensaje' : 'mensajes'} · ${q.total} ${q.total === 1 ? 'negocio' : 'negocios'} hasta ahora${q.paused ? ' · en pausa' : ''}` : 'Sin escribir todavía: pulsa para escribirla'}</span>
+                    </span>
+                    <ChevronRight size={16} className="text-gray-400 shrink-0"/>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {data && data.length === 0 && <p className="text-gray-600">Todavía no tienes ninguna campaña de correo. Crea la primera aquí mismo.</p>}
+          {data && (
+            <div className="rounded-xl border border-dashed border-gray-300 p-4 space-y-2">
+              <NewSequenceForm onCreated={edit}/>
+              <p className="text-xs text-gray-500">La escribes tú en el editor y, al guardarla, tendrás el botón para enviársela a {lead.name}.</p>
+              <p className="text-xs text-gray-500 flex gap-1.5"><Sparkles size={13} className="flex-shrink-0 mt-0.5"/> También puedes pedirle a Claude que la escriba por ti: cuando la guarde aparecerá en esta lista.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>,
   );
 }
 
@@ -109,7 +182,7 @@ function AddButton({ onClick, label }: { onClick: () => void; label: string }) {
   );
 }
 function Panel({ title, hint, wide, onClose, children }: { title: string; hint?: string; wide?: boolean; onClose: () => void; children: React.ReactNode }) {
-  return (
+  return overlay(
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className={`bg-white rounded-2xl shadow-xl w-full ${wide ? 'max-w-5xl' : 'max-w-md'} max-h-[92vh] overflow-y-auto`}>
         <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-gray-100">
@@ -182,15 +255,15 @@ function EmailEditor({ step, n, seq, onStep, onSeq, onClose }: { step: Step; n: 
   );
 }
 
-interface PickLead { id: string; name: string; category: string; city: string; stage: string; score: number; emails: string[]; phone_kind: string; seq_state?: string | null; wa_consent_at?: string | null }
+interface PickLead { id: string; name: string; category: string; city: string; stage: string; score: number; emails: string[]; phone_kind: string; seq_state?: string | null; seq_id?: string | null; wa_consent_at?: string | null }
 const STAGE_LABEL: Record<string, string> = { nuevo: 'Por visitar', volver: 'Volver otro día', interesado: 'Interesado', cita: 'Cita concertada', no_interesado: 'No le interesa', descartado: 'Descartado' };
 
-/** Lista de los negocios de la búsqueda para marcar, uno a uno, a quién se le escribe. */
-function PickLeads({ campaignId, needsEmail, onPick }: { campaignId: string; needsEmail: boolean; onPick: (ids: string[]) => void }) {
-  const { data, isLoading, error } = useQuery<PickLead[]>({ queryKey: ['prospecting-leads', { campaign_id: campaignId }], queryFn: () => api.get('/prospecting/leads', { params: { campaign_id: campaignId } }).then(r => r.data) });
+/** Lista de todos los negocios guardados (de cualquier búsqueda) para marcar, uno a uno, a quién se le escribe. */
+function PickLeads({ seqId, needsEmail, onPick }: { seqId: string; needsEmail: boolean; onPick: (ids: string[]) => void }) {
+  const { data, isLoading, error } = useQuery<PickLead[]>({ queryKey: ['prospecting-leads', {}], queryFn: () => api.get('/prospecting/leads').then(r => r.data) });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
-  const why = (l: PickLead) => l.seq_state === 'activo' ? 'Ya está en la campaña' : l.seq_state ? 'Ya pasó por la campaña'
+  const why = (l: PickLead) => l.seq_state === 'activo' ? (l.seq_id === seqId ? 'Ya está en esta campaña' : 'Ya está en otra campaña') : l.seq_state && (l.seq_id === seqId || !l.seq_id) ? 'Ya pasó por esta campaña'
     : ['cita', 'no_interesado', 'descartado'].includes(l.stage) ? STAGE_LABEL[l.stage]
     : needsEmail && !l.emails.length ? 'Sin correo' : !needsEmail && !l.wa_consent_at ? 'Sin permiso de WhatsApp' : '';
   const all = data ?? [];
@@ -200,7 +273,7 @@ function PickLeads({ campaignId, needsEmail, onPick }: { campaignId: string; nee
   const mark = (ids: string[]) => setSel(new Set(ids));
   if (isLoading) return <Loader2 className="animate-spin text-gray-400 mx-auto"/>;
   if (error) return <p className="text-sm text-red-600">{errText(error)}</p>;
-  if (!all.length) return <p className="text-sm text-gray-600">Esta búsqueda todavía no tiene negocios guardados. Lánzala en «Búsquedas».</p>;
+  if (!all.length) return <p className="text-sm text-gray-600">Todavía no hay negocios guardados. Lanza una búsqueda en «Búsquedas».</p>;
   return (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -236,26 +309,39 @@ function PickLeads({ campaignId, needsEmail, onPick }: { campaignId: string; nee
   );
 }
 
-export default function SequenceTab({ ready, campaigns, campaignId, setCampaignId }: { ready: boolean; campaigns: { id: string; name: string }[]; campaignId: string; setCampaignId: (v: string) => void }) {
+export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPending }: { ready: boolean; seqId: string; setSeqId: (v: string) => void; pending: PendingLead | null; clearPending: () => void }) {
   const qc = useQueryClient();
-  const cid = campaignId || campaigns[0]?.id || '';
+  const list = useQuery<SeqItem[]>({ queryKey: ['prospecting-sequences'], queryFn: () => api.get('/prospecting/sequences').then(r => r.data), enabled: ready });
+  const all = list.data ?? [];
+  const cid = (seqId && all.some(q => q.id === seqId) ? seqId : '') || all[0]?.id || '';
   const { data, isLoading, error } = useQuery<SeqData>({
-    queryKey: ['prospecting-sequence', cid], queryFn: () => api.get(`/prospecting/campaigns/${cid}/sequence`).then(r => r.data), enabled: ready && !!cid, refetchInterval: 60_000,
+    queryKey: ['prospecting-sequence', cid], queryFn: () => api.get(`/prospecting/sequences/${cid}`).then(r => r.data), enabled: ready && !!cid, refetchInterval: 60_000,
   });
   const [seq, setSeq] = useState<Sequence | null>(null);
+  const [name, setName] = useState('');
   const [dirty, setDirty] = useState(false);
   const [enroll, setEnroll] = useState<{ ids?: string[]; stage?: string } | null>(null);
-  type PanelState = { kind: 'trigger' } | { kind: 'add'; at: number } | { kind: 'message'; i: number } | { kind: 'wait'; i: number } | { kind: 'goal' } | null;
+  type PanelState = { kind: 'trigger' } | { kind: 'add'; at: number } | { kind: 'message'; i: number } | { kind: 'wait'; i: number } | { kind: 'goal' } | { kind: 'new' } | { kind: 'delete' } | null;
   const [panel, setPanel] = useState<PanelState>(null);
   useEffect(() => { setSeq(null); setDirty(false); setPanel(null); }, [cid]);
-  useEffect(() => { if (data && !dirty) setSeq(data.sequence); }, [data, dirty]);
-  const refresh = () => qc.invalidateQueries({ queryKey: ['prospecting-sequence'] });
-  const save = useMutation({ mutationFn: () => api.put(`/prospecting/campaigns/${cid}/sequence`, seq).then(r => r.data), onSuccess: () => { setDirty(false); refresh(); } });
-  const pause = useMutation({ mutationFn: (paused: boolean) => api.post(`/prospecting/campaigns/${cid}/sequence/pause`, { paused }).then(r => r.data), onSuccess: refresh });
+  useEffect(() => { if (data && !dirty) { setSeq(data.sequence); setName(data.name); } }, [data, dirty]);
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['prospecting-sequence'] }); qc.invalidateQueries({ queryKey: ['prospecting-sequences'] }); };
+  const save = useMutation({ mutationFn: () => api.put(`/prospecting/sequences/${cid}`, { ...seq, name }).then(r => r.data), onSuccess: () => { setDirty(false); refresh(); } });
+  const pause = useMutation({ mutationFn: (paused: boolean) => api.post(`/prospecting/sequences/${cid}/pause`, { paused }).then(r => r.data), onSuccess: refresh });
   const stop = useMutation({ mutationFn: (id: string) => api.post(`/prospecting/leads/${id}/sequence/stop`).then(r => r.data), onSuccess: refresh });
+  const del = useMutation({ mutationFn: () => api.delete(`/prospecting/sequences/${cid}`).then(r => r.data), onSuccess: () => { setPanel(null); setSeqId(''); clearPending(); refresh(); qc.invalidateQueries({ queryKey: ['prospecting-leads'] }); } });
 
-  if (!ready) return <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> Falta actualizar la base de datos para las campañas de correo (migración 042). Hasta entonces no se puede enviar nada.</div>;
-  if (!campaigns.length) return <div className="card p-8 text-center text-sm text-gray-500">Primero crea una búsqueda en «Búsquedas»: la campaña de correo va unida a una búsqueda.</div>;
+  if (!ready) return <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> Falta actualizar la base de datos para las campañas de correo (migración 043). Hasta entonces no se puede enviar nada.</div>;
+  if (list.isLoading) return <div className="card p-8 text-center text-gray-400"><Loader2 className="animate-spin mx-auto"/></div>;
+  if (list.error) return <div className="card p-5 text-sm text-red-600">{errText(list.error)}</div>;
+  if (!all.length) return (
+    <div className="card p-6 max-w-xl mx-auto space-y-3">
+      <h3 className="font-semibold text-gray-900">Tu primera campaña de correo</h3>
+      <p className="text-sm text-gray-600">Una campaña son los correos que quieres enviar y cada cuántos días. La escribes una vez y la usas con los negocios que elijas, de cualquier búsqueda.</p>
+      <NewSequenceForm onCreated={setSeqId}/>
+      <p className="text-xs text-gray-500 flex gap-1.5"><Sparkles size={13} className="flex-shrink-0 mt-0.5"/> También puedes pedirle a Claude que la escriba: cuando la guarde aparecerá aquí.</p>
+    </div>
+  );
 
   const edit = (patch: Partial<Sequence>) => { setSeq(s => s ? { ...s, ...patch } : s); setDirty(true); };
   const steps = seq?.steps ?? [];
@@ -271,11 +357,12 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2 text-sm text-gray-500">Búsqueda
-          <select className="input w-auto" value={cid} onChange={e => setCampaignId(e.target.value)} aria-label="Búsqueda a la que pertenece la campaña">
-            {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        <label className="flex items-center gap-2 text-sm text-gray-500">Campaña
+          <select className="input w-auto max-w-[260px]" value={cid} onChange={e => { if (!dirty || window.confirm('Hay cambios sin guardar en esta campaña. ¿Cambiar de campaña y perderlos?')) { clearPending(); setSeqId(e.target.value); } }} aria-label="Campaña de correo">
+            {all.map(c => <option key={c.id} value={c.id}>{c.name}{c.steps ? '' : ' (sin escribir)'}</option>)}
           </select>
         </label>
+        <button type="button" className="btn-outline" onClick={() => setPanel({ kind: 'new' })}><Plus size={15}/> Nueva campaña</button>
         {data && data.sequence.steps.length > 0 && (
           <button type="button" className="btn-outline" disabled={pause.isPending} onClick={() => pause.mutate(!data.sequence.paused)}>
             {data.sequence.paused ? <><Play size={15}/> Reanudar los envíos</> : <><Pause size={15}/> Pausar los envíos</>}
@@ -292,8 +379,31 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
       {isLoading && <div className="card p-8 text-center text-gray-400"><Loader2 className="animate-spin mx-auto"/></div>}
       {error && <div className="card p-5 text-sm text-red-600">{errText(error)}</div>}
 
+      {panel?.kind === 'new' && (
+        <Panel title="Nueva campaña de correo" hint="Crearla no envía nada: después la escribes aquí" onClose={() => setPanel(null)}>
+          <NewSequenceForm onCreated={id => { setPanel(null); clearPending(); setSeqId(id); }}/>
+        </Panel>
+      )}
+      {panel?.kind === 'delete' && data && (
+        <Panel title="Borrar la campaña" onClose={() => setPanel(null)}>
+          <div className="space-y-3 text-sm text-gray-700">
+            <p>Se borra «{data.name}» con sus mensajes.{data.summary.active > 0 ? ` ${data.summary.active} ${data.summary.active === 1 ? 'negocio la tiene' : 'negocios la tienen'} en marcha: dejarán de recibir mensajes.` : ''} Lo ya enviado queda apuntado en la ficha de cada negocio.</p>
+            {del.isError && <p className="text-red-600">{errText(del.error)}</p>}
+            <div className="flex justify-end gap-2"><button type="button" className="btn-ghost" onClick={() => setPanel(null)}>Cancelar</button><button type="button" className="btn-primary" disabled={del.isPending} onClick={() => del.mutate()}>{del.isPending ? <Loader2 size={15} className="animate-spin"/> : <Trash2 size={15}/>} Borrar la campaña</button></div>
+          </div>
+        </Panel>
+      )}
+
       {data && seq && (
         <>
+          {pending && (
+            <div className="card p-4 flex flex-wrap items-center gap-3 border border-sky-200 bg-sky-50">
+              <Send size={16} className="text-sky-700 shrink-0"/>
+              <p className="text-sm text-sky-900 flex-1 min-w-[200px]">Esta campaña es para <b>{pending.name}</b>. {steps.length === 0 ? 'Escribe el primer correo con el botón +.' : dirty || !data.sequence.steps.length ? 'Guárdala y podrás enviársela.' : 'Ya está guardada: puedes enviársela.'}</p>
+              <button type="button" className="btn-primary" disabled={dirty || !data.sequence.steps.length} onClick={() => setEnroll({ ids: [pending.id] })}><Send size={15}/> Enviar a {pending.name}</button>
+              <button type="button" className="btn-ghost text-xs" onClick={clearPending}>Ahora no</button>
+            </div>
+          )}
           {!data.smtp && <div className="card p-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> El correo saliente no está configurado (Configuración → Integraciones).</div>}
 
           {s && s.total > 0 && (
@@ -311,6 +421,10 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
           )}
 
           <section className="card p-6" aria-label="Flujo de la campaña">
+            <div className="flex flex-wrap items-end gap-2 max-w-md mx-auto mb-5">
+              <div className="flex-1 min-w-[200px]"><label className="label" htmlFor="seq-name">Nombre de la campaña</label><input id="seq-name" className="input w-full" maxLength={80} value={name} onChange={e => { setName(e.target.value); setDirty(true); }}/></div>
+              <button type="button" className="btn-ghost p-2 hover:text-red-600" aria-label="Borrar esta campaña" title="Borrar esta campaña" onClick={() => setPanel({ kind: 'delete' })}><Trash2 size={16}/></button>
+            </div>
             <div className="flex flex-col items-center">
               <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-4">
                 <p className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 mb-3" style={{ color: 'var(--primary)' }}><Zap size={14}/> Cuando suceda esto</p>
@@ -318,7 +432,7 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
                   <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-sky-100 text-sky-700"><Hand size={16}/></span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-gray-900">Lo metes tú a mano</span>
-                    <span className="block text-xs text-gray-500">Pulsa aquí para elegir los negocios · {data.candidates.with_email} de {data.candidates.total} tienen correo</span>
+                    <span className="block text-xs text-gray-500">Elige aquí los negocios, o pulsa «Meter en una campaña» en la ficha de cualquier negocio</span>
                   </span>
                   <span className="btn-outline text-xs shrink-0">Elegir negocios</span>
                 </button>
@@ -403,10 +517,10 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
           )}
 
           {panel?.kind === 'trigger' && (
-            <Panel title="Elegir los negocios" hint="Solo reciben los mensajes los que marques aquí" wide onClose={() => setPanel(null)}>
+            <Panel title="Elegir los negocios" hint="De todas tus búsquedas. Solo reciben los mensajes los que marques aquí" wide onClose={() => setPanel(null)}>
               {steps.length === 0 ? <p className="text-sm text-amber-700">Primero escribe al menos un mensaje.</p>
                 : dirty || !data.sequence.steps.length ? <p className="text-sm text-amber-700">Guarda antes la campaña.</p>
-                : <PickLeads campaignId={cid} needsEmail={data.sequence.steps[0].channel === 'email'} onPick={ids => { setPanel(null); setEnroll({ ids }); }}/>}
+                : <PickLeads seqId={cid} needsEmail={data.sequence.steps[0].channel === 'email'} onPick={ids => { setPanel(null); setEnroll({ ids }); }}/>}
             </Panel>
           )}
           {panel?.kind === 'add' && (
@@ -481,7 +595,7 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
           )}
         </>
       )}
-      {enroll && <EnrollModal campaignId={cid} body={enroll} onClose={() => setEnroll(null)}/>}
+      {enroll && <EnrollModal seqId={cid} body={enroll} onClose={() => { if (pending && enroll.ids?.length === 1 && enroll.ids[0] === pending.id) clearPending(); setEnroll(null); }}/>}
     </div>
   );
 }

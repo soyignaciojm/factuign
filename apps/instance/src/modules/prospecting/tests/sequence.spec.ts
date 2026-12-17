@@ -104,18 +104,19 @@ function memDb(tables: Record<string, any[]>) {
   const from = (table: string) => {
     const rows = (tables[table] ??= []);
     const f: ((r: any) => boolean)[] = [];
-    let op: 'select' | 'update' | 'insert' = 'select', patch: any = null, single = false, head = false, lim = Infinity;
+    let op: 'select' | 'update' | 'insert' | 'delete' = 'select', patch: any = null, single = false, head = false, lim = Infinity;
     const run = () => {
-      if (op === 'insert') { rows.push(...(Array.isArray(patch) ? patch : [patch])); return { data: null, error: null }; }
+      if (op === 'insert') { const add = Array.isArray(patch) ? patch : [patch]; rows.push(...add); return { data: single ? add[0] : add, error: null }; }
       const hit = rows.filter(r => f.every(fn => fn(r)));
       if (op === 'update') hit.forEach(r => Object.assign(r, patch));
+      if (op === 'delete') { hit.forEach(r => rows.splice(rows.indexOf(r), 1)); return { data: null, error: null }; }
       if (head) return { data: null, count: hit.length, error: null };
       const out = hit.slice(0, lim).map(r => ({ ...r }));
       return { data: single ? (out[0] ?? null) : out, error: null };
     };
     const c: any = {
       select: (_c?: string, o?: any) => { if (o?.head) head = true; return c; },
-      update: (p: any) => { op = 'update'; patch = p; return c; }, insert: (p: any) => { op = 'insert'; patch = p; return c; },
+      update: (p: any) => { op = 'update'; patch = p; return c; }, insert: (p: any) => { op = 'insert'; patch = p; return c; }, delete: () => { op = 'delete'; return c; },
       eq: (k: string, v: any) => { f.push(r => r[k] === v); return c; }, in: (k: string, v: any[]) => { f.push(r => v.includes(r[k])); return c; },
       is: (k: string, v: any) => { f.push(r => (r[k] ?? null) === v); return c; }, not: (k: string) => { f.push(r => (r[k] ?? null) !== null); return c; },
       lte: (k: string, v: any) => { f.push(r => r[k] != null && r[k] <= v); return c; }, gte: (k: string, v: any) => { f.push(r => r[k] != null && r[k] >= v); return c; },
@@ -128,10 +129,11 @@ function memDb(tables: Record<string, any[]>) {
 }
 
 describe('secuencia: motor', () => {
+  const S1 = '11111111-1111-4111-8111-111111111111';
   const uid = (k: string) => `00000000-0000-4000-8000-${k.padStart(12, '0').replace(/[^0-9a-f]/g, 'a')}`;
-  const lead = (o: any) => ({ tenant_id: 't1', campaign_id: 'c1', stage: 'interesado', emails: [`${o.id}@negocio.es`], phone_e164: '+34612000001', domain: `${o.id}.es`, place_id: o.id, history: [], seq_state: null, seq: null, seq_next_at: null, seq_token: null, wa_consent_at: null, city: 'Benalmádena', category: 'Dentista', ...o, id: uid(o.id) });
+  const lead = (o: any) => ({ tenant_id: 't1', campaign_id: 'c1', stage: 'interesado', emails: [`${o.id}@negocio.es`], phone_e164: '+34612000001', domain: `${o.id}.es`, place_id: o.id, history: [], seq_state: null, seq: null, seq_next_at: null, seq_token: null, seq_id: null, wa_consent_at: null, city: 'Benalmádena', category: 'Dentista', ...o, id: uid(o.id) });
   const setup = (leads: any[], seqDto: any = { link: 'https://x.es/demo', steps: [mail(), mail({ wait_days: 3, when: 'sin_clic', subject: 'Por si no lo viste' }), { channel: 'whatsapp', template: 'hola_negocio', wait_days: 2 }] }, extra: Record<string, any[]> = {}) => {
-    const tables: Record<string, any[]> = { prospect_campaigns: [{ id: 'c1', tenant_id: 't1', name: 'Dentistas', sequence: cleanSequence(seqDto) }], prospect_leads: leads, prospect_suppression: [], tenants: [{ id: 't1', email: 'yo@yo.es' }], ...extra };
+    const tables: Record<string, any[]> = { prospect_sequences: [{ id: S1, tenant_id: 't1', name: 'Dentistas', definition: cleanSequence(seqDto) }], prospect_leads: leads, prospect_suppression: [], tenants: [{ id: 't1', email: 'yo@yo.es' }], ...extra };
     const sent: any[] = [], notices: any[] = [], wa: any[] = [];
     const notifications = { sendProspectEmail: jest.fn(async (m: any) => { sent.push(m); return { ok: true, messageId: `<${sent.length}@x>` }; }), sendProspectNoticeEmail: jest.fn(async (n: any) => { notices.push(n); }) };
     const inbox = { inboundHooks: [] as any[], getOrCreateConversation: jest.fn(async () => ({ id: 'conv1' })), sendTemplateFull: jest.fn(async (...a: any[]) => { wa.push(a); }) };
@@ -143,7 +145,7 @@ describe('secuencia: motor', () => {
 
   it('sin confirmar no cambia nada y enseña a quién iría y los textos', async () => {
     const { svc, tables } = setup([lead({ id: 'a', name: 'Clínica A' }), lead({ id: 'b', name: 'Clínica B', emails: [] }), lead({ id: 'c', name: 'Clínica C', stage: 'no_interesado' })]);
-    const r = await svc.enroll('t1', 'c1', { ids: tables.prospect_leads.map(l => l.id) }, 'yo');
+    const r = await svc.enroll('t1', S1, { ids: tables.prospect_leads.map(l => l.id) }, 'yo');
     expect(r.done).toBe(false);
     expect(r.will).toBe(1);
     expect(r.excluded.map(e => e.reason)).toEqual(['No tiene correo', 'Está cerrado (cita, no interesado o descartado)']);
@@ -153,14 +155,14 @@ describe('secuencia: motor', () => {
 
   it('no mete a quien está en la lista de no molestar', async () => {
     const { svc, tables } = setup([lead({ id: 'a', name: 'A' })], undefined, { prospect_suppression: [{ tenant_id: 't1', email: 'a@negocio.es', reason: 'baja' }] });
-    const r = await svc.enroll('t1', 'c1', { stage: 'interesado', confirm: true }, 'yo');
+    const r = await svc.enroll('t1', S1, { stage: 'interesado', confirm: true }, 'yo');
     expect(r.will).toBe(0);
     expect(tables.prospect_leads[0].seq_state).toBeNull();
   });
 
   it('envía, espera, salta según el clic y respeta el permiso de WhatsApp', async () => {
     const { svc, tables, sent, wa } = setup([lead({ id: 'a', name: 'Clínica A' })]);
-    await svc.enroll('t1', 'c1', { ids: [uid('a')], confirm: true }, 'yo');
+    await svc.enroll('t1', S1, { ids: [uid('a')], confirm: true }, 'yo');
     const l = tables.prospect_leads[0];
     expect(l.seq_state).toBe('activo');
     expect(l.seq_token).toMatch(/^[0-9a-f]{32}$/);
@@ -186,7 +188,7 @@ describe('secuencia: motor', () => {
 
   it('con permiso, la plantilla de WhatsApp sale', async () => {
     const { svc, tables, wa } = setup([lead({ id: 'a', name: 'Clínica A', wa_consent_at: 'x' })], { steps: [mail({ body: 'Hola, te escribo por una cosa concreta.' }), { channel: 'whatsapp', template: 'hola_negocio', wait_days: 1, params: ['{{negocio}}'] }] });
-    await svc.enroll('t1', 'c1', { ids: [uid('a')], confirm: true }, 'yo');
+    await svc.enroll('t1', S1, { ids: [uid('a')], confirm: true }, 'yo');
     const l = tables.prospect_leads[0];
     l.seq_next_at = mon.toISOString(); l.seq.enrolled_at = mon.toISOString();
     await svc.runDue(mon);
@@ -199,11 +201,11 @@ describe('secuencia: motor', () => {
   it('tope diario, pausa y envíos espaciados', async () => {
     const many = Array.from({ length: 5 }, (_, i) => lead({ id: `n${i}`, name: `N${i}` }));
     const { svc, tables, sent } = setup(many, { daily_limit: 4, steps: [mail({ body: 'Hola, te escribo por una cosa concreta.' })] });
-    await svc.enroll('t1', 'c1', { stage: 'interesado', confirm: true }, 'yo');
+    await svc.enroll('t1', S1, { stage: 'interesado', confirm: true }, 'yo');
     tables.prospect_leads.forEach(l => { l.seq_next_at = mon.toISOString(); l.seq.enrolled_at = mon.toISOString(); });
-    await svc.pause('t1', 'c1', true);
+    await svc.pause('t1', S1, true);
     expect(await svc.runDue(mon)).toBe(0);
-    await svc.pause('t1', 'c1', false);
+    await svc.pause('t1', S1, false);
     expect(await svc.runDue(mon)).toBe(3);        // como mucho 3 por pasada
     expect(await svc.runDue(mon)).toBe(1);        // el cuarto; el quinto se queda para mañana
     expect(await svc.runDue(mon)).toBe(0);
@@ -213,7 +215,7 @@ describe('secuencia: motor', () => {
   it('un fallo de envío para ese negocio y avisa; no reintenta', async () => {
     const { svc, tables, notifications, notices } = setup([lead({ id: 'a', name: 'A' })], { steps: [mail({ body: 'Hola, te escribo por una cosa concreta.' })] });
     notifications.sendProspectEmail.mockResolvedValueOnce({ ok: false, error: 'buzón lleno' } as any);
-    await svc.enroll('t1', 'c1', { ids: [uid('a')], confirm: true }, 'yo');
+    await svc.enroll('t1', S1, { ids: [uid('a')], confirm: true }, 'yo');
     tables.prospect_leads[0].seq_next_at = mon.toISOString(); tables.prospect_leads[0].seq.enrolled_at = mon.toISOString();
     expect(await svc.runDue(mon)).toBe(0);
     expect(tables.prospect_leads[0].seq_state).toBe('parado');
@@ -224,7 +226,7 @@ describe('secuencia: motor', () => {
 
   it('la baja lo saca, lo mete en no molestar y no se repite; un clic de máquina no cuenta', async () => {
     const { svc, tables, notices } = setup([lead({ id: 'a', name: 'A' })], { link: 'https://x.es', steps: [mail()] });
-    await svc.enroll('t1', 'c1', { ids: [uid('a')], confirm: true }, 'yo');
+    await svc.enroll('t1', S1, { ids: [uid('a')], confirm: true }, 'yo');
     const l = tables.prospect_leads[0];
     l.seq_next_at = mon.toISOString(); l.seq.enrolled_at = mon.toISOString();
     expect(await svc.runDue(mon)).toBe(1);
@@ -239,5 +241,44 @@ describe('secuencia: motor', () => {
     expect(tables.prospect_suppression[0]).toMatchObject({ email: 'a@negocio.es', reason: 'baja', place_id: 'a' });
     expect(notices.filter(n => n.kind === 'unsub')).toHaveLength(1);
     expect(await svc.unsubscribe('nada')).toBe(false);
+  });
+
+  it('las campañas son fichas propias: se crean vacías, se listan, sirven para negocios de cualquier búsqueda y se borran', async () => {
+    const { svc, tables } = setup([lead({ id: 'a', name: 'A', campaign_id: 'c1' }), lead({ id: 'b', name: 'B', campaign_id: 'c2' })], { steps: [mail()], link: 'https://x.es' });
+    await expect(svc.create('t1', { name: ' ' })).rejects.toThrow(/nombre/);
+    const made = await svc.create('t1', { name: 'Fisios: agenda' });
+    expect(made.sequence.steps).toHaveLength(0);
+    await expect(svc.enroll('t1', made.id, { ids: [uid('a')] }, 'yo')).rejects.toThrow(/ningún mensaje/);
+    await expect(svc.get('t2', made.id)).rejects.toThrow();                  // de otro negocio: no existe
+    await svc.save('t1', made.id, { name: 'Fisios', steps: [mail({ body: 'Hola, te escribo por una cosa concreta.' })] });
+    expect(tables.prospect_sequences.find(q => q.id === made.id).name).toBe('Fisios');
+
+    const r = await svc.enroll('t1', S1, { ids: [uid('a'), uid('b')], confirm: true }, 'yo');
+    expect(r.will).toBe(2);                                                   // dos búsquedas distintas, la misma campaña
+    expect(tables.prospect_leads.every(l => l.seq_id === S1 && l.seq_state === 'activo')).toBe(true);
+    const again = await svc.enroll('t1', made.id, { ids: [uid('a')] }, 'yo');
+    expect(again.excluded[0].reason).toBe('Ya está en otra campaña');
+
+    const list = await svc.list('t1');
+    expect(list.map(q => [q.name, q.steps, q.total]).sort()).toEqual([['Dentistas', 1, 2], ['Fisios', 1, 0]]);
+
+    expect((await svc.remove('t1', S1)).stopped).toBe(2);
+    expect(tables.prospect_sequences.map(q => q.name)).toEqual(['Fisios']);
+    expect(tables.prospect_leads.every(l => l.seq_state === 'parado')).toBe(true);
+  });
+
+  it('quien terminó una campaña puede entrar en otra distinta, pero no repetir la misma', async () => {
+    const { svc, tables } = setup([lead({ id: 'a', name: 'A' })], { steps: [mail({ body: 'Hola, te escribo por una cosa concreta.' })] });
+    await svc.enroll('t1', S1, { ids: [uid('a')], confirm: true }, 'yo');
+    const l = tables.prospect_leads[0];
+    l.seq_next_at = mon.toISOString(); l.seq.enrolled_at = mon.toISOString();
+    await svc.runDue(mon);
+    expect(l.seq_state).toBe('terminado');
+    expect((await svc.enroll('t1', S1, { ids: [uid('a')], confirm: true }, 'yo')).excluded[0].reason).toBe('Ya pasó por esta campaña');
+    const other = await svc.create('t1', { name: 'Segunda', steps: [mail({ subject: 'Otra cosa', body: 'Hola, te escribo por otra cosa distinta.' })] });
+    const r = await svc.enroll('t1', other.id, { ids: [uid('a')], confirm: true }, 'yo');
+    expect(r.done).toBe(true);
+    expect(l).toMatchObject({ seq_id: other.id, seq_state: 'activo' });
+    expect(l.seq.sent).toHaveLength(0);
   });
 });

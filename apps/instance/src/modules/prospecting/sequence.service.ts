@@ -1,7 +1,7 @@
 import { Injectable, Inject, BadRequestException, NotFoundException, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WhatsappInboxService } from '../whatsapp/whatsapp-inbox.service';
@@ -15,11 +15,14 @@ import {
 
 const TZ = () => process.env.BUSINESS_TZ || 'Europe/Madrid';
 const CLOSED_STAGES = ['cita', 'no_interesado', 'descartado'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_SEQUENCES = 30;
 const MAX_PER_TICK = 3;          // envíos por pasada (cada 5 min): los correos salen espaciados, no en ráfaga
 const EMPTY: Sequence = { steps: [], link: '', link_text: 'Ver cómo funciona', daily_limit: 20, paused: false };
 
 /**
- * Secuencia de mensajes de prospección: correos con seguimiento y plantillas de WhatsApp.
+ * Campañas de correo de prospección: secuencias de correos con seguimiento y plantillas de WhatsApp.
+ * Cada campaña es una ficha propia (no va unida a una búsqueda) y en ella puede entrar un negocio de cualquier búsqueda.
  * Un negocio solo entra cuando el administrador lo mete; se para sola si responde, se da de baja o se cierra.
  */
 @Injectable()
@@ -44,18 +47,18 @@ export class SequenceService implements OnModuleInit {
 
   private enabled(): boolean { return (process.env.PROSPECTING || '').trim().toLowerCase() === 'on'; }
 
-  /** ¿Están las columnas de la secuencia (migración 042)? */
+  /** ¿Están la tabla de campañas de correo y sus columnas (migraciones 042 y 043)? */
   async isReady(): Promise<boolean> {
     if (this.ready) return true;
     if (!this.enabled()) return false;
-    const { error } = await this.sb.from('prospect_leads').select('seq_state').limit(1);
-    this.ready = !error;
+    const [a, b] = await Promise.all([this.sb.from('prospect_sequences').select('id').limit(1), this.sb.from('prospect_leads').select('seq_state, seq_id').limit(1)]);
+    this.ready = !a.error && !b.error;
     return this.ready;
   }
 
   private async guard() {
     if (!this.enabled()) throw new NotFoundException();
-    if (!(await this.isReady())) throw new BadRequestException('Falta actualizar la base de datos para las secuencias (migración 042).');
+    if (!(await this.isReady())) throw new BadRequestException('Falta actualizar la base de datos para las secuencias (migración 043).');
   }
 
   private base(): string { return (process.env.APP_URL ?? '').replace(/\/$/, ''); }
@@ -64,34 +67,68 @@ export class SequenceService implements OnModuleInit {
     return { click: `${b}/api/p/c/${token}`, pixel: `${b}/api/p/o/${token}.gif`, unsub: `${b}/api/p/baja/${token}` };
   }
 
-  private async campaign(tenantId: string, id: string) {
-    const { data } = await this.sb.from('prospect_campaigns').select('id, name, sequence').eq('tenant_id', tenantId).eq('id', id).maybeSingle();
-    if (!data) throw new NotFoundException('No existe esa búsqueda.');
-    return data as { id: string; name: string; sequence: Sequence | null };
+  private async one(tenantId: string, id: string) {
+    if (!UUID.test(String(id ?? ''))) throw new NotFoundException('No existe esa campaña de correo.');
+    const { data } = await this.sb.from('prospect_sequences').select('id, name, definition').eq('tenant_id', tenantId).eq('id', id).maybeSingle();
+    if (!data) throw new NotFoundException('No existe esa campaña de correo.');
+    return data as { id: string; name: string; definition: Sequence | null };
   }
-  private seqOf(c: { sequence: Sequence | null }): Sequence { return { ...EMPTY, ...(c.sequence ?? {}), steps: c.sequence?.steps ?? [] }; }
-
-  /* ── Definición ───────────────────────────────────────────── */
-
-  async get(tenantId: string, campaignId: string) {
-    await this.guard();
-    const c = await this.campaign(tenantId, campaignId);
-    const { data: leads } = await this.sb.from('prospect_leads')
-      .select('id, name, city, stage, emails, phone_e164, phone_kind, wa_consent_at, seq_state, seq_next_at, seq')
-      .eq('tenant_id', tenantId).eq('campaign_id', campaignId).order('score', { ascending: false }).limit(500);
-    const rows = leads ?? [];
-    let templates: { name: string; params: number; text: string }[] = [], templatesError = '';
+  private seqOf(c: { definition: Sequence | null }): Sequence { return { ...EMPTY, ...(c.definition ?? {}), steps: c.definition?.steps ?? [] }; }
+  private cleanName(v: unknown): string {
+    const name = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (name.length < 2) throw new BadRequestException('Ponle un nombre a la campaña.');
+    return name;
+  }
+  private async templates() {
     try {
-      templates = (await this.ycloud.listApprovedTemplates()).map((t: any) => {
+      const list = (await this.ycloud.listApprovedTemplates()).map((t: any) => {
         const body = String((t.components ?? []).find((x: any) => x.type === 'BODY')?.text ?? '');
         return { name: String(t.name), params: new Set([...body.matchAll(/\{\{(\d+)\}\}/g)].map(m => m[1])).size, text: body.slice(0, 600) };
       });
-    } catch (e: any) { templatesError = 'No se han podido leer las plantillas de WhatsApp (revisa YCloud en Configuración → Integraciones).'; }
+      return { templates: list, templates_error: '' };
+    } catch { return { templates: [] as { name: string; params: number; text: string }[], templates_error: 'No se han podido leer las plantillas de WhatsApp (revisa YCloud en Configuración → Integraciones).' }; }
+  }
+
+  /* ── Definición ───────────────────────────────────────────── */
+
+  /** Todas las campañas de correo, con un resumen de cómo va cada una. */
+  async list(tenantId: string) {
+    await this.guard();
+    const [{ data: seqs }, { data: leads }] = await Promise.all([
+      this.sb.from('prospect_sequences').select('id, name, definition, updated_at').eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(MAX_SEQUENCES),
+      this.sb.from('prospect_leads').select('seq_id, seq_state, seq').eq('tenant_id', tenantId).not('seq_id', 'is', null).limit(5000),
+    ]);
+    return (seqs ?? []).map((q: any) => {
+      const d = this.seqOf(q), sum = seqSummary((leads ?? []).filter(l => l.seq_id === q.id) as any);
+      return { id: q.id, name: q.name, steps: d.steps.length, first_channel: d.steps[0]?.channel ?? null, paused: d.paused, updated_at: q.updated_at,
+        total: sum.total, active: sum.active, replied: sum.replied, clicked: sum.clicked };
+    });
+  }
+
+  /** Crea una campaña. Puede nacer vacía (solo el nombre) para escribirla después. Crear no envía nada. */
+  async create(tenantId: string, dto: any) {
+    await this.guard();
+    const name = this.cleanName(dto?.name);
+    const { count } = await this.sb.from('prospect_sequences').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId);
+    if ((count ?? 0) >= MAX_SEQUENCES) throw new BadRequestException(`Como mucho ${MAX_SEQUENCES} campañas de correo. Borra alguna que ya no uses.`);
+    let definition: Sequence;
+    try { definition = cleanSequence(dto ?? {}, null); } catch (e: any) { throw new BadRequestException(e.message); }
+    const { data, error } = await this.sb.from('prospect_sequences').insert({ id: randomUUID(), tenant_id: tenantId, name, definition }).select('id, name, definition').single();
+    if (error || !data) throw new BadRequestException(error?.message ?? 'No se ha podido crear.');
+    return { ok: true, id: data.id as string, name, sequence: definition };
+  }
+
+  async get(tenantId: string, id: string) {
+    await this.guard();
+    const c = await this.one(tenantId, id);
+    const { data: leads } = await this.sb.from('prospect_leads')
+      .select('id, name, city, stage, seq_state, seq_next_at, seq')
+      .eq('tenant_id', tenantId).eq('seq_id', id).order('seq_next_at', { ascending: false }).limit(500);
+    const rows = leads ?? [];
     return {
-      campaign: { id: c.id, name: c.name }, sequence: this.seqOf(c), summary: seqSummary(rows as any),
-      in_window: inSendWindow(new Date(), TZ()), smtp: !!(process.env.SMTP_HOST && process.env.SMTP_USER), templates, templates_error: templatesError,
+      id: c.id, name: c.name, sequence: this.seqOf(c), summary: seqSummary(rows as any),
+      in_window: inSendWindow(new Date(), TZ()), smtp: !!(process.env.SMTP_HOST && process.env.SMTP_USER), ...(await this.templates()),
       people: rows.filter(l => l.seq_state).map(l => this.personRow(l)),
-      candidates: { total: rows.length, with_email: rows.filter(l => (l.emails ?? []).length).length, wa_consent: rows.filter(l => l.wa_consent_at).length },
     };
   }
 
@@ -105,39 +142,55 @@ export class SequenceService implements OnModuleInit {
     };
   }
 
-  async save(tenantId: string, campaignId: string, dto: any) {
+  /** Guarda los mensajes (y el nombre, si viene). Guardar no envía nada. */
+  async save(tenantId: string, id: string, dto: any) {
     await this.guard();
-    const c = await this.campaign(tenantId, campaignId);
+    const c = await this.one(tenantId, id);
     let sequence: Sequence;
-    try { sequence = cleanSequence(dto, c.sequence); } catch (e: any) { throw new BadRequestException(e.message); }
-    const { error } = await this.sb.from('prospect_campaigns').update({ sequence }).eq('id', c.id);
+    try { sequence = cleanSequence(dto, c.definition); } catch (e: any) { throw new BadRequestException(e.message); }
+    const name = dto?.name === undefined ? c.name : this.cleanName(dto.name);
+    const { error } = await this.sb.from('prospect_sequences').update({ definition: sequence, name, updated_at: new Date().toISOString() }).eq('id', c.id);
     if (error) throw new BadRequestException(error.message);
-    return { ok: true, sequence };
+    return { ok: true, id: c.id, name, sequence };
   }
 
-  async pause(tenantId: string, campaignId: string, paused: boolean) {
+  async pause(tenantId: string, id: string, paused: boolean) {
     await this.guard();
-    const c = await this.campaign(tenantId, campaignId);
+    const c = await this.one(tenantId, id);
     const sequence = { ...this.seqOf(c), paused: !!paused };
-    await this.sb.from('prospect_campaigns').update({ sequence }).eq('id', c.id);
+    await this.sb.from('prospect_sequences').update({ definition: sequence }).eq('id', c.id);
     return { ok: true, paused: sequence.paused };
+  }
+
+  /** Borra la campaña. Los negocios que la tuvieran en marcha dejan de recibir mensajes. */
+  async remove(tenantId: string, id: string) {
+    await this.guard();
+    const c = await this.one(tenantId, id);
+    const { data: active } = await this.sb.from('prospect_leads').select('id, seq').eq('tenant_id', tenantId).eq('seq_id', c.id).eq('seq_state', 'activo').limit(1000);
+    for (const l of active ?? []) await this.finish(l, 'parado', 'manual');
+    const { error } = await this.sb.from('prospect_sequences').delete().eq('id', c.id);
+    if (error) throw new BadRequestException(error.message);
+    return { ok: true, stopped: (active ?? []).length };
   }
 
   /* ── Meter negocios ───────────────────────────────────────── */
 
   /**
-   * Meter negocios en la secuencia. Sin `confirm` no cambia nada: devuelve a quién iría, a quién no (y por qué)
+   * Meter negocios (de cualquier búsqueda) en una campaña. Sin `confirm` no cambia nada: devuelve a quién iría, a quién no (y por qué)
    * y los textos tal como le saldrían al primero. Con `confirm` los mete y el primer mensaje sale en la siguiente pasada.
    */
-  async enroll(tenantId: string, campaignId: string, dto: { ids?: string[]; stage?: string; confirm?: boolean }, author: string) {
+  async enroll(tenantId: string, seqId: string, dto: { ids?: string[]; stage?: string; campaign_id?: string; confirm?: boolean }, author: string) {
     await this.guard();
-    const c = await this.campaign(tenantId, campaignId);
+    const c = await this.one(tenantId, seqId);
     const seq = this.seqOf(c);
-    if (!seq.steps.length) throw new BadRequestException('Esta búsqueda todavía no tiene mensajes en la secuencia.');
-    let q = this.sb.from('prospect_leads').select('*').eq('tenant_id', tenantId).eq('campaign_id', campaignId).limit(500);
-    const ids = (Array.isArray(dto.ids) ? dto.ids : []).filter(x => /^[0-9a-f-]{36}$/i.test(String(x))).slice(0, 200);
+    if (!seq.steps.length) throw new BadRequestException('Esta campaña todavía no tiene ningún mensaje escrito.');
+    let q = this.sb.from('prospect_leads').select('*').eq('tenant_id', tenantId).limit(500);
+    const ids = (Array.isArray(dto.ids) ? dto.ids : []).filter(x => UUID.test(String(x))).slice(0, 200);
     if (ids.length) q = q.in('id', ids);
-    else if (dto.stage && ['nuevo', 'volver', 'interesado'].includes(dto.stage)) q = q.eq('stage', dto.stage);
+    else if (dto.stage && ['nuevo', 'volver', 'interesado'].includes(dto.stage)) {
+      q = q.eq('stage', dto.stage);
+      if (dto.campaign_id && UUID.test(dto.campaign_id)) q = q.eq('campaign_id', dto.campaign_id);
+    }
     else throw new BadRequestException('Indica qué negocios: una lista, o todos los que estén en «nuevo», «volver» o «interesado».');
     const [{ data: leads }, { data: supp }] = await Promise.all([q, this.sb.from('prospect_suppression').select('place_id, email, domain, phone, reason').eq('tenant_id', tenantId).limit(10000)]);
     const list: Suppressed[] = supp ?? [];
@@ -145,8 +198,8 @@ export class SequenceService implements OnModuleInit {
     const yes: any[] = [], no: { name: string; reason: string }[] = [];
     for (const l of leads ?? []) {
       const emails: string[] = l.emails ?? [];
-      const why = l.seq_state === 'activo' ? 'Ya está en la secuencia'
-        : l.seq_state ? 'Ya pasó por la secuencia'
+      const why = l.seq_state === 'activo' ? (l.seq_id === c.id ? 'Ya está en esta campaña' : 'Ya está en otra campaña')
+        : l.seq_state && (l.seq_id === c.id || !l.seq_id) ? 'Ya pasó por esta campaña'
         : CLOSED_STAGES.includes(l.stage) ? 'Está cerrado (cita, no interesado o descartado)'
         : suppressedReason(l, emails, list) ? 'Está en la lista de no molestar'
         : needsEmail && !emails.length ? 'No tiene correo'
@@ -156,7 +209,7 @@ export class SequenceService implements OnModuleInit {
     }
     const preview = yes[0] ? seq.steps.map((s, i) => this.renderStep(s, i, yes[0], seq)) : [];
     const result = {
-      campaign: c.name, will: yes.length, people: yes.map(l => ({ id: l.id, name: l.name, to: (l.emails ?? [])[0] ?? '' })), excluded: no,
+      sequence_id: c.id, sequence_name: c.name, will: yes.length, people: yes.map(l => ({ id: l.id, name: l.name, to: (l.emails ?? [])[0] ?? '' })), excluded: no,
       preview_for: yes[0]?.name ?? '', preview, daily_limit: seq.daily_limit, paused: seq.paused, done: false,
       note: 'Los mensajes salen de lunes a viernes de 9 a 19 h, espaciados. Se para sola si el negocio responde o se da de baja.',
     };
@@ -165,10 +218,12 @@ export class SequenceService implements OnModuleInit {
     const now = new Date().toISOString();
     for (const l of yes) {
       const state: SeqState = { enrolled_at: now, step: 0, last_sent_at: null, sent: [], skipped: [] };
-      await this.sb.from('prospect_leads').update({
-        seq_state: 'activo', seq_next_at: now, seq_token: l.seq_token || randomBytes(16).toString('hex'), seq: state, updated_at: now,
-        history: [...(l.history ?? []), { at: now, type: 'secuencia', note: 'Entra en la secuencia de mensajes', by: author }].slice(-50),
-      }).eq('id', l.id).is('seq_state', null);
+      const upd = this.sb.from('prospect_leads').update({
+        seq_id: c.id, seq_state: 'activo', seq_next_at: now, seq_last_sent_at: null, seq_token: l.seq_token || randomBytes(16).toString('hex'), seq: state, updated_at: now,
+        history: [...(l.history ?? []), { at: now, type: 'secuencia', note: `Entra en la campaña de correo «${c.name}»`, by: author }].slice(-50),
+      });
+      // Solo si sigue como estaba: dos pulsaciones a la vez no lo meten dos veces.
+      await (l.seq_state ? upd.eq('id', l.id).eq('seq_state', l.seq_state) : upd.eq('id', l.id).is('seq_state', null));
     }
     return { ...result, done: true };
   }
@@ -226,16 +281,17 @@ export class SequenceService implements OnModuleInit {
     let sent = 0;
     for (const l of due) {
       if (sent >= MAX_PER_TICK) break;
-      if (!camps.has(l.campaign_id)) {
-        const { data: c } = await this.sb.from('prospect_campaigns').select('id, name, sequence').eq('id', l.campaign_id).maybeSingle();
-        if (!c) camps.set(l.campaign_id, null);
+      const key = String(l.seq_id ?? '');
+      if (!camps.has(key)) {
+        const { data: c } = key ? await this.sb.from('prospect_sequences').select('id, name, definition').eq('id', key).maybeSingle() : { data: null };
+        if (!c) camps.set(key, null);
         else {
-          const { count } = await this.sb.from('prospect_leads').select('id', { count: 'exact', head: true }).eq('campaign_id', l.campaign_id).gte('seq_last_sent_at', dayStart(now, TZ()).toISOString());
-          camps.set(l.campaign_id, { name: c.name, seq: this.seqOf(c as any), sentToday: count ?? 0 });
+          const { count } = await this.sb.from('prospect_leads').select('id', { count: 'exact', head: true }).eq('seq_id', key).gte('seq_last_sent_at', dayStart(now, TZ()).toISOString());
+          camps.set(key, { name: c.name, seq: this.seqOf(c as any), sentToday: count ?? 0 });
         }
       }
-      const camp = camps.get(l.campaign_id);
-      if (!camp) { await this.finish(l, 'parado', 'La búsqueda ya no existe'); continue; }
+      const camp = camps.get(key);
+      if (!camp) { await this.finish(l, 'parado', 'La campaña ya no existe'); continue; }
       if (camp.seq.paused) continue;
       if (CLOSED_STAGES.includes(l.stage)) { await this.finish(l, 'parado', 'cerrado'); continue; }
 
@@ -355,8 +411,8 @@ export class SequenceService implements OnModuleInit {
   async click(token: string, ua?: string): Promise<string | null> {
     const l = await this.byToken(token);
     if (!l) return null;
-    const { data: c } = await this.sb.from('prospect_campaigns').select('sequence').eq('id', l.campaign_id).maybeSingle();
-    const link = String((c?.sequence as any)?.link ?? '');
+    const { data: c } = l.seq_id ? await this.sb.from('prospect_sequences').select('definition').eq('id', l.seq_id).maybeSingle() : { data: null };
+    const link = String((c?.definition as any)?.link ?? '');
     if (!/^https:\/\//i.test(link)) return null;
     if (!isAutomatedHit(ua, this.msSinceSend(l), 'click')) {
       const st: SeqState = l.seq ?? {}, first = !st.clicked_at, now = new Date().toISOString();

@@ -50,21 +50,30 @@ export class ProspectingController {
   @Delete('leads/:id')
   removeLead(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.svc.deleteLead(u.tenantId, id); }
 
-  /* ── Secuencia de mensajes ── */
+  /* ── Campañas de correo (secuencias de mensajes) ── */
 
-  @Get('campaigns/:id/sequence')
+  @Get('sequences')
+  sequences(@CurrentUser() u: AuthUser) { return this.seq.list(u.tenantId); }
+
+  @Post('sequences')
+  createSequence(@CurrentUser() u: AuthUser, @Body() body: any) { return this.seq.create(u.tenantId, body ?? {}); }
+
+  @Get('sequences/:id')
   sequence(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.seq.get(u.tenantId, id); }
 
-  @Put('campaigns/:id/sequence')
+  @Put('sequences/:id')
   saveSequence(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.seq.save(u.tenantId, id, body ?? {}); }
 
-  @Post('campaigns/:id/sequence/pause')
+  @Delete('sequences/:id')
+  removeSequence(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.seq.remove(u.tenantId, id); }
+
+  @Post('sequences/:id/pause')
   pauseSequence(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.seq.pause(u.tenantId, id, body?.paused !== false); }
 
   /** Sin `confirm` solo enseña a quién iría y los textos; con `confirm` los mete. */
-  @Post('campaigns/:id/sequence/enroll')
+  @Post('sequences/:id/enroll')
   enroll(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) {
-    return this.seq.enroll(u.tenantId, id, { ids: body?.ids, stage: body?.stage, confirm: body?.confirm === true }, u.email ?? '');
+    return this.seq.enroll(u.tenantId, id, { ids: body?.ids, stage: body?.stage, campaign_id: body?.campaign_id, confirm: body?.confirm === true }, u.email ?? '');
   }
 
   @Post('leads/:id/sequence/stop')
