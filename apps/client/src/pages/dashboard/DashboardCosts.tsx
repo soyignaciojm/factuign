@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Coins, Bot, Globe, Mail, FileText, Megaphone, BookOpen, MessageSquare, Send, Wallet, ArrowRight } from 'lucide-react';
+import { Coins, Bot, Globe, Mail, FileText, Megaphone, Radar, BookOpen, MessageSquare, Send, Wallet, ArrowRight } from 'lucide-react';
 import { money, type CostTotal } from '@/pages/costs/CostLine';
 
 export interface ChannelCost { channel: string; currency: string; amount: number; count: number }
@@ -19,6 +19,7 @@ export const CHANNELS: Record<string, { label: string; unit: string; Icon: any }
   correos: { label: 'Correos (borradores de respuesta)', unit: 'borradores', Icon: Mail },
   informes: { label: 'Informes de reunión', unit: 'informes', Icon: FileText },
   campanas: { label: 'Análisis de campañas', unit: 'análisis', Icon: Megaphone },
+  prospeccion: { label: 'Prospección (puntuar negocios)', unit: 'consultas a la IA', Icon: Radar },
   conocimiento: { label: 'Base de conocimiento', unit: 'búsquedas', Icon: BookOpen },
   plantillas: { label: 'Plantillas y mensajes de pago (YCloud)', unit: 'mensajes cobrados', Icon: MessageSquare },
 };

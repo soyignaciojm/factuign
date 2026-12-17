@@ -40,6 +40,7 @@ import { AgentFollowupsModule } from './modules/agent-followups/agent-followups.
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { PublicApiModule } from './modules/public-api/public-api.module';
 import { SaasModule } from './modules/saas/saas.module';
+import { ProspectingModule } from './modules/prospecting/prospecting.module';
 
 
 @Module({
@@ -91,6 +92,7 @@ import { SaasModule } from './modules/saas/saas.module';
     ApiKeysModule,
     PublicApiModule,
     SaasModule,
+    ProspectingModule,
   ],
   providers: [SupabaseClientProvider, SupabaseAdminProvider, { provide: APP_GUARD, useClass: AppThrottlerGuard }],
   exports: [SupabaseClientProvider, SupabaseAdminProvider],

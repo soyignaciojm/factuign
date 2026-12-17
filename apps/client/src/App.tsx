@@ -25,6 +25,7 @@ import PaymentsPage from '@/pages/payments/PaymentsPage';
 import SettingsPage from '@/pages/settings/SettingsPage';
 import SaasPage from '@/pages/saas/SaasPage';
 import CostsPage from '@/pages/costs/CostsPage';
+import ProspectingPage from '@/pages/prospecting/ProspectingPage';
 import PortalInvoicePage from '@/pages/portal/PortalInvoicePage';
 import PortalClientPage from '@/pages/portal/PortalClientPage';
 import PortalQuotePage from '@/pages/portal/PortalQuotePage';
@@ -82,6 +83,7 @@ export default function App() {
             <Route path="payments/*" element={<PaymentsPage />} />
             <Route path="licencias"  element={<SaasPage />} />
             <Route path="costes"     element={<CostsPage />} />
+            <Route path="prospeccion" element={<ProspectingPage />} />
             <Route path="settings/*" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -124,14 +124,15 @@ export function whatsappCharge(wam: any): { action: 'skip' } | { action: 'delete
 }
 
 /** Canal al que pertenece un gasto. `web` = la conversación es del chat de la web. */
-export type CostChannel = 'whatsapp' | 'web' | 'correos' | 'informes' | 'campanas' | 'conocimiento' | 'plantillas';
-export const CHANNEL_ORDER: CostChannel[] = ['whatsapp', 'web', 'correos', 'informes', 'campanas', 'conocimiento', 'plantillas'];
+export type CostChannel = 'whatsapp' | 'web' | 'correos' | 'informes' | 'campanas' | 'prospeccion' | 'conocimiento' | 'plantillas';
+export const CHANNEL_ORDER: CostChannel[] = ['whatsapp', 'web', 'correos', 'informes', 'campanas', 'prospeccion', 'conocimiento', 'plantillas'];
 
 export function channelOf(r: Pick<CostRow, 'source' | 'kind' | 'conversation_id'>, webConversations: Set<string>): CostChannel {
   if (r.source === 'whatsapp') return 'plantillas';
   if (r.kind === 'correo') return 'correos';
   if (r.kind === 'informe') return 'informes';
   if (r.kind === 'campana') return 'campanas';
+  if (r.kind === 'prospeccion') return 'prospeccion';
   if (r.conversation_id) return webConversations.has(r.conversation_id) ? 'web' : 'whatsapp';
   // Búsquedas en la base de conocimiento sin conversación (p. ej. al guardar un documento).
   return r.kind === 'conocimiento' ? 'conocimiento' : 'whatsapp';

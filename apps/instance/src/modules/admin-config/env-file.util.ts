@@ -11,6 +11,7 @@ export const EDITABLE_ENV_KEYS: ReadonlySet<string> = new Set([
   'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM', 'SMTP_FROM_NAME',
   'IMAP_HOST', 'IMAP_PORT', 'IMAP_USER', 'IMAP_PASS', 'IMAP_SYNC',
   'OPENAI_API_KEY', 'GOOGLE_AI_API_KEY',
+  'APIFY_TOKEN',
   'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'GOOGLE_OAUTH_REDIRECT_URI',
   'AI_REPORT_ROLE', 'AI_REPORT_INSTRUCTIONS', 'CREDIT_NOTE_PREFIX', 'LEAD_NOTIFY_EMAIL',
   // Panel de licencias (OneWay y Wayp): precios y aviso de pagos que crea el propio programa en Stripe.

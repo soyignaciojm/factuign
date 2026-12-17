@@ -28,6 +28,7 @@ const KIND: Record<string, string> = {
   'ai|correo': 'Borradores de respuesta a correos',
   'ai|informe': 'Informes de reunión',
   'ai|campana': 'Análisis de campañas',
+  'ai|prospeccion': 'Prospección: puntuar negocios y preparar el guion',
   'whatsapp|marketing': 'Plantillas de promoción',
   'whatsapp|utility': 'Plantillas de aviso (recordatorios, facturas)',
   'whatsapp|authentication': 'Plantillas de verificación',

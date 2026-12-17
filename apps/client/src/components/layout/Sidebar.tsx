@@ -6,7 +6,7 @@ import type { Tenant } from '@/types';
 import { useInstall } from '@/lib/install';
 import {
   LayoutDashboard, Users, FolderOpen,
-  FileText, ClipboardList, CreditCard, Settings, LogOut, Download, Sparkles, MessageSquare, Mail, KeyRound, Coins,
+  FileText, ClipboardList, CreditCard, Settings, LogOut, Download, Sparkles, MessageSquare, Mail, KeyRound, Coins, Radar,
 } from 'lucide-react';
 
 const NAV = [
@@ -39,7 +39,15 @@ export default function Sidebar() {
   const { data: costs } = useQuery<{ ok: boolean }>({
     queryKey: ['costs-access'], queryFn: () => api.get('/costs/access').then(r => r.data), staleTime: Infinity, retry: false,
   });
-  const nav = costs?.ok ? [...NAV, { to: '/costes', icon: Coins, label: 'Costes' }] : NAV;
+  // «Prospección»: solo administrador y solo en la instalación donde está encendida.
+  const { data: prospecting } = useQuery<{ ok: boolean; enabled: boolean }>({
+    queryKey: ['prospecting-access'], queryFn: () => api.get('/prospecting/access').then(r => r.data), staleTime: Infinity, retry: false,
+  });
+  const nav = [
+    ...NAV,
+    ...(prospecting?.ok && prospecting.enabled ? [{ to: '/prospeccion', icon: Radar, label: 'Prospección' }] : []),
+    ...(costs?.ok ? [{ to: '/costes', icon: Coins, label: 'Costes' }] : []),
+  ];
 
   const handleSignOut = async () => { await signOut(); navigate('/login'); };
   // Activa solo la entrada cuya ruta encaja mejor: «/quotes/reports» ilumina «Informes de reunión», no también «Presupuestos».
