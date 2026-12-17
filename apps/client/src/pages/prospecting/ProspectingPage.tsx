@@ -476,7 +476,7 @@ export default function ProspectingPage() {
       <p className="text-sm text-gray-700 font-medium">{access && !access.enabled ? 'La prospección no está activada en esta instalación.' : 'La prospección solo la puede ver el administrador.'}</p>
     </div></div>
   );
-  const TABS = [{ key: 'ruta', label: 'Ruta de hoy', Icon: Route }, { key: 'negocios', label: 'Negocios', Icon: MapPin }, { key: 'busquedas', label: 'Búsquedas', Icon: Search }, { key: 'secuencia', label: 'Secuencia', Icon: ListOrdered }] as const;
+  const TABS = [{ key: 'ruta', label: 'Ruta de hoy', Icon: Route }, { key: 'negocios', label: 'Negocios', Icon: MapPin }, { key: 'busquedas', label: 'Búsquedas', Icon: Search }, { key: 'secuencia', label: 'Campaña de correo', Icon: ListOrdered }] as const;
   return (
     <div className="p-6 space-y-5">
       <div>

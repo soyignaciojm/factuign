@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Loader2, Plus, Trash2, X, Mail, MessageCircle, Send, Pause, Play, AlertTriangle, CheckCircle2, Info, MousePointerClick, Reply, Ban, Clock } from 'lucide-react';
+import { Loader2, Plus, Trash2, X, Mail, MessageCircle, Send, Pause, Play, AlertTriangle, CheckCircle2, Info, MousePointerClick, Reply, Ban, Clock, Zap, Hourglass, Flag, Hand, ArrowUp, ArrowDown, Link2, Eye } from 'lucide-react';
 
 type When = 'siempre' | 'clic' | 'sin_clic';
 interface Step { id?: string; channel: 'email' | 'whatsapp'; wait_days: number; when: When; subject: string; body: string; template: string; params: string[] }
@@ -90,6 +90,98 @@ export function EnrollModal({ campaignId, body, onClose }: { campaignId: string;
   );
 }
 
+const VARS: { key: string; label: string; sample: string }[] = [
+  { key: 'negocio', label: 'Nombre del negocio', sample: 'Clínica Ejemplo' },
+  { key: 'ciudad', label: 'Ciudad', sample: 'Benalmádena' },
+  { key: 'tipo', label: 'Tipo de negocio', sample: 'clínica dental' },
+  { key: 'frase', label: 'Frase a medida', sample: 'He visto que trabajáis con cita y tenéis muchas reseñas.' },
+];
+const fill = (t: string) => VARS.reduce((acc, v) => acc.replace(new RegExp(`\\{\\{\\s*${v.key}\\s*\\}\\}`, 'gi'), v.sample), t);
+const COND: Record<When, string> = { siempre: '', sin_clic: 'solo si no pulsó el enlace', clic: 'solo si pulsó el enlace' };
+
+const Line = () => <div className="w-px h-6 bg-gray-300" aria-hidden="true"/>;
+function AddButton({ onClick, label }: { onClick: () => void; label: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label}
+      className="w-8 h-8 rounded-full border border-dashed border-gray-400 bg-white text-gray-500 flex items-center justify-center hover:border-[var(--primary)] hover:text-[var(--primary)] hover:scale-110 transition-transform">
+      <Plus size={15}/>
+    </button>
+  );
+}
+function Panel({ title, hint, wide, onClose, children }: { title: string; hint?: string; wide?: boolean; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`bg-white rounded-2xl shadow-xl w-full ${wide ? 'max-w-5xl' : 'max-w-md'} max-h-[92vh] overflow-y-auto`}>
+        <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-gray-100">
+          <div><h2 className="font-semibold text-gray-900">{title}</h2>{hint && <p className="text-sm text-gray-500 mt-0.5">{hint}</p>}</div>
+          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar"><X size={18}/></button>
+        </div>
+        <div className="p-6">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Ventana para escribir un correo, con las variables a un clic y cómo lo verá el negocio. */
+function EmailEditor({ step, n, seq, onStep, onSeq, onClose }: { step: Step; n: number; seq: Sequence; onStep: (p: Partial<Step>) => void; onSeq: (p: Partial<Sequence>) => void; onClose: () => void }) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  const insert = (text: string) => {
+    const el = area.current, at = el ? el.selectionStart : step.body.length, end = el ? el.selectionEnd : step.body.length;
+    onStep({ body: step.body.slice(0, at) + text + step.body.slice(end) });
+    requestAnimationFrame(() => { if (el) { el.focus(); el.selectionStart = el.selectionEnd = at + text.length; } });
+  };
+  const usesLink = /\{\{\s*enlace\s*\}\}/i.test(step.body);
+  const parts = fill(step.body).split(/\n{2,}/);
+  return (
+    <Panel title={`Correo ${n}`} hint="Escríbelo como se lo escribirías tú. Los cambios se quedan en el editor hasta que pulses «Guardar la campaña»." wide onClose={onClose}>
+      <div className="grid lg:grid-cols-2 gap-6">
+        <div className="space-y-3">
+          <div><label className="label">Asunto</label><input className="input w-full" maxLength={150} value={step.subject} onChange={e => onStep({ subject: e.target.value })} placeholder="Una idea para {{negocio}}"/></div>
+          <div>
+            <label className="label">Texto</label>
+            <textarea ref={area} className="input w-full" rows={12} maxLength={3000} value={step.body} onChange={e => onStep({ body: e.target.value })} placeholder={'Hola,\n\nHe visto {{negocio}} y…'}/>
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {VARS.map(v => <button key={v.key} type="button" className="text-xs font-medium px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200" onClick={() => insert(`{{${v.key}}}`)}>+ {v.label}</button>)}
+              <button type="button" className="text-xs font-medium px-2.5 py-1 rounded-full inline-flex items-center gap-1" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }} onClick={() => insert('{{enlace}}')}><Link2 size={11}/> + Enlace</button>
+            </div>
+          </div>
+          <div className="rounded-xl border border-gray-200 p-3 space-y-2">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-1.5"><Link2 size={13}/> El enlace (el mismo en toda la campaña)</p>
+            <div className="grid sm:grid-cols-2 gap-2">
+              <div><label className="label">Página a la que lleva</label><input className="input w-full" value={seq.link} onChange={e => onSeq({ link: e.target.value })} placeholder="https://…"/></div>
+              <div><label className="label">Texto que se ve</label><input className="input w-full" maxLength={60} value={seq.link_text} onChange={e => onSeq({ link_text: e.target.value })}/></div>
+            </div>
+            {usesLink && !/^https:\/\/\S+$/i.test(seq.link) && <p className="text-xs text-amber-700">Has puesto el enlace en el texto: falta indicar a qué página lleva (tiene que empezar por https://).</p>}
+            <p className="text-xs text-gray-500">Si un negocio lo pulsa, queda apuntado, te llega un aviso y puedes enviar un correo distinto a los que pulsaron y a los que no.</p>
+          </div>
+        </div>
+        <div>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-1.5 mb-2"><Eye size={13}/> Así lo verá (con un negocio de ejemplo)</p>
+          <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+            <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
+              <p className="text-xs text-gray-500">De: Ignacio Jiménez</p>
+              <p className="font-semibold text-gray-900 mt-0.5 break-words">{fill(step.subject) || <span className="text-gray-400 font-normal">Sin asunto</span>}</p>
+            </div>
+            <div className="px-4 py-4 text-[15px] leading-relaxed text-gray-800 space-y-3 break-words">
+              {step.body.trim() ? parts.map((p, i) => (
+                <p key={i} className="whitespace-pre-line">{p.split(/(\{\{\s*enlace\s*\}\})/i).map((x, k) => /\{\{\s*enlace\s*\}\}/i.test(x)
+                  ? <span key={k} className="font-semibold underline" style={{ color: 'var(--primary)' }}>{seq.link_text || 'Ver cómo funciona'}</span> : x)}</p>
+              )) : <p className="text-gray-400">Aquí aparecerá tu texto.</p>}
+              <div className="flex items-center gap-3 pt-2">
+                <span className="w-11 h-11 rounded-full bg-gray-200 flex items-center justify-center text-xs text-gray-500">foto</span>
+                <span className="text-sm font-semibold text-gray-900">Ignacio Jiménez</span>
+              </div>
+              <p className="text-xs text-gray-400 pt-2">Te escribo porque he visto la ficha pública de vuestro negocio en Google Maps. Si prefieres que no te escriba más, <span className="underline">dímelo aquí</span> y no vuelvo a hacerlo.</p>
+            </div>
+          </div>
+          <p className="text-xs text-gray-500 mt-2">La firma con tu foto y la línea de baja se añaden solas.</p>
+        </div>
+      </div>
+      <div className="flex justify-end mt-5"><button type="button" className="btn-primary" onClick={onClose}>Hecho</button></div>
+    </Panel>
+  );
+}
+
 export default function SequenceTab({ ready, campaigns, campaignId, setCampaignId }: { ready: boolean; campaigns: { id: string; name: string }[]; campaignId: string; setCampaignId: (v: string) => void }) {
   const qc = useQueryClient();
   const cid = campaignId || campaigns[0]?.id || '';
@@ -100,20 +192,28 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
   const [dirty, setDirty] = useState(false);
   const [enroll, setEnroll] = useState<{ ids?: string[]; stage?: string } | null>(null);
   const [who, setWho] = useState('interesado');
-  useEffect(() => { setSeq(null); setDirty(false); }, [cid]);
+  type PanelState = { kind: 'trigger' } | { kind: 'add'; at: number } | { kind: 'message'; i: number } | { kind: 'wait'; i: number } | { kind: 'goal' } | null;
+  const [panel, setPanel] = useState<PanelState>(null);
+  useEffect(() => { setSeq(null); setDirty(false); setPanel(null); }, [cid]);
   useEffect(() => { if (data && !dirty) setSeq(data.sequence); }, [data, dirty]);
   const refresh = () => qc.invalidateQueries({ queryKey: ['prospecting-sequence'] });
   const save = useMutation({ mutationFn: () => api.put(`/prospecting/campaigns/${cid}/sequence`, seq).then(r => r.data), onSuccess: () => { setDirty(false); refresh(); } });
   const pause = useMutation({ mutationFn: (paused: boolean) => api.post(`/prospecting/campaigns/${cid}/sequence/pause`, { paused }).then(r => r.data), onSuccess: refresh });
   const stop = useMutation({ mutationFn: (id: string) => api.post(`/prospecting/leads/${id}/sequence/stop`).then(r => r.data), onSuccess: refresh });
 
-  if (!ready) return <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> Falta actualizar la base de datos para las secuencias (migración 042). Hasta entonces no se puede enviar nada.</div>;
-  if (!campaigns.length) return <div className="card p-8 text-center text-sm text-gray-500">Primero crea una búsqueda en «Búsquedas»: la secuencia va unida a una búsqueda.</div>;
+  if (!ready) return <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> Falta actualizar la base de datos para las campañas de correo (migración 042). Hasta entonces no se puede enviar nada.</div>;
+  if (!campaigns.length) return <div className="card p-8 text-center text-sm text-gray-500">Primero crea una búsqueda en «Búsquedas»: la campaña de correo va unida a una búsqueda.</div>;
 
   const edit = (patch: Partial<Sequence>) => { setSeq(s => s ? { ...s, ...patch } : s); setDirty(true); };
-  const editStep = (i: number, patch: Partial<Step>) => edit({ steps: (seq?.steps ?? []).map((s, j) => j === i ? { ...s, ...patch } : s) });
-  const hasLinkBefore = (i: number) => (seq?.steps ?? []).slice(0, i).some(s => s.channel === 'email' && /\{\{\s*enlace\s*\}\}/i.test(s.body));
+  const steps = seq?.steps ?? [];
+  const editStep = (i: number, patch: Partial<Step>) => edit({ steps: steps.map((s, j) => j === i ? { ...s, ...patch } : s) });
+  const hasLinkBefore = (i: number) => steps.slice(0, i).some(s => s.channel === 'email' && /\{\{\s*enlace\s*\}\}/i.test(s.body));
+  /** Tras mover, quitar o añadir: el primero sale al entrar y sin condición; los demás esperan al menos un día. */
+  const tidy = (list: Step[]) => list.map((s, i) => i === 0 ? { ...s, wait_days: 0, when: 'siempre' as When } : { ...s, wait_days: Math.max(1, s.wait_days || 3) });
+  const addAt = (at: number, channel: Step['channel']) => { const list = [...steps]; list.splice(at, 0, { ...newStep(at === 0), channel }); edit({ steps: tidy(list) }); setPanel({ kind: 'message', i: at }); };
+  const move = (i: number, d: number) => { const list = [...steps]; const [x] = list.splice(i, 1); list.splice(i + d, 0, x); edit({ steps: tidy(list) }); };
   const s = data?.summary;
+  const cur = panel?.kind === 'message' || panel?.kind === 'wait' ? steps[panel.i] : undefined;
 
   return (
     <div className="space-y-4">
@@ -127,7 +227,13 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
           </button>
         )}
         {data?.sequence.paused && <span className="badge-pending">En pausa: no sale nada</span>}
+        <span className="ml-auto flex items-center gap-3">
+          {save.isSuccess && !dirty && <span className="text-sm text-emerald-700"><CheckCircle2 size={14} className="inline -mt-0.5"/> Guardada</span>}
+          {dirty && <span className="text-xs text-amber-700">Hay cambios sin guardar</span>}
+          {seq && <button type="button" className="btn-primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>{save.isPending ? <Loader2 size={15} className="animate-spin"/> : null} Guardar la campaña</button>}
+        </span>
       </div>
+      {save.isError && <div className="card p-4 text-sm text-red-600 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> {errText(save.error)}</div>}
       {isLoading && <div className="card p-8 text-center text-gray-400"><Loader2 className="animate-spin mx-auto"/></div>}
       {error && <div className="card p-5 text-sm text-red-600">{errText(error)}</div>}
 
@@ -149,84 +255,68 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
             </div>
           )}
 
-          <div className="card p-5 space-y-4">
-            <div>
-              <h3 className="font-semibold text-gray-900">Mensajes de la secuencia</h3>
-              <p className="text-sm text-gray-500 mt-0.5">Se envían en orden. Si el negocio responde o se da de baja, se para sola y te llega un aviso. Guardar no envía nada.</p>
-            </div>
-            {seq.steps.map((st, i) => {
-              const tpl = data.templates.find(t => t.name === st.template);
-              return (
-                <div key={i} className="rounded-xl border border-gray-200 p-4 space-y-3">
-                  <div className="flex flex-wrap items-end gap-3">
-                    <span className="text-sm font-semibold text-gray-900 mr-auto flex items-center gap-1.5">{st.channel === 'email' ? <Mail size={15}/> : <MessageCircle size={15}/>} Mensaje {i + 1}</span>
-                    <div><label className="label">Canal</label>
-                      <select className="input w-auto" value={st.channel} onChange={e => editStep(i, { channel: e.target.value as Step['channel'] })}>
-                        <option value="email">Correo</option><option value="whatsapp">WhatsApp (plantilla)</option>
-                      </select></div>
-                    {i > 0 && <div><label className="label">Días después del anterior</label><input className="input w-24" type="number" min={1} max={60} value={st.wait_days} onChange={e => editStep(i, { wait_days: Number(e.target.value) })}/></div>}
-                    {i > 0 && <div><label className="label">Cuándo se envía</label>
-                      <select className="input w-auto" value={st.when} onChange={e => editStep(i, { when: e.target.value as When })}>
-                        <option value="siempre">Siempre</option>
-                        <option value="sin_clic" disabled={!hasLinkBefore(i)}>Solo si NO pulsó el enlace</option>
-                        <option value="clic" disabled={!hasLinkBefore(i)}>Solo si pulsó el enlace</option>
-                      </select></div>}
-                    <button type="button" className="btn-ghost" aria-label={`Quitar el mensaje ${i + 1}`} onClick={() => edit({ steps: seq.steps.filter((_, j) => j !== i) })}><Trash2 size={16}/></button>
-                  </div>
-                  {st.channel === 'email' ? (
-                    <>
-                      <div><label className="label">Asunto</label><input className="input w-full" maxLength={150} value={st.subject} onChange={e => editStep(i, { subject: e.target.value })} placeholder="Una idea para {{negocio}}"/></div>
-                      <div><label className="label">Texto</label><textarea className="input w-full" rows={7} maxLength={3000} value={st.body} onChange={e => editStep(i, { body: e.target.value })} placeholder={'Hola,\n\nHe visto {{negocio}} y…\n\n{{enlace}}'}/></div>
-                    </>
-                  ) : (
-                    <>
-                      <div><label className="label">Plantilla aprobada</label>
-                        <select className="input w-full" value={st.template} onChange={e => { const t = data.templates.find(x => x.name === e.target.value); editStep(i, { template: e.target.value, params: Array(t?.params ?? 0).fill('') }); }}>
-                          <option value="">Elige una plantilla</option>
-                          {data.templates.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
-                        </select>
-                        {data.templates_error && <p className="text-xs text-amber-700 mt-1">{data.templates_error}</p>}
-                      </div>
-                      {tpl && <p className="text-sm text-gray-600 whitespace-pre-wrap rounded-lg bg-gray-50 p-3">{tpl.text}</p>}
-                      {st.params.map((p, k) => (
-                        <div key={k}><label className="label">Variable {k + 1}</label><input className="input w-full" value={p} onChange={e => editStep(i, { params: st.params.map((x, y) => y === k ? e.target.value : x) })} placeholder="{{negocio}}"/></div>
-                      ))}
-                      <p className="text-xs text-gray-500 flex gap-1.5"><Info size={13} className="flex-shrink-0 mt-0.5"/> Solo sale a los negocios que tengan apuntado que dieron permiso para WhatsApp. A los demás se les salta este mensaje.</p>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-            {seq.steps.length < 6 && <button type="button" className="btn-outline" onClick={() => edit({ steps: [...seq.steps, newStep(seq.steps.length === 0)] })}><Plus size={15}/> Añadir mensaje</button>}
-            <p className="text-xs text-gray-500">Puedes escribir <code>{'{{negocio}}'}</code>, <code>{'{{ciudad}}'}</code>, <code>{'{{tipo}}'}</code>, <code>{'{{frase}}'}</code> (la frase a medida de cada negocio) y <code>{'{{enlace}}'}</code>. La firma con tu foto y la línea para darse de baja se añaden solas.</p>
-            <div className="grid sm:grid-cols-[1fr_auto_auto] gap-3">
-              <div><label className="label">Página a la que lleva {'{{enlace}}'}</label><input className="input w-full" value={seq.link} onChange={e => edit({ link: e.target.value })} placeholder="https://…"/></div>
-              <div><label className="label">Texto del enlace</label><input className="input w-full" maxLength={60} value={seq.link_text} onChange={e => edit({ link_text: e.target.value })}/></div>
-              <div><label className="label">Envíos al día</label><input className="input w-24" type="number" min={1} max={50} value={seq.daily_limit} onChange={e => edit({ daily_limit: Number(e.target.value) })}/></div>
-            </div>
-            {save.isError && <p className="text-sm text-red-600">{errText(save.error)}</p>}
-            <div className="flex items-center justify-end gap-3">
-              {save.isSuccess && !dirty && <span className="text-sm text-emerald-700"><CheckCircle2 size={14} className="inline -mt-0.5"/> Guardada</span>}
-              <button type="button" className="btn-primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>{save.isPending ? <Loader2 size={15} className="animate-spin"/> : null} Guardar la secuencia</button>
-            </div>
-          </div>
-
-          {data.sequence.steps.length > 0 && (
-            <div className="card p-5">
-              <h3 className="font-semibold text-gray-900">Meter negocios</h3>
-              <p className="text-sm text-gray-500 mt-0.5">En esta búsqueda hay {data.candidates.total} negocios: {data.candidates.with_email} con correo y {data.candidates.wa_consent} con permiso de WhatsApp. También puedes meterlos uno a uno desde su ficha.</p>
-              <div className="flex flex-wrap items-end gap-2 mt-3">
-                <div><label className="label">Cuáles</label>
-                  <select className="input w-auto" value={who} onChange={e => setWho(e.target.value)}>
-                    <option value="interesado">Los que están «Interesado»</option>
-                    <option value="volver">Los de «Volver otro día»</option>
-                    <option value="nuevo">Los de «Por visitar» (sin contacto previo)</option>
-                  </select></div>
-                <button type="button" className="btn-primary" disabled={dirty} onClick={() => setEnroll({ stage: who })}><Send size={15}/> Ver a quién iría</button>
-                {dirty && <span className="text-xs text-gray-500">Guarda antes los cambios.</span>}
+          <section className="card p-6" aria-label="Flujo de la campaña">
+            <div className="flex flex-col items-center">
+              <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-4">
+                <p className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 mb-3" style={{ color: 'var(--primary)' }}><Zap size={14}/> Cuando suceda esto</p>
+                <button type="button" className="w-full flex items-center gap-3 rounded-xl border border-gray-100 px-3 py-2.5 text-left hover:bg-gray-50" onClick={() => setPanel({ kind: 'trigger' })}>
+                  <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-sky-100 text-sky-700"><Hand size={16}/></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-gray-900">Lo metes tú a mano</span>
+                    <span className="block text-xs text-gray-500">Eliges los negocios y confirmas antes de enviar · {data.candidates.with_email} de {data.candidates.total} tienen correo</span>
+                  </span>
+                </button>
               </div>
+
+              {steps.map((st, i) => (
+                <div key={i} className="flex flex-col items-center w-full">
+                  <Line/>
+                  <AddButton label={`Añadir un mensaje antes del ${i + 1}`} onClick={() => setPanel({ kind: 'add', at: i })}/>
+                  <Line/>
+                  {i > 0 && (<>
+                    <button type="button" onClick={() => setPanel({ kind: 'wait', i })}
+                      className="inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 text-rose-800 text-sm font-medium px-4 py-1.5 hover:bg-rose-100">
+                      <Hourglass size={14}/> Esperar {st.wait_days} {st.wait_days === 1 ? 'día' : 'días'}{COND[st.when] ? ` · ${COND[st.when]}` : ''}
+                    </button>
+                    <Line/>
+                  </>)}
+                  <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-4">
+                    <div className="flex items-start gap-3">
+                      <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 text-white" style={{ background: 'var(--primary)' }}>{st.channel === 'email' ? <Mail size={16}/> : <MessageCircle size={16}/>}</span>
+                      <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setPanel({ kind: 'message', i })}>
+                        <span className="block text-sm font-semibold text-gray-900">Enviar {st.channel === 'email' ? 'correo' : 'WhatsApp'} <span className="font-normal text-gray-400">· {i + 1}</span></span>
+                        {st.channel === 'email'
+                          ? (st.subject || st.body
+                            ? <><span className="block text-sm text-gray-800 truncate">{st.subject || 'Sin asunto'}</span><span className="block text-sm text-gray-500 line-clamp-2 whitespace-pre-line">{st.body}</span></>
+                            : <span className="block text-sm text-amber-700">Sin texto todavía: pulsa para escribirlo</span>)
+                          : <span className="block text-sm text-gray-600">{st.template ? `Plantilla «${st.template}» · solo a quien dio permiso` : <span className="text-amber-700">Sin plantilla: pulsa para elegirla</span>}</span>}
+                      </button>
+                      <span className="flex items-center shrink-0">
+                        <button type="button" className="btn-ghost p-1.5" disabled={i === 0} aria-label="Subir este mensaje" onClick={() => move(i, -1)}><ArrowUp size={14}/></button>
+                        <button type="button" className="btn-ghost p-1.5" disabled={i === steps.length - 1} aria-label="Bajar este mensaje" onClick={() => move(i, 1)}><ArrowDown size={14}/></button>
+                        <button type="button" className="btn-ghost p-1.5 hover:text-red-600" aria-label="Quitar este mensaje" onClick={() => edit({ steps: tidy(steps.filter((_, n) => n !== i)) })}><Trash2 size={14}/></button>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {steps.length < 6 && (<>
+                <Line/>
+                <AddButton label="Añadir un mensaje al final" onClick={() => setPanel({ kind: 'add', at: steps.length })}/>
+                {steps.length === 0 && <p className="text-sm text-gray-500 mt-2">Pulsa + para escribir el primer correo.</p>}
+              </>)}
+              {steps.length > 0 && (<>
+                <Line/>
+                <button type="button" onClick={() => setPanel({ kind: 'goal' })} className="w-full max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-left flex items-start gap-3 hover:bg-emerald-100">
+                  <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-emerald-600 text-white"><Flag size={16}/></span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-emerald-900">Cuándo sale de la campaña</span>
+                    <span className="block text-sm text-emerald-800">Al responder, al darse de baja o al terminar los mensajes · {seq.daily_limit} envíos al día como mucho</span>
+                  </span>
+                </button>
+              </>)}
             </div>
-          )}
+          </section>
 
           {data.people.length > 0 && (
             <div className="card p-5 overflow-x-auto">
@@ -254,6 +344,96 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
                 </tbody>
               </table>
             </div>
+          )}
+
+          {panel?.kind === 'trigger' && (
+            <Panel title="Disparador: lo metes tú a mano" hint="Un negocio solo recibe los mensajes cuando tú lo eliges" onClose={() => setPanel(null)}>
+              <div className="space-y-4 text-sm">
+                <p className="text-gray-700">En esta búsqueda hay {data.candidates.total} negocios: {data.candidates.with_email} con correo y {data.candidates.wa_consent} con permiso de WhatsApp. También puedes meterlos uno a uno desde su ficha, con «Meter en la secuencia».</p>
+                {steps.length === 0 ? <p className="text-amber-700">Primero escribe al menos un mensaje.</p> : dirty || !data.sequence.steps.length ? <p className="text-amber-700">Guarda antes la campaña.</p> : (
+                  <>
+                    <div><label className="label">Qué negocios</label>
+                      <select className="input w-full" value={who} onChange={e => setWho(e.target.value)}>
+                        <option value="interesado">Los que están «Interesado»</option>
+                        <option value="volver">Los de «Volver otro día»</option>
+                        <option value="nuevo">Los de «Por visitar» (sin contacto previo)</option>
+                      </select></div>
+                    <div className="flex justify-end"><button type="button" className="btn-primary" onClick={() => { setPanel(null); setEnroll({ stage: who }); }}><Send size={15}/> Ver a quién iría</button></div>
+                    <p className="text-xs text-gray-500 flex gap-1.5"><Info size={13} className="flex-shrink-0 mt-0.5"/> Todavía no se envía nada: primero verás la lista y los textos.</p>
+                  </>
+                )}
+              </div>
+            </Panel>
+          )}
+          {panel?.kind === 'add' && (
+            <Panel title="Añadir un mensaje" hint="Elige por dónde se envía" onClose={() => setPanel(null)}>
+              <div className="space-y-1">
+                <button type="button" className="w-full text-left flex items-start gap-3 rounded-xl px-3 py-3 hover:bg-gray-50" onClick={() => addAt(panel.at, 'email')}>
+                  <span className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-violet-100 text-violet-700"><Mail size={18}/></span>
+                  <span><span className="block font-semibold text-gray-900">Correo</span><span className="block text-sm text-gray-500">Lo escribes tú, con asunto y texto</span></span>
+                </button>
+                <button type="button" className="w-full text-left flex items-start gap-3 rounded-xl px-3 py-3 hover:bg-gray-50" onClick={() => addAt(panel.at, 'whatsapp')}>
+                  <span className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-emerald-100 text-emerald-700"><MessageCircle size={18}/></span>
+                  <span><span className="block font-semibold text-gray-900">WhatsApp</span><span className="block text-sm text-gray-500">Una plantilla aprobada; solo a quien te dio permiso</span></span>
+                </button>
+              </div>
+            </Panel>
+          )}
+          {panel?.kind === 'message' && cur?.channel === 'email' && (
+            <EmailEditor step={cur} n={panel.i + 1} seq={seq} onStep={p => editStep(panel.i, p)} onSeq={edit} onClose={() => setPanel(null)}/>
+          )}
+          {panel?.kind === 'message' && cur?.channel === 'whatsapp' && (() => {
+            const tpl = data.templates.find(t => t.name === cur.template);
+            return (
+              <Panel title={`WhatsApp ${panel.i + 1}`} hint="Fuera de una conversación abierta, WhatsApp solo deja enviar plantillas aprobadas" onClose={() => setPanel(null)}>
+                <div className="space-y-3">
+                  <div><label className="label">Plantilla aprobada</label>
+                    <select className="input w-full" value={cur.template} onChange={e => { const t = data.templates.find(x => x.name === e.target.value); editStep(panel.i, { template: e.target.value, params: Array(t?.params ?? 0).fill('') }); }}>
+                      <option value="">Elige una plantilla</option>
+                      {data.templates.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
+                    </select>
+                    {data.templates_error && <p className="text-xs text-amber-700 mt-1">{data.templates_error}</p>}
+                  </div>
+                  {tpl && <p className="text-sm text-gray-600 whitespace-pre-wrap rounded-lg bg-gray-50 p-3">{tpl.text}</p>}
+                  {cur.params.map((p, k) => (
+                    <div key={k}><label className="label">Variable {k + 1}</label><input className="input w-full" value={p} onChange={e => editStep(panel.i, { params: cur.params.map((x, y) => y === k ? e.target.value : x) })} placeholder="{{negocio}}"/></div>
+                  ))}
+                  <p className="text-xs text-gray-500 flex gap-1.5"><Info size={13} className="flex-shrink-0 mt-0.5"/> Solo sale a los negocios que tengan apuntado que dieron permiso para WhatsApp. A los demás se les salta este mensaje.</p>
+                  <div className="flex justify-end"><button type="button" className="btn-primary" onClick={() => setPanel(null)}>Hecho</button></div>
+                </div>
+              </Panel>
+            );
+          })()}
+          {panel?.kind === 'wait' && cur && (
+            <Panel title="Espera y condición" hint={`Antes del mensaje ${panel.i + 1}`} onClose={() => setPanel(null)}>
+              <div className="space-y-3">
+                <div><label className="label">Días desde el mensaje anterior</label><input className="input w-28" type="number" min={1} max={60} value={cur.wait_days} onChange={e => editStep(panel.i, { wait_days: Math.max(1, Math.min(60, Number(e.target.value) || 1)) })}/></div>
+                <div><label className="label">Se envía</label>
+                  <select className="input w-full" value={cur.when} onChange={e => editStep(panel.i, { when: e.target.value as When })}>
+                    <option value="siempre">Siempre</option>
+                    <option value="sin_clic" disabled={!hasLinkBefore(panel.i)}>Solo si NO pulsó el enlace</option>
+                    <option value="clic" disabled={!hasLinkBefore(panel.i)}>Solo si pulsó el enlace</option>
+                  </select>
+                  {!hasLinkBefore(panel.i) && <p className="text-xs text-gray-500 mt-1">Para decidir por el enlace, un correo anterior tiene que llevarlo («+ Enlace» al escribirlo).</p>}
+                </div>
+                <div className="flex justify-end"><button type="button" className="btn-primary" onClick={() => setPanel(null)}>Hecho</button></div>
+              </div>
+            </Panel>
+          )}
+          {panel?.kind === 'goal' && (
+            <Panel title="Cuándo sale de la campaña" onClose={() => setPanel(null)}>
+              <div className="space-y-3 text-sm text-gray-700">
+                <ul className="pl-4 list-disc space-y-1">
+                  <li>Si responde por correo o por WhatsApp: se para y te llega un aviso.</li>
+                  <li>Si pulsa «no me escribas más»: se para y pasa a la lista de no molestar.</li>
+                  <li>Si lo marcas como cita, no interesado o descartado.</li>
+                  <li>Al terminar los mensajes.</li>
+                </ul>
+                <div><label className="label">Envíos al día como mucho</label><input className="input w-28" type="number" min={1} max={50} value={seq.daily_limit} onChange={e => edit({ daily_limit: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })}/></div>
+                <p className="text-xs text-gray-500">Los mensajes salen de lunes a viernes de 9 a 19 h, espaciados. Pocos al día y repartidos ayudan a que no acaben en spam.</p>
+                <div className="flex justify-end"><button type="button" className="btn-primary" onClick={() => setPanel(null)}>Hecho</button></div>
+              </div>
+            </Panel>
           )}
         </>
       )}
