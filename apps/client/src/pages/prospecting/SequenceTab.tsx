@@ -182,6 +182,60 @@ function EmailEditor({ step, n, seq, onStep, onSeq, onClose }: { step: Step; n: 
   );
 }
 
+interface PickLead { id: string; name: string; category: string; city: string; stage: string; score: number; emails: string[]; phone_kind: string; seq_state?: string | null; wa_consent_at?: string | null }
+const STAGE_LABEL: Record<string, string> = { nuevo: 'Por visitar', volver: 'Volver otro día', interesado: 'Interesado', cita: 'Cita concertada', no_interesado: 'No le interesa', descartado: 'Descartado' };
+
+/** Lista de los negocios de la búsqueda para marcar, uno a uno, a quién se le escribe. */
+function PickLeads({ campaignId, needsEmail, onPick }: { campaignId: string; needsEmail: boolean; onPick: (ids: string[]) => void }) {
+  const { data, isLoading, error } = useQuery<PickLead[]>({ queryKey: ['prospecting-leads', { campaign_id: campaignId }], queryFn: () => api.get('/prospecting/leads', { params: { campaign_id: campaignId } }).then(r => r.data) });
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [q, setQ] = useState('');
+  const why = (l: PickLead) => l.seq_state === 'activo' ? 'Ya está en la campaña' : l.seq_state ? 'Ya pasó por la campaña'
+    : ['cita', 'no_interesado', 'descartado'].includes(l.stage) ? STAGE_LABEL[l.stage]
+    : needsEmail && !l.emails.length ? 'Sin correo' : !needsEmail && !l.wa_consent_at ? 'Sin permiso de WhatsApp' : '';
+  const all = data ?? [];
+  const ok = all.filter(l => !why(l));
+  const shown = all.filter(l => !q.trim() || l.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (id: string) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const mark = (ids: string[]) => setSel(new Set(ids));
+  if (isLoading) return <Loader2 className="animate-spin text-gray-400 mx-auto"/>;
+  if (error) return <p className="text-sm text-red-600">{errText(error)}</p>;
+  if (!all.length) return <p className="text-sm text-gray-600">Esta búsqueda todavía no tiene negocios guardados. Lánzala en «Búsquedas».</p>;
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <input className="input flex-1 min-w-[180px]" placeholder="Buscar por nombre" value={q} onChange={e => setQ(e.target.value)} aria-label="Buscar por nombre"/>
+        <button type="button" className="btn-ghost text-xs" onClick={() => mark(ok.map(l => l.id))}>Marcar todos ({ok.length})</button>
+        <button type="button" className="btn-ghost text-xs" onClick={() => mark(ok.filter(l => l.stage === 'interesado').map(l => l.id))}>Solo «Interesado» ({ok.filter(l => l.stage === 'interesado').length})</button>
+        <button type="button" className="btn-ghost text-xs" onClick={() => mark([])}>Ninguno</button>
+      </div>
+      <ul className="max-h-[50vh] overflow-y-auto rounded-xl border border-gray-200 divide-y divide-gray-100">
+        {shown.map(l => {
+          const no = why(l);
+          return (
+            <li key={l.id}>
+              <label className={`flex items-center gap-3 px-3 py-2.5 ${no ? 'opacity-50' : 'cursor-pointer hover:bg-gray-50'}`}>
+                <input type="checkbox" disabled={!!no} checked={sel.has(l.id)} onChange={() => toggle(l.id)}/>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-gray-900 truncate">{l.name}</span>
+                  <span className="block text-xs text-gray-500 truncate">{l.category} · {l.city}{l.emails[0] ? ` · ${l.emails[0]}` : ''}</span>
+                </span>
+                <span className="text-xs text-gray-500 shrink-0">{no || STAGE_LABEL[l.stage] || l.stage}</span>
+                <span className="text-sm font-bold shrink-0 w-7 text-right" style={{ color: 'var(--primary)' }}>{l.score}</span>
+              </label>
+            </li>
+          );
+        })}
+        {!shown.length && <li className="px-3 py-4 text-center text-gray-500">Ningún negocio con ese nombre.</li>}
+      </ul>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-gray-500 flex gap-1.5"><Info size={13} className="flex-shrink-0 mt-0.5"/> Todavía no se envía nada: después verás los textos y tendrás que confirmar.</p>
+        <button type="button" className="btn-primary" disabled={!sel.size} onClick={() => onPick([...sel])}><Send size={15}/> Seguir con {sel.size} {sel.size === 1 ? 'negocio' : 'negocios'}</button>
+      </div>
+    </div>
+  );
+}
+
 export default function SequenceTab({ ready, campaigns, campaignId, setCampaignId }: { ready: boolean; campaigns: { id: string; name: string }[]; campaignId: string; setCampaignId: (v: string) => void }) {
   const qc = useQueryClient();
   const cid = campaignId || campaigns[0]?.id || '';
@@ -191,7 +245,6 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
   const [seq, setSeq] = useState<Sequence | null>(null);
   const [dirty, setDirty] = useState(false);
   const [enroll, setEnroll] = useState<{ ids?: string[]; stage?: string } | null>(null);
-  const [who, setWho] = useState('interesado');
   type PanelState = { kind: 'trigger' } | { kind: 'add'; at: number } | { kind: 'message'; i: number } | { kind: 'wait'; i: number } | { kind: 'goal' } | null;
   const [panel, setPanel] = useState<PanelState>(null);
   useEffect(() => { setSeq(null); setDirty(false); setPanel(null); }, [cid]);
@@ -218,9 +271,11 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <select className="input w-auto" value={cid} onChange={e => setCampaignId(e.target.value)} aria-label="Búsqueda">
-          {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <label className="flex items-center gap-2 text-sm text-gray-500">Búsqueda
+          <select className="input w-auto" value={cid} onChange={e => setCampaignId(e.target.value)} aria-label="Búsqueda a la que pertenece la campaña">
+            {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
         {data && data.sequence.steps.length > 0 && (
           <button type="button" className="btn-outline" disabled={pause.isPending} onClick={() => pause.mutate(!data.sequence.paused)}>
             {data.sequence.paused ? <><Play size={15}/> Reanudar los envíos</> : <><Pause size={15}/> Pausar los envíos</>}
@@ -263,8 +318,9 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
                   <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-sky-100 text-sky-700"><Hand size={16}/></span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-gray-900">Lo metes tú a mano</span>
-                    <span className="block text-xs text-gray-500">Eliges los negocios y confirmas antes de enviar · {data.candidates.with_email} de {data.candidates.total} tienen correo</span>
+                    <span className="block text-xs text-gray-500">Pulsa aquí para elegir los negocios · {data.candidates.with_email} de {data.candidates.total} tienen correo</span>
                   </span>
+                  <span className="btn-outline text-xs shrink-0">Elegir negocios</span>
                 </button>
               </div>
 
@@ -347,22 +403,10 @@ export default function SequenceTab({ ready, campaigns, campaignId, setCampaignI
           )}
 
           {panel?.kind === 'trigger' && (
-            <Panel title="Disparador: lo metes tú a mano" hint="Un negocio solo recibe los mensajes cuando tú lo eliges" onClose={() => setPanel(null)}>
-              <div className="space-y-4 text-sm">
-                <p className="text-gray-700">En esta búsqueda hay {data.candidates.total} negocios: {data.candidates.with_email} con correo y {data.candidates.wa_consent} con permiso de WhatsApp. También puedes meterlos uno a uno desde su ficha, con «Meter en la secuencia».</p>
-                {steps.length === 0 ? <p className="text-amber-700">Primero escribe al menos un mensaje.</p> : dirty || !data.sequence.steps.length ? <p className="text-amber-700">Guarda antes la campaña.</p> : (
-                  <>
-                    <div><label className="label">Qué negocios</label>
-                      <select className="input w-full" value={who} onChange={e => setWho(e.target.value)}>
-                        <option value="interesado">Los que están «Interesado»</option>
-                        <option value="volver">Los de «Volver otro día»</option>
-                        <option value="nuevo">Los de «Por visitar» (sin contacto previo)</option>
-                      </select></div>
-                    <div className="flex justify-end"><button type="button" className="btn-primary" onClick={() => { setPanel(null); setEnroll({ stage: who }); }}><Send size={15}/> Ver a quién iría</button></div>
-                    <p className="text-xs text-gray-500 flex gap-1.5"><Info size={13} className="flex-shrink-0 mt-0.5"/> Todavía no se envía nada: primero verás la lista y los textos.</p>
-                  </>
-                )}
-              </div>
+            <Panel title="Elegir los negocios" hint="Solo reciben los mensajes los que marques aquí" wide onClose={() => setPanel(null)}>
+              {steps.length === 0 ? <p className="text-sm text-amber-700">Primero escribe al menos un mensaje.</p>
+                : dirty || !data.sequence.steps.length ? <p className="text-sm text-amber-700">Guarda antes la campaña.</p>
+                : <PickLeads campaignId={cid} needsEmail={data.sequence.steps[0].channel === 'email'} onPick={ids => { setPanel(null); setEnroll({ ids }); }}/>}
             </Panel>
           )}
           {panel?.kind === 'add' && (
