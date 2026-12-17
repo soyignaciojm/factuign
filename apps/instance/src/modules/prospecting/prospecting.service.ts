@@ -377,6 +377,8 @@ export class ProspectingService implements OnModuleInit {
     const patch: Record<string, unknown> = { stage, updated_at: new Date().toISOString(), next_date: stage === 'volver' ? next : null };
     if (stage !== l.stage || note) patch.history = [...(l.history ?? []), { at: new Date().toISOString(), type: stage, note, by: author }].slice(-50);
     if (Array.isArray(dto?.emails)) patch.emails = cleanEmails(dto.emails).slice(0, 5);
+    // Un negocio cerrado sale de la secuencia de mensajes.
+    if (l.seq_state === 'activo' && ['cita', 'no_interesado', 'descartado'].includes(stage)) { patch.seq_state = 'parado'; patch.seq_next_at = null; patch.seq = { ...(l.seq ?? {}), stopped_reason: 'cerrado' }; }
     const { data, error } = await this.sb.from('prospect_leads').update(patch).eq('id', id).select().single();
     if (error) throw new BadRequestException(error.message);
     if (stage === 'no_interesado' && l.stage !== 'no_interesado') await this.suppress(tenantId, l, 'no_interesado');
@@ -442,6 +444,7 @@ export class ProspectingService implements OnModuleInit {
     const now = new Date().toISOString();
     const { data, error } = await this.sb.from('prospect_leads').update({
       stage: 'cita', appointment, next_date: null, updated_at: now,
+      ...(l.seq_state === 'activo' ? { seq_state: 'parado', seq_next_at: null, seq: { ...(l.seq ?? {}), stopped_reason: 'cerrado' } } : {}),
       ...(email && !(l.emails ?? []).includes(email) ? { emails: [email, ...(l.emails ?? [])].slice(0, 5) } : {}),
       ...(systeme?.contactId ? { systeme_contact_id: systeme.contactId } : {}),
       history: [...(l.history ?? []), { at: now, type: 'cita', note: `${kind} el ${date} a las ${time}`, by: author }].slice(-50),

@@ -1,5 +1,5 @@
 import { cleanSearch } from '../../common/supabase.service';
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { Injectable, Inject, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
@@ -8,6 +8,9 @@ import { CampaignsService, CampaignStep } from '../whatsapp/campaigns.service';
 import { MIN_PEOPLE_FOR_ANALYSIS } from '../whatsapp/campaign-results';
 import { AiKnowledgeService } from '../ai-knowledge/ai-knowledge.service';
 import { randomUUID } from 'crypto';
+import { ProspectingService } from '../prospecting/prospecting.service';
+import { SequenceService } from '../prospecting/sequence.service';
+import { PROSPECT_TOOLS, callProspectTool } from './mcp-prospecting';
 
 /** Un mensaje de la secuencia de una campaña, tal como lo escribe Claude. */
 const MESSAGE_SCHEMA = {
@@ -135,6 +138,8 @@ export class McpService {
     private readonly reportsService: ReportsService,
     private readonly campaigns: CampaignsService,
     private readonly knowledge: AiKnowledgeService,
+    @Optional() private readonly prospecting?: ProspectingService,
+    @Optional() private readonly sequence?: SequenceService,
   ) {}
 
   private async getTenantId(): Promise<string> {
@@ -157,7 +162,7 @@ export class McpService {
             protocolVersion: ['2024-11-05', '2025-03-26', '2025-06-18'].includes(params?.protocolVersion) ? params.protocolVersion : '2024-11-05',
             capabilities: { tools: {} },
             serverInfo: { name: 'factuIGN', version: '1.0.0' },
-            instructions: 'factuIGN lleva la facturación, los clientes y el WhatsApp de un negocio (agente automático y campañas de mensajes programados). Para configurar el agente de WhatsApp, llama primero a guia_configurar_agente y sigue su método (paso a paso o a partir de un documento del usuario). Para crear una campaña, llama primero a guia_crear_campana y sigue su paso a paso con el usuario (objetivo, público, oferta, imágenes y vídeos, mensajes). Las campañas se crean aquí solo como estructura en borrador: nunca se activan desde aquí; las activa el usuario en la pantalla de Campañas (Chats → Campañas) y entonces se crean las plantillas de WhatsApp. Añadir personas a una campaña es una acción hacia fuera: enseña primero lo que vas a hacer y espera confirmación.',
+            instructions: 'factuIGN lleva la facturación, los clientes y el WhatsApp de un negocio (agente automático y campañas de mensajes programados). Para configurar el agente de WhatsApp, llama primero a guia_configurar_agente y sigue su método (paso a paso o a partir de un documento del usuario). Para crear una campaña, llama primero a guia_crear_campana y sigue su paso a paso con el usuario (objetivo, público, oferta, imágenes y vídeos, mensajes). Las campañas se crean aquí solo como estructura en borrador: nunca se activan desde aquí; las activa el usuario en la pantalla de Campañas (Chats → Campañas) y entonces se crean las plantillas de WhatsApp. Añadir personas a una campaña es una acción hacia fuera: enseña primero lo que vas a hacer y espera confirmación. Para buscar negocios o escribirles (prospección), llama primero a guia_prospeccion.',
           },
         };
 
@@ -430,6 +435,8 @@ export class McpService {
         description: 'Borra un documento de la base de conocimiento. No se puede deshacer: confirma antes con el usuario.',
         inputSchema: { type: 'object', properties: { documento_id: { type: 'string', description: 'Id del documento (de ver_agente)' } }, required: ['documento_id'] },
       },
+      // Prospección: solo se anuncia donde está encendida (PROSPECTING=on).
+      ...(this.prospecting?.enabled() ? PROSPECT_TOOLS : []),
     ];
   }
 
@@ -480,6 +487,11 @@ export class McpService {
     this.logger.log(`MCP tool: ${name}`);
     const when = (iso?: string | null) => iso ? new Date(iso).toLocaleString('es-ES', { timeZone: process.env.BUSINESS_TZ || 'Europe/Madrid', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
     const statusLabel = (st: string) => st === 'active' ? 'en marcha' : st === 'paused' ? 'en pausa' : 'borrador';
+
+    if (this.prospecting && this.sequence) {
+      const out = await callProspectTool(name, args, tenantId, this.prospecting, this.sequence);
+      if (out !== undefined) return out;
+    }
 
     switch (name) {
       case 'buscar_clientes': {

@@ -1,0 +1,208 @@
+/**
+ * Reglas de la secuencia de mensajes de prospección (correo y plantillas de WhatsApp).
+ * Todo aquí es puro (sin base de datos ni envíos) para poder probarlo.
+ *
+ * Decisiones fijadas con Ignacio (17-dic-2026):
+ *  - el siguiente paso se decide por CLIC en el enlace o RESPUESTA; la apertura solo se guarda como dato orientativo;
+ *  - la plantilla de WhatsApp solo sale a quien ya dio permiso;
+ *  - un negocio entra en la secuencia cuando él lo decide, nunca solo.
+ */
+import { isOwnSite } from './prospecting.util';
+
+export type StepWhen = 'siempre' | 'clic' | 'sin_clic';
+export interface SeqStep {
+  id: string; channel: 'email' | 'whatsapp'; wait_days: number; when: StepWhen;
+  subject: string; body: string;          // correo
+  template: string; params: string[];     // WhatsApp
+}
+export interface Sequence { steps: SeqStep[]; link: string; link_text: string; daily_limit: number; paused: boolean }
+
+export interface SeqSent { step_id: string; channel: 'email' | 'whatsapp'; at: string; to: string; message_id?: string }
+export interface SeqState {
+  enrolled_at: string; step: number; last_sent_at: string | null;
+  sent: SeqSent[]; skipped: { step_id: string; reason: string; at: string }[];
+  opened_at?: string | null; opens?: number; clicked_at?: string | null; clicks?: number;
+  replied_at?: string | null; replied_via?: 'email' | 'whatsapp' | null;
+  stopped_reason?: string; error?: string;
+}
+
+export const SEQ_VARS = ['negocio', 'ciudad', 'tipo', 'frase', 'enlace'] as const;
+export const MAX_STEPS = 6;
+const DAY = 86_400_000;
+
+const oneLine = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const multi = (v: unknown, max: number) => String(v ?? '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
+
+function unknownVars(text: string, allowed: readonly string[]): string[] {
+  return [...new Set([...text.matchAll(/\{\{\s*([^}]*?)\s*\}\}/g)].map(m => m[1].toLowerCase()))].filter(v => !allowed.includes(v));
+}
+
+/** Valida y ordena lo que llega de la pantalla o de Claude. Lanza Error con un texto que se puede enseñar. */
+export function cleanSequence(dto: any, previous?: Partial<Sequence> | null): Sequence {
+  const link = oneLine(dto?.link, 500);
+  if (link && !/^https:\/\/[^\s<>"']+$/i.test(link)) throw new Error('El enlace tiene que empezar por https://');
+  const raw: any[] = Array.isArray(dto?.steps) ? dto.steps : [];
+  if (raw.length > MAX_STEPS) throw new Error(`Como mucho ${MAX_STEPS} mensajes por secuencia.`);
+  let linkSeen = false;
+  const steps: SeqStep[] = raw.map((s, i) => {
+    const n = i + 1;
+    const channel = s?.channel === 'whatsapp' ? 'whatsapp' : 'email';
+    const when: StepWhen = s?.when === 'clic' || s?.when === 'sin_clic' ? s.when : 'siempre';
+    let wait = Math.round(Number(s?.wait_days) || 0);
+    wait = i === 0 ? 0 : Math.max(1, Math.min(60, wait || 3));
+    if (i === 0 && when !== 'siempre') throw new Error('El primer mensaje no puede depender de un clic: todavía no se ha enviado nada.');
+    if (when !== 'siempre' && !linkSeen) throw new Error(`Mensaje ${n}: para decidir por clic, un correo anterior tiene que llevar el enlace ({{enlace}}).`);
+    const step: SeqStep = { id: /^[a-z0-9]{6,16}$/.test(String(s?.id ?? '')) ? s.id : Math.random().toString(36).slice(2, 10), channel, wait_days: wait, when, subject: '', body: '', template: '', params: [] };
+    if (channel === 'email') {
+      step.subject = oneLine(s?.subject, 150); step.body = multi(s?.body, 3000);
+      if (step.subject.length < 3) throw new Error(`Mensaje ${n}: falta el asunto del correo.`);
+      if (step.body.length < 20) throw new Error(`Mensaje ${n}: el texto del correo es demasiado corto.`);
+      const bad = [...unknownVars(step.subject, SEQ_VARS.filter(v => v !== 'enlace')), ...unknownVars(step.body, SEQ_VARS)];
+      if (bad.length) throw new Error(`Mensaje ${n}: no conozco {{${bad[0]}}}. Se pueden usar ${SEQ_VARS.map(v => `{{${v}}}`).join(', ')} (el enlace, solo en el texto).`);
+      if (/\{\{\s*enlace\s*\}\}/i.test(step.body)) { if (!link) throw new Error(`Mensaje ${n}: usa {{enlace}} pero no has indicado a qué página lleva.`); linkSeen = true; }
+    } else {
+      step.template = oneLine(s?.template, 80);
+      if (!/^[a-z0-9_]{1,80}$/.test(step.template)) throw new Error(`Mensaje ${n}: elige una plantilla de WhatsApp aprobada.`);
+      step.params = (Array.isArray(s?.params) ? s.params : []).slice(0, 10).map((p: unknown) => oneLine(p, 200));
+      const bad = step.params.flatMap(p => unknownVars(p, SEQ_VARS.filter(v => v !== 'enlace')));
+      if (bad.length) throw new Error(`Mensaje ${n}: no conozco {{${bad[0]}}} en las variables de la plantilla.`);
+      if (step.params.some(p => !p)) throw new Error(`Mensaje ${n}: hay una variable de la plantilla sin rellenar.`);
+    }
+    return step;
+  });
+  return {
+    steps, link, link_text: oneLine(dto?.link_text, 60) || 'Ver cómo funciona',
+    daily_limit: Math.max(1, Math.min(50, Math.round(Number(dto?.daily_limit) || 20))),
+    paused: dto?.paused === undefined ? !!previous?.paused : !!dto.paused,
+  };
+}
+
+export interface LeadVars { name?: string | null; city?: string | null; category?: string | null; angle?: string | null }
+/** Sustituye las variables de un texto (todas menos el enlace, que depende del canal). */
+export function fillVars(text: string, l: LeadVars): string {
+  const v: Record<string, string> = { negocio: oneLine(l.name, 120), ciudad: oneLine(l.city, 80), tipo: oneLine(l.category, 80).toLowerCase(), frase: oneLine(l.angle, 300) };
+  return text.replace(/\{\{\s*(negocio|ciudad|tipo|frase)\s*\}\}/gi, (_m, k: string) => v[k.toLowerCase()] ?? '');
+}
+
+const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/**
+ * Cuerpo del correo en HTML y en texto. El enlace va con un texto (no con la dirección escrita: una dirección
+ * visible distinta de la real hace saltar los filtros de suplantación). El pie dice de dónde sale el contacto
+ * y cómo dejar de recibir correos.
+ */
+export function buildEmail(o: { body: string; lead: LeadVars; linkUrl: string; linkText: string; unsubUrl: string; pixelUrl?: string }): { html: string; text: string } {
+  const body = fillVars(o.body, o.lead);
+  const paragraphs = body.split(/\n{2,}/).map(p => {
+    const safe = esc(p).replace(/\n/g, '<br>').replace(/\{\{\s*enlace\s*\}\}/gi, o.linkUrl ? `<a href="${esc(o.linkUrl)}" style="color:#6366f1;font-weight:600">${esc(o.linkText)}</a>` : '');
+    return `<p style="margin:0 0 14px">${safe}</p>`;
+  }).join('');
+  const foot = 'Te escribo porque he visto la ficha pública de vuestro negocio en Google Maps.';
+  const html = `<div data-prospect="1">${paragraphs}</div>
+<p style="margin:26px 0 0;color:#9ca3af;font-size:12px;line-height:1.5">${foot} Si prefieres que no te escriba más, <a href="${esc(o.unsubUrl)}" style="color:#9ca3af">dímelo aquí</a> y no vuelvo a hacerlo.</p>${o.pixelUrl ? `<img src="${esc(o.pixelUrl)}" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px">` : ''}`;
+  const text = `${body.replace(/\{\{\s*enlace\s*\}\}/gi, o.linkUrl ? `${o.linkText}: ${o.linkUrl}` : '')}\n\n--\n${foot} Si prefieres que no te escriba más: ${o.unsubUrl}`;
+  return { html, text };
+}
+
+export interface LeadFactsSeq { hasEmail: boolean; hasPhone: boolean; waConsent: boolean }
+export type SeqAction =
+  | { type: 'send'; index: number; step: SeqStep }
+  | { type: 'skip'; index: number; step: SeqStep; reason: string }
+  | { type: 'wait'; at: number }
+  | { type: 'done' };
+
+/** Qué toca hacer ahora con un negocio. No envía nada: solo decide. */
+export function nextAction(seq: Pick<Sequence, 'steps'>, st: SeqState, now: number, f: LeadFactsSeq): SeqAction {
+  const step = seq.steps[st.step];
+  if (!step) return { type: 'done' };
+  const base = Date.parse(st.last_sent_at || st.enrolled_at) || now;
+  const due = base + step.wait_days * DAY;
+  if (now < due) return { type: 'wait', at: due };
+  const skip = (reason: string): SeqAction => ({ type: 'skip', index: st.step, step, reason });
+  if (step.when === 'clic' && !st.clicked_at) return skip('No pulsó el enlace');
+  if (step.when === 'sin_clic' && st.clicked_at) return skip('Ya pulsó el enlace');
+  if (step.channel === 'email' && !f.hasEmail) return skip('No tiene correo');
+  if (step.channel === 'whatsapp' && !f.hasPhone) return skip('No tiene móvil');
+  if (step.channel === 'whatsapp' && !f.waConsent) return skip('No ha dado permiso para WhatsApp');
+  return { type: 'send', index: st.step, step };
+}
+
+/** Los correos solo salen de lunes a viernes, de 9:00 a 18:59, hora del negocio. */
+export function inSendWindow(now: Date, tz = 'Europe/Madrid'): boolean {
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', hour: '2-digit', hour12: false }).formatToParts(now);
+  const wd = p.find(x => x.type === 'weekday')?.value ?? '', h = Number(p.find(x => x.type === 'hour')?.value ?? -1);
+  return !['Sat', 'Sun'].includes(wd) && h >= 9 && h < 19;
+}
+
+/** Comienzo del día de hoy (hora del negocio) como instante. */
+export function dayStart(now: Date, tz = 'Europe/Madrid'): Date {
+  const local = new Date(now.toLocaleString('en-US', { timeZone: tz }));
+  const offset = local.getTime() - now.getTime();
+  local.setHours(0, 0, 0, 0);
+  return new Date(local.getTime() - offset);
+}
+
+const BOT_UA = /bot|crawl|spider|scan|preview|proxy|curl|wget|python|java\/|okhttp|go-http|headless|phantom|safelinks|barracuda|proofpoint|mimecast|symantec|trendmicro|urldefense|GoogleImageProxy|ggpht/i;
+/**
+ * ¿Parece una máquina y no una persona? Los filtros de correo abren los enlaces nada más llegar el mensaje:
+ * un clic en los dos primeros minutos, o sin navegador reconocible, no se cuenta.
+ */
+export function isAutomatedHit(ua: string | undefined, msSinceSend: number, kind: 'click' | 'open' = 'click'): boolean {
+  const u = String(ua ?? '');
+  if (kind === 'click') return !u || BOT_UA.test(u) || msSinceSend < 120_000;
+  // Aperturas: Gmail y Apple cargan las imágenes por su cuenta; solo se descartan las de los primeros segundos.
+  return msSinceSend < 20_000;
+}
+
+const NO_PERSON = /^(mailer-daemon|postmaster|no-?reply|noreply|do-?not-?reply|bounce|bounces|notifications?)@/i;
+const FREE_MAIL = /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|icloud|me|telefonica|movistar|orange|ono|terra|proton|protonmail|gmx|aol)\./i;
+export interface InboxMsg { from: { address: string }[]; date: string }
+export interface ReplyCandidate { id: string; emails: string[]; domain: string; first_sent_at: string }
+/**
+ * Qué negocios han contestado por correo: un mensaje recibido después del primer envío desde una de sus
+ * direcciones o desde su propio dominio (no desde un dominio de correo gratuito, que comparte medio mundo).
+ */
+export function matchReplies(leads: ReplyCandidate[], inbox: InboxMsg[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of inbox) {
+    const at = Date.parse(m.date);
+    for (const f of m.from ?? []) {
+      const addr = String(f.address ?? '').toLowerCase();
+      if (!addr.includes('@') || NO_PERSON.test(addr)) continue;
+      const dom = addr.split('@')[1] ?? '';
+      for (const l of leads) {
+        if (out.has(l.id) || !(at > Date.parse(l.first_sent_at))) continue;
+        const same = l.emails.map(e => e.toLowerCase()).includes(addr)
+          || (!!l.domain && isOwnSite(l.domain) && !FREE_MAIL.test(dom) && (dom === l.domain || dom.endsWith(`.${l.domain}`)));
+        if (same) out.set(l.id, new Date(at).toISOString());
+      }
+    }
+  }
+  return out;
+}
+
+export interface SeqLeadRow { seq_state?: string | null; seq?: SeqState | null }
+/** Resumen de una secuencia. Las aperturas son orientativas y así se llaman. */
+export function seqSummary(leads: SeqLeadRow[]) {
+  const s = { total: 0, active: 0, finished: 0, stopped: 0, emails: 0, whatsapps: 0, opened_approx: 0, clicked: 0, replied: 0, unsubscribed: 0, errors: 0 };
+  for (const l of leads) {
+    if (!l.seq_state || !l.seq) continue;
+    s.total++;
+    if (l.seq_state === 'activo') s.active++; else if (l.seq_state === 'terminado') s.finished++; else s.stopped++;
+    for (const x of l.seq.sent ?? []) x.channel === 'email' ? s.emails++ : s.whatsapps++;
+    if (l.seq.opened_at) s.opened_approx++;
+    if (l.seq.clicked_at) s.clicked++;
+    if (l.seq.replied_at) s.replied++;
+    if (l.seq.stopped_reason === 'baja') s.unsubscribed++;
+    if (l.seq.error) s.errors++;
+  }
+  return s;
+}
+
+export function describeStep(s: SeqStep, i: number): string {
+  const when = i === 0 ? 'al entrar' : `${s.wait_days} día${s.wait_days === 1 ? '' : 's'} después`;
+  const cond = s.when === 'clic' ? ' · solo si pulsó el enlace' : s.when === 'sin_clic' ? ' · solo si NO pulsó el enlace' : '';
+  return s.channel === 'email'
+    ? `${i + 1}. Correo (${when}${cond})\n   Asunto: ${s.subject}\n   ${s.body.replace(/\n/g, '\n   ')}`
+    : `${i + 1}. WhatsApp (${when}${cond}) · solo a quien dio permiso\n   Plantilla: ${s.template}${s.params.length ? `\n   Variables: ${s.params.join(' | ')}` : ''}`;
+}

@@ -3,12 +3,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import {
   Radar, Loader2, Lock, Plus, Play, Trash2, X, MapPin, Phone, Globe, Mail, MessageCircle, Star, Clock, Route,
-  CalendarPlus, ThumbsDown, ThumbsUp, RotateCcw, AlertTriangle, CheckCircle2, Info, Search, ExternalLink, KeyRound,
+  CalendarPlus, ThumbsDown, ThumbsUp, RotateCcw, AlertTriangle, CheckCircle2, Info, Search, ExternalLink, KeyRound, Send, Ban, ListOrdered,
 } from 'lucide-react';
+import SequenceTab, { EnrollModal } from './SequenceTab';
 
 interface Requirements { cita_previa?: boolean; whatsapp?: '' | 'confirmado' | 'probable'; web?: boolean; sin_web?: boolean; telefono?: boolean; email?: boolean; min_resenas?: number; excluir_cadenas?: boolean }
 interface Template { key: string; label: string; product: string; sectors: string[]; requirements: Requirements; signals: string }
-interface Access { ok: boolean; enabled: boolean; ready: boolean; apify: boolean; ai: boolean; systeme: boolean; templates: Template[] }
+interface Access { ok: boolean; enabled: boolean; ready: boolean; apify: boolean; ai: boolean; systeme: boolean; sequences?: boolean; templates: Template[] }
 interface Campaign {
   id: string; name: string; product: string; sectors: string[]; zone: string; max_leads: number; requirements: Requirements;
   min_score: number; max_cost_usd: number; cost_usd: number; status: 'borrador' | 'buscando' | 'lista' | 'error'; step: string; error: string | null;
@@ -23,6 +24,8 @@ interface Lead {
   score: number; reasons: string[]; evidence: Evidence[]; angle: string; script: string; stage: string; next_date: string | null;
   appointment: { kind: string; date: string; time: string; meet_link: string | null } | null; history: { at: string; type: string; note: string }[];
   hours_today?: string | null;
+  seq_state?: 'activo' | 'terminado' | 'parado' | null; wa_consent_at?: string | null;
+  seq?: { sent?: { at: string }[]; clicked_at?: string | null; replied_at?: string | null; replied_via?: string | null; stopped_reason?: string } | null;
 }
 
 const STAGE: Record<string, { label: string; cls: string }> = {
@@ -256,7 +259,7 @@ function Campaigns({ access, onSee }: { access: Access; onSee: (id: string) => v
       {form && <CampaignForm templates={access.templates} onClose={() => setForm(false)}/>}
       {confirm && (
         <Modal title="Lanzar la búsqueda" onClose={() => setConfirm(null)}>
-          <p className="text-sm text-gray-700">Se va a buscar <b>{confirm.sectors.join(', ')}</b> en <b>{confirm.zone}</b>. Tarda unos minutos y Apify cobrará como máximo <b>{usd(confirm.max_cost_usd)}</b>. No se envía nada a ningún negocio.</p>
+          <p className="text-sm text-gray-700">Se va a buscar <b>{confirm.sectors.join(', ')}</b> en <b>{confirm.zone}</b>. Tarda unos minutos y Apify cobrará como máximo <b>{usd(confirm.max_cost_usd)}</b>. Buscar no envía nada a ningún negocio.</p>
           {run.isError && <p className="text-sm text-red-600 mt-3">{errText(run.error)}</p>}
           <div className="flex justify-end gap-2 mt-5">
             <button type="button" className="btn-ghost" onClick={() => setConfirm(null)}>Cancelar</button>
@@ -287,6 +290,7 @@ function LeadCard({ lead, access, compact }: { lead: Lead; access: Access; compa
   const [next, setNext] = useState('');
   const [appt, setAppt] = useState({ kind: 'visita', date: '', time: '', person: '', email: lead.emails[0] ?? '' });
   const [result, setResult] = useState<any>(null);
+  const [enroll, setEnroll] = useState(false);
   const refresh = () => { qc.invalidateQueries({ queryKey: ['prospecting-leads'] }); qc.invalidateQueries({ queryKey: ['prospecting-route'] }); qc.invalidateQueries({ queryKey: ['prospecting-campaigns'] }); };
   const update = useMutation({
     mutationFn: (body: any) => api.put(`/prospecting/leads/${lead.id}`, body).then(r => r.data),
@@ -296,7 +300,17 @@ function LeadCard({ lead, access, compact }: { lead: Lead; access: Access; compa
     mutationFn: () => api.post(`/prospecting/leads/${lead.id}/appointment`, { ...appt, note }).then(r => r.data),
     onSuccess: r => { setResult(r); setPanel(''); setNote(''); refresh(); },
   });
+  const seqAct = useMutation({
+    mutationFn: (a: { path: string; body?: any }) => api.post(`/prospecting/leads/${lead.id}/${a.path}`, a.body ?? {}).then(r => r.data),
+    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ['prospecting-sequence'] }); },
+  });
   const st = STAGE[lead.stage] ?? STAGE.nuevo;
+  const sq = lead.seq ?? {};
+  const seqText = !lead.seq_state ? '' : sq.replied_at ? `Ha respondido por ${sq.replied_via === 'whatsapp' ? 'WhatsApp' : 'correo'}`
+    : lead.seq_state === 'activo' ? `En la secuencia · ${(sq.sent ?? []).length} enviados${sq.clicked_at ? ' · pulsó el enlace' : ''}`
+    : sq.stopped_reason === 'baja' ? 'Se dio de baja de los correos'
+    : `Secuencia ${lead.seq_state === 'terminado' ? 'terminada' : 'parada'} · ${(sq.sent ?? []).length} enviados${sq.clicked_at ? ' · pulsó el enlace' : ''}`;
+  const closed = ['cita', 'no_interesado', 'descartado'].includes(lead.stage);
   return (
     <div className="card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -319,6 +333,7 @@ function LeadCard({ lead, access, compact }: { lead: Lead; access: Access; compa
           {lead.website && /^https?:\/\//.test(lead.website) && <a href={lead.website} target="_blank" rel="noopener noreferrer" className="underline"><Globe size={14} className="inline -mt-0.5 text-gray-400"/> {lead.domain || 'web'}</a>}
         </p>
       </div>
+      {seqText && <p className="mt-2 text-sm font-medium" style={{ color: sq.replied_at ? 'var(--primary)' : undefined }}><Send size={13} className="inline -mt-0.5 mr-1"/>{seqText}</p>}
       {lead.script && <p className="mt-3 text-sm text-gray-800 rounded-lg p-3" style={{ background: 'color-mix(in srgb, var(--primary) 7%, transparent)' }}><b>Qué decir al entrar:</b> {lead.script}</p>}
       {!compact || open ? (
         <div className="mt-3 text-sm">
@@ -353,8 +368,16 @@ function LeadCard({ lead, access, compact }: { lead: Lead; access: Access; compa
         {lead.stage !== 'interesado' && lead.stage !== 'cita' && <button type="button" className="btn-ghost text-xs" disabled={update.isPending} onClick={() => update.mutate({ stage: 'interesado' })}><ThumbsUp size={14}/> Interesado</button>}
         <button type="button" className="btn-ghost text-xs" onClick={() => setPanel(panel === 'volver' ? '' : 'volver')}><RotateCcw size={14}/> Volver otro día</button>
         {lead.stage !== 'no_interesado' && <button type="button" className="btn-ghost text-xs" onClick={() => setPanel(panel === 'no' ? '' : 'no')}><ThumbsDown size={14}/> No le interesa</button>}
+        {access.sequences && lead.campaign_id && !lead.seq_state && !closed && <button type="button" className="btn-ghost text-xs" onClick={() => setEnroll(true)}><Send size={14}/> Meter en la secuencia</button>}
+        {lead.seq_state === 'activo' && <button type="button" className="btn-ghost text-xs" disabled={seqAct.isPending} onClick={() => seqAct.mutate({ path: 'sequence/stop' })}><Ban size={14}/> Parar los mensajes</button>}
+        {access.sequences && lead.phone_kind === 'movil' && !closed && (
+          <button type="button" className="btn-ghost text-xs" disabled={seqAct.isPending} title="Márcalo solo si el negocio te ha dicho que le puedes escribir por WhatsApp" onClick={() => seqAct.mutate({ path: 'wa-consent', body: { on: !lead.wa_consent_at } })}>
+            <MessageCircle size={14}/> {lead.wa_consent_at ? 'Con permiso de WhatsApp (quitar)' : 'Me dio permiso para WhatsApp'}
+          </button>
+        )}
         <button type="button" className="btn-ghost text-xs ml-auto" onClick={() => setOpen(!open)}>{open ? 'Menos' : 'Ver todo'}</button>
       </div>
+      {enroll && lead.campaign_id && <EnrollModal campaignId={lead.campaign_id} body={{ ids: [lead.id] }} onClose={() => setEnroll(false)}/>}
 
       {panel === 'volver' && (
         <div className="mt-3 grid sm:grid-cols-[auto_1fr_auto] gap-2 items-end">
@@ -385,7 +408,7 @@ function LeadCard({ lead, access, compact }: { lead: Lead; access: Access; compa
           <div className="flex justify-end"><button type="button" className="btn-primary" disabled={book.isPending || !appt.date || !appt.time} onClick={() => book.mutate()}>{book.isPending ? <Loader2 size={15} className="animate-spin"/> : null} Guardar la cita</button></div>
         </div>
       )}
-      {(update.isError || book.isError) && <p className="text-sm text-red-600 mt-2">{errText(update.error ?? book.error)}</p>}
+      {(update.isError || book.isError || seqAct.isError) && <p className="text-sm text-red-600 mt-2">{errText(update.error ?? book.error ?? seqAct.error)}</p>}
     </div>
   );
 }
@@ -441,9 +464,10 @@ function LeadsView({ access, campaignId, setCampaignId }: { access: Access; camp
 }
 
 export default function ProspectingPage() {
-  const [tab, setTab] = useState<'ruta' | 'negocios' | 'busquedas'>('ruta');
+  const [tab, setTab] = useState<'ruta' | 'negocios' | 'busquedas' | 'secuencia'>('ruta');
   const [campaignId, setCampaignId] = useState('');
   const { data: access, isLoading, error } = useQuery<Access>({ queryKey: ['prospecting-access'], queryFn: () => api.get('/prospecting/access').then(r => r.data), retry: false });
+  const { data: campaigns } = useQuery<Campaign[]>({ queryKey: ['prospecting-campaigns'], queryFn: () => api.get('/prospecting/campaigns').then(r => r.data), enabled: !!access?.enabled && !!access?.ready });
 
   if (isLoading) return <div className="p-6"><Loader2 className="animate-spin text-gray-400"/></div>;
   if ((error as any)?.response?.status === 403 || !access?.enabled) return (
@@ -452,12 +476,12 @@ export default function ProspectingPage() {
       <p className="text-sm text-gray-700 font-medium">{access && !access.enabled ? 'La prospección no está activada en esta instalación.' : 'La prospección solo la puede ver el administrador.'}</p>
     </div></div>
   );
-  const TABS = [{ key: 'ruta', label: 'Ruta de hoy', Icon: Route }, { key: 'negocios', label: 'Negocios', Icon: MapPin }, { key: 'busquedas', label: 'Búsquedas', Icon: Search }] as const;
+  const TABS = [{ key: 'ruta', label: 'Ruta de hoy', Icon: Route }, { key: 'negocios', label: 'Negocios', Icon: MapPin }, { key: 'busquedas', label: 'Búsquedas', Icon: Search }, { key: 'secuencia', label: 'Secuencia', Icon: ListOrdered }] as const;
   return (
     <div className="p-6 space-y-5">
       <div>
         <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2"><Radar size={20}/> Prospección</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Busca negocios por tipo y zona, se queda con los que encajan y te prepara la ruta para visitarlos. No se les envía nada.</p>
+        <p className="text-sm text-gray-500 mt-0.5">Busca negocios por tipo y zona, se queda con los que encajan y te prepara la ruta para visitarlos. Solo reciben mensajes los que tú metas en una secuencia.</p>
       </div>
       {!access.ready ? (
         <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> Falta crear las tablas en la base de datos (migración 041). Hasta entonces no se puede guardar nada.</div>
@@ -472,6 +496,7 @@ export default function ProspectingPage() {
           {tab === 'ruta' && <RouteView access={access}/>}
           {tab === 'negocios' && <LeadsView access={access} campaignId={campaignId} setCampaignId={setCampaignId}/>}
           {tab === 'busquedas' && <Campaigns access={access} onSee={id => { setCampaignId(id); setTab('negocios'); }}/>}
+          {tab === 'secuencia' && <SequenceTab ready={!!access.sequences} campaigns={(campaigns ?? []).map(c => ({ id: c.id, name: c.name }))} campaignId={campaignId} setCampaignId={setCampaignId}/>}
         </>
       )}
     </div>

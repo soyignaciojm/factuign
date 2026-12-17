@@ -673,6 +673,50 @@ export class NotificationsService {
     }
   }
 
+  /**
+   * Correo de una secuencia de prospección: texto sencillo, firma con foto y pie de baja.
+   * Lleva la cabecera de baja con un clic (RFC 8058) para que el programa de correo ofrezca «darse de baja».
+   */
+  async sendProspectEmail(opts: { to: string; subject: string; html: string; text: string; unsubUrl: string }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
+    const transporter = this.getTransporter();
+    if (!transporter) return { ok: false, error: 'El correo saliente (SMTP) no está configurado.' };
+    const [content, foot = ''] = opts.html.split(/(?=<p style="margin:26px 0 0)/);
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2937;font-size:15px;line-height:1.6">
+<div style="max-width:640px">${content}
+<div style="margin-top:22px">${photoSignature('')}</div>${foot}</div></body></html>`;
+    const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+    const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+    try {
+      const info: any = await transporter.sendMail({
+        from: { name: process.env.SMTP_FROM_NAME || 'Ignacio Jiménez', address }, to: opts.to, subject: opts.subject, html, text: opts.text,
+        headers: { 'List-Unsubscribe': `<${opts.unsubUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+      });
+      this.logger.log('Prospect email sent');
+      return { ok: true, messageId: info?.messageId };
+    } catch (err: any) {
+      this.logger.error(`Prospect email: ${err.message}`);
+      return { ok: false, error: String(err.message ?? 'error').slice(0, 200) };
+    }
+  }
+
+  /** Aviso a Ignacio: un negocio de prospección ha respondido, ha pulsado el enlace o se ha dado de baja. */
+  async sendProspectNoticeEmail(opts: { to: string; primaryColor?: string; kind: 'reply' | 'click' | 'unsub' | 'error'; business: string; detail: string; url: string }) {
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const color = opts.primaryColor || '#6366f1';
+    const title = { reply: `${opts.business} ha respondido`, click: `${opts.business} ha pulsado el enlace`, unsub: `${opts.business} no quiere más correos`, error: `No se ha podido escribir a ${opts.business}` }[opts.kind];
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Prospección</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(title)}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0">${esc(opts.detail)}</p>
+  <p style="margin:18px 0 0"><a href="${esc(opts.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir Prospección</a></p>
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `[Prospección] ${title}`, html, [], 'Ignacio Jiménez');
+  }
+
   /** Correo semanal: clientes que no responden ni por WhatsApp ni por correo. */
   async sendNoContactEmail(opts: { to: string; primaryColor?: string; appUrl: string; clients: { id: string; name: string; company: string; email: string; phone: string; days: number; attempts: number; channels: string[]; last_attempt: string; last_reply: string | null }[] }) {
     if (!this.getTransporter()) return;
