@@ -2,11 +2,11 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Loader2, Plus, Trash2, X, Mail, MessageCircle, Send, Pause, Play, AlertTriangle, CheckCircle2, Info, MousePointerClick, Reply, Ban, Clock, Zap, Hourglass, Flag, Hand, ArrowUp, ArrowDown, Link2, Eye, ChevronRight, Sparkles } from 'lucide-react';
+import { Loader2, Plus, Trash2, X, Mail, MessageCircle, Send, Pause, Play, AlertTriangle, CheckCircle2, Info, MousePointerClick, Reply, Ban, Clock, Zap, Hourglass, Flag, Hand, ArrowUp, ArrowDown, Link2, Eye, ChevronRight, Sparkles, Target } from 'lucide-react';
 
 type When = 'siempre' | 'clic' | 'sin_clic';
 interface Step { id?: string; channel: 'email' | 'whatsapp'; wait_days: number; when: When; subject: string; body: string; template: string; params: string[] }
-interface Sequence { steps: Step[]; link: string; link_text: string; daily_limit: number; paused: boolean }
+interface Sequence { steps: Step[]; link: string; link_text: string; daily_limit: number; paused: boolean; product?: string; product_info?: string }
 interface Person { id: string; name: string; city: string; stage: string; state: 'activo' | 'terminado' | 'parado'; next_at: string | null; sent: number; last_sent_at: string | null; opened_approx: boolean; clicked_at: string | null; replied_at: string | null; replied_via: string | null; stopped_reason: string; error: string; skipped: string[] }
 export interface SeqItem { id: string; name: string; steps: number; first_channel: 'email' | 'whatsapp' | null; paused: boolean; total: number; active: number; replied: number; clicked: number }
 export interface PendingLead { id: string; name: string }
@@ -424,6 +424,14 @@ export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPend
             <div className="flex flex-wrap items-end gap-2 max-w-md mx-auto mb-5">
               <div className="flex-1 min-w-[200px]"><label className="label" htmlFor="seq-name">Nombre de la campaña</label><input id="seq-name" className="input w-full" maxLength={80} value={name} onChange={e => { setName(e.target.value); setDirty(true); }}/></div>
               <button type="button" className="btn-ghost p-2 hover:text-red-600" aria-label="Borrar esta campaña" title="Borrar esta campaña" onClick={() => setPanel({ kind: 'delete' })}><Trash2 size={16}/></button>
+            </div>
+            <div className="max-w-md mx-auto mb-5 rounded-2xl border border-gray-200 bg-white p-4 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5" style={{ color: 'var(--primary)' }}><Target size={14}/> Qué se ofrece en esta campaña</p>
+              <div><label className="label" htmlFor="seq-product">Producto o servicio (solo uno)</label><input id="seq-product" className="input w-full" maxLength={80} value={seq.product ?? ''} onChange={e => edit({ product: e.target.value })} placeholder="Wayp"/></div>
+              <div><label className="label" htmlFor="seq-product-info">Qué es y qué resuelve</label><textarea id="seq-product-info" className="input w-full" rows={3} maxLength={1500} value={seq.product_info ?? ''} onChange={e => edit({ product_info: e.target.value })} placeholder="En pocas líneas: qué es, para quién y qué problema quita."/></div>
+              {(seq.product ?? '').trim()
+                ? <p className="text-xs text-gray-500">Cuando un negocio de esta campaña escriba por WhatsApp, el agente le hablará solo de esto y no le ofrecerá nada más.</p>
+                : <p className="text-xs text-amber-700 flex items-start gap-1.5"><AlertTriangle size={14} className="shrink-0 mt-0.5"/> Sin producto indicado, el agente no sabe a qué ceñirse y puede ofrecer otras cosas.</p>}
             </div>
             <div className="flex flex-col items-center">
               <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-4">

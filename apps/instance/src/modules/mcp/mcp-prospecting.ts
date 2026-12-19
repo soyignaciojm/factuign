@@ -96,6 +96,8 @@ export const PROSPECT_TOOLS = [
         enlace: { type: 'string', description: 'Página https a la que lleva {{enlace}}' },
         texto_enlace: { type: 'string', description: 'Texto que se ve en el enlace (p. ej. «Ver cómo funciona»)' },
         maximo_diario: { type: 'number', description: 'Envíos al día de esta campaña, entre 1 y 50 (por defecto 20)' },
+        producto: { type: 'string', description: 'El ÚNICO producto o servicio que se ofrece en esta campaña (p. ej. «Wayp»). Cuando un negocio de la campaña escribe por WhatsApp, el agente solo le habla de esto. Indícalo siempre al crear una campaña.' },
+        producto_descripcion: { type: 'string', description: 'Qué es ese producto y qué resuelve, en pocas líneas y sin inventar precios: es lo que sabrá el agente al atender a quien venga de la campaña.' },
       },
       required: ['mensajes'],
     },
@@ -219,6 +221,7 @@ export async function callProspectTool(name: string, args: Record<string, any>, 
       return [
         `Campaña de correo «${r.name}»${q.paused ? ' — EN PAUSA' : ''}`,
         q.steps.length ? q.steps.map(describeStep).join('\n') : 'Sin mensajes todavía.',
+        `Producto que se ofrece: ${q.product || 'SIN INDICAR (el agente no sabrá a qué ceñirse)'}${q.product_info ? ` — ${q.product_info}` : ''}`,
         `Enlace: ${q.link || 'ninguno'}${q.link ? ` («${q.link_text}»)` : ''} · tope diario: ${q.daily_limit}`,
         `Resultados: ${s.total} negocios (${s.active} en marcha, ${s.finished} terminados, ${s.stopped} parados) · correos ${s.emails} · WhatsApp ${s.whatsapps} · pulsaron el enlace ${s.clicked} · respondieron ${s.replied} · bajas ${s.unsubscribed} · fallos ${s.errors} · aperturas (orientativo) ${s.opened_approx}`,
         r.people.length ? 'Negocio a negocio:\n' + r.people.map(p => `- ${p.name}: ${STATE[p.state] ?? p.state} · ${p.sent} enviados${p.clicked_at ? ' · pulsó' : ''}${p.replied_at ? ` · respondió (${p.replied_via})` : ''}${p.next_at ? ` · siguiente ${when(p.next_at)}` : ''}${p.stopped_reason ? ` · ${p.stopped_reason}` : ''}${p.error ? ` · fallo: ${p.error}` : ''}`).join('\n') : '',
@@ -233,7 +236,7 @@ export async function callProspectTool(name: string, args: Record<string, any>, 
         when: m?.condicion === 'si_pulso_enlace' ? 'clic' : m?.condicion === 'si_no_pulso_enlace' ? 'sin_clic' : 'siempre',
         subject: m?.asunto, body: m?.texto, template: m?.plantilla, params: m?.variables,
       }));
-      const dto = { steps, link: args.enlace, link_text: args.texto_enlace, daily_limit: args.maximo_diario, ...(args.nombre ? { name: args.nombre } : {}) };
+      const dto = { steps, link: args.enlace, link_text: args.texto_enlace, daily_limit: args.maximo_diario, ...(args.producto !== undefined ? { product: args.producto } : {}), ...(args.producto_descripcion !== undefined ? { product_info: args.producto_descripcion } : {}), ...(args.nombre ? { name: args.nombre } : {}) };
       const r = args.secuencia_id ? await sequence.save(tenantId, String(args.secuencia_id), dto) : await sequence.create(tenantId, dto);
       return `Campaña de correo «${r.name}» ${args.secuencia_id ? 'guardada' : 'creada'} (${r.sequence.steps.length} mensajes). No se ha enviado nada.\n\n${r.sequence.steps.map(describeStep).join('\n')}\n\nid: ${r.id}\nPara meter negocios: iniciar_secuencia_prospeccion con ese id (primero sin confirmar).`;
     }

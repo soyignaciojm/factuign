@@ -208,6 +208,10 @@ Si pregunta de dónde sale su contacto, la verdad: la ficha pública de Google M
 más, el servidor lo da de baja (`asksToStop` en Prospección); el agente no insiste.
 También le reconoce si escribe desde otro teléfono tras pulsar el botón del correo (señal `_prospect_token`).
 Si el negocio pidió la baja y vuelve a escribir, le atiende con normalidad y no le propone nada por su cuenta.
+Con un negocio de Prospección el agente es el comercial de ESA campaña (corrección de Ignacio del 19-dic-2026): solo
+ofrece el producto de la campaña (nunca Wayp y OneWay a la vez), entiende el problema antes de dar precios, conversa
+sin interrogar, dice si no encaja y lleva a la videollamada o a la visita, que es donde Ignacio cierra. Regla
+editable `prospecto`; el servidor frena precios y cita hasta conocer el caso y añade «por el correo que te enviamos».
 
 **Audios.** Las notas de voz se transcriben (`transcribeAudio`, Whisper), quedan escritas con 🎤 y se responden
 como si las hubiera escrito. Si no se entienden, pide que lo escriba.

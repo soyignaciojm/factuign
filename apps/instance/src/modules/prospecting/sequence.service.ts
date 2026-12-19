@@ -18,7 +18,7 @@ const CLOSED_STAGES = ['cita', 'no_interesado', 'descartado'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SEQUENCES = 30;
 const MAX_PER_TICK = 3;          // envíos por pasada (cada 5 min): los correos salen espaciados, no en ráfaga
-const EMPTY: Sequence = { steps: [], link: '', link_text: 'Ver cómo funciona', daily_limit: 20, paused: false };
+const EMPTY: Sequence = { steps: [], link: '', link_text: 'Ver cómo funciona', daily_limit: 20, paused: false, product: '', product_info: '' };
 
 /**
  * Campañas de correo de prospección: secuencias de correos con seguimiento y plantillas de WhatsApp.

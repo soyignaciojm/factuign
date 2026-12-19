@@ -126,3 +126,27 @@ export function phoneIn(text: string): string {
   }
   return '';
 }
+
+/**
+ * Coloca una frase fija (p. ej. «Entiendo que escribes por el correo que te enviamos.») en la respuesta del agente:
+ * justo antes de la última pregunta si la hay; si no, al principio. No la repite si la respuesta ya lo dice.
+ */
+export function withIntro(reply: string, intro: string): string {
+  const r = String(reply ?? '').trim();
+  if (!intro || !r || /que (te|os|le) enviamos/i.test(r)) return r;
+  // Si empieza por un saludo, la frase va justo detrás del saludo.
+  const hi = /^¡?\s*(hola|buenas|buenos d[ií]as|buenas tardes|encantad[oa])[^.!?¿]*[.!](\s*👋)?\s+/iu.exec(r);
+  if (hi) return `${hi[0].trimEnd()} ${intro} ${r.slice(hi[0].length)}`;
+  const q = r.lastIndexOf('¿');
+  if (q <= 0) return q === 0 ? `${intro} ${r}` : `${intro} ${r}`;
+  const head = r.slice(0, q).trimEnd(), tail = r.slice(q);
+  // La pregunta va en medio de una frase («…; ¿me confirmas…?»): la frase fija va delante de todo.
+  if (!/[.!?👋…:]$/u.test(head)) return `${intro} ${r}`;
+  return `${head} ${intro} ${tail}`;
+}
+
+/** ¿La respuesta da un precio? (para no darlo a un negocio de Prospección antes de conocer su caso). */
+export function mentionsPrice(text: unknown): boolean {
+  return /\d[\d.,]*\s?(€|euros?\b|eur\b)/i.test(String(text ?? ''));
+}
+

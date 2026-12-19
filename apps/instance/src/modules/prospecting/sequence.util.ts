@@ -15,7 +15,11 @@ export interface SeqStep {
   subject: string; body: string;          // correo
   template: string; params: string[];     // WhatsApp
 }
-export interface Sequence { steps: SeqStep[]; link: string; link_text: string; daily_limit: number; paused: boolean }
+export interface Sequence {
+  steps: SeqStep[]; link: string; link_text: string; daily_limit: number; paused: boolean;
+  /** Lo único que se ofrece en esta campaña y qué es: el agente de WhatsApp se ciñe a ello con quien viene de aquí. */
+  product: string; product_info: string;
+}
 
 /** Cada envío guarda también lo que se envió (asunto y texto ya rellenos): la campaña puede cambiarse o borrarse después. */
 export interface SeqSent { step_id: string; channel: 'email' | 'whatsapp'; at: string; to: string; message_id?: string; subject?: string; body?: string }
@@ -77,6 +81,9 @@ export function cleanSequence(dto: any, previous?: Partial<Sequence> | null): Se
     steps, link, link_text: oneLine(dto?.link_text, 60) || 'Ver cómo funciona',
     daily_limit: Math.max(1, Math.min(50, Math.round(Number(dto?.daily_limit) || 20))),
     paused: dto?.paused === undefined ? !!previous?.paused : !!dto.paused,
+    // Si quien guarda no los envía (una pantalla sin actualizar, Claude cambiando solo los mensajes), se conservan.
+    product: dto?.product === undefined ? oneLine(previous?.product, 80) : oneLine(dto.product, 80),
+    product_info: dto?.product_info === undefined ? multi(previous?.product_info, 1500) : multi(dto.product_info, 1500),
   };
 }
 
