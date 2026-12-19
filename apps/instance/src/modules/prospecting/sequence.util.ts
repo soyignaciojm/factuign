@@ -19,6 +19,17 @@ export interface Sequence {
   steps: SeqStep[]; link: string; link_text: string; daily_limit: number; paused: boolean;
   /** Lo único que se ofrece en esta campaña y qué es: el agente de WhatsApp se ciñe a ello con quien viene de aquí. */
   product: string; product_info: string;
+  /** Negocios para los que el asistente preparó la campaña (solo una propuesta: no apunta ni envía a nadie). */
+  audience?: SeqAudience;
+}
+export interface SeqAudience { segment: string; label: string; search_id: string; lead_ids: string[] }
+
+/** Limpia la lista de negocios previstos; sin ninguno válido no se guarda nada. */
+export function cleanAudience(v: any): SeqAudience | undefined {
+  const ids = [...new Set((Array.isArray(v?.lead_ids) ? v.lead_ids : []).map((x: unknown) => String(x)))].filter((x): x is string => /^[0-9a-f-]{36}$/i.test(x as string)).slice(0, 200);
+  if (!ids.length) return undefined;
+  const one = (x: unknown, max: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return { segment: one(v?.segment, 80), label: one(v?.label, 120), search_id: /^[0-9a-f-]{36}$/i.test(String(v?.search_id ?? '')) ? String(v.search_id) : '', lead_ids: ids };
 }
 
 /** Cada envío guarda también lo que se envió (asunto y texto ya rellenos): la campaña puede cambiarse o borrarse después. */
@@ -114,13 +125,17 @@ export function cleanSequence(dto: any, previous?: Partial<Sequence> | null): Se
     // Si quien guarda no los envía (una pantalla sin actualizar, Claude cambiando solo los mensajes), se conservan.
     product: dto?.product === undefined ? oneLine(previous?.product, 80) : oneLine(dto.product, 80),
     product_info: dto?.product_info === undefined ? multi(previous?.product_info, 1500) : multi(dto.product_info, 1500),
+    ...(() => { const au = cleanAudience(dto?.audience === undefined ? previous?.audience : dto.audience); return au ? { audience: au } : {}; })(),
   };
 }
+
+/** El nombre tal como se escribe en un correo: sin las comillas sueltas que a veces trae la ficha de Google («Centro " Pablo"»). */
+export function businessName(v: unknown): string { return oneLine(String(v ?? '').replace(/["“”«»]/g, ' ').replace(/\s+([,.])/g, '$1'), 120); }
 
 export interface LeadVars { name?: string | null; city?: string | null; category?: string | null; angle?: string | null }
 /** Sustituye las variables de un texto (todas menos el enlace, que depende del canal). */
 export function fillVars(text: string, l: LeadVars): string {
-  const v: Record<string, string> = { negocio: oneLine(l.name, 120), ciudad: oneLine(l.city, 80), tipo: oneLine(l.category, 80).toLowerCase(), frase: oneLine(l.angle, 300) };
+  const v: Record<string, string> = { negocio: businessName(l.name), ciudad: oneLine(l.city, 80), tipo: oneLine(l.category, 80).toLowerCase(), frase: oneLine(l.angle, 300) };
   return text.replace(/\{\{\s*(negocio|ciudad|tipo|frase)\s*\}\}/gi, (_m, k: string) => v[k.toLowerCase()] ?? '');
 }
 

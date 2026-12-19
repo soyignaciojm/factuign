@@ -6,7 +6,7 @@ import { Loader2, Plus, Trash2, X, Mail, MessageCircle, Send, Pause, Play, Alert
 
 type When = 'siempre' | 'clic' | 'sin_clic';
 interface Step { id?: string; channel: 'email' | 'whatsapp'; wait_days: number; when: When; subject: string; body: string; template: string; params: string[] }
-interface Sequence { steps: Step[]; link: string; link_text: string; daily_limit: number; paused: boolean; product?: string; product_info?: string }
+interface Sequence { steps: Step[]; link: string; link_text: string; daily_limit: number; paused: boolean; product?: string; product_info?: string; audience?: { segment: string; label: string; lead_ids: string[] } }
 interface Person { id: string; name: string; city: string; stage: string; state: 'activo' | 'terminado' | 'parado'; next_at: string | null; sent: number; last_sent_at: string | null; opened_approx: boolean; clicked_at: string | null; replied_at: string | null; replied_via: string | null; stopped_reason: string; error: string; skipped: string[] }
 export interface SeqItem { id: string; name: string; steps: number; first_channel: 'email' | 'whatsapp' | null; paused: boolean; total: number; active: number; replied: number; clicked: number }
 export interface PendingLead { id: string; name: string }
@@ -398,6 +398,13 @@ export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPend
 
       {data && seq && (
         <>
+          {!pending && !!data.sequence.audience?.lead_ids.length && !data.people.length && (
+            <div className="card p-4 flex flex-wrap items-center gap-3 border border-sky-200 bg-sky-50">
+              <Send size={16} className="text-sky-700 shrink-0"/>
+              <p className="text-sm text-sky-900 flex-1 min-w-[200px]">El asistente preparó esta campaña para <b>{data.sequence.audience.lead_ids.length} negocio{data.sequence.audience.lead_ids.length === 1 ? '' : 's'}</b>{data.sequence.audience.label ? ` (${data.sequence.audience.label})` : ''}. Todavía no hay nadie dentro y no se ha enviado nada.</p>
+              <button type="button" className="btn-primary" disabled={dirty || !data.sequence.steps.length} onClick={() => setEnroll({ ids: data.sequence.audience!.lead_ids })}><Send size={15}/> Ver a quién le iría</button>
+            </div>
+          )}
           {pending && (
             <div className="card p-4 flex flex-wrap items-center gap-3 border border-sky-200 bg-sky-50">
               <Send size={16} className="text-sky-700 shrink-0"/>

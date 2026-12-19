@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { Public } from '../auth/decorators/public.decorator';
 import { SequenceService } from './sequence.service';
 import { ProspectingService } from './prospecting.service';
+import { ProspectingAssistantService } from './assistant.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../auth/types';
@@ -12,7 +13,7 @@ import type { AuthUser } from '../auth/types';
 @Controller('prospecting')
 @Roles(UserRole.ADMIN)
 export class ProspectingController {
-  constructor(private readonly svc: ProspectingService, private readonly seq: SequenceService) {}
+  constructor(private readonly svc: ProspectingService, private readonly seq: SequenceService, private readonly assistantSvc: ProspectingAssistantService) {}
 
   /** La pantalla la usa para saber si enseña el menú: a quien no es administrador le responde 403. */
   @Get('access')
@@ -49,6 +50,14 @@ export class ProspectingController {
 
   @Delete('leads/:id')
   removeLead(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.svc.deleteLead(u.tenantId, id); }
+
+  /* ── Asistente de campañas: pregunta, analiza, redacta y guarda sin enviar ── */
+
+  @Post('assistant')
+  assistant(@CurrentUser() u: AuthUser, @Body() body: any) { return this.assistantSvc.start(u.tenantId, body ?? {}, u.email ?? ''); }
+
+  @Get('assistant/:job')
+  assistantJob(@CurrentUser() u: AuthUser, @Param('job') job: string) { return this.assistantSvc.poll(u.tenantId, job); }
 
   /* ── Campañas de correo (secuencias de mensajes) ── */
 

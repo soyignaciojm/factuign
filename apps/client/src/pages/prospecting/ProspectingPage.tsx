@@ -3,9 +3,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import {
   Radar, Loader2, Lock, Plus, Play, Trash2, X, MapPin, Phone, Globe, Mail, MessageCircle, Star, Clock, Route,
-  CalendarPlus, ThumbsDown, ThumbsUp, RotateCcw, AlertTriangle, CheckCircle2, Info, Search, ExternalLink, KeyRound, Send, Ban, ListOrdered,
+  CalendarPlus, ThumbsDown, ThumbsUp, RotateCcw, AlertTriangle, CheckCircle2, Info, Search, ExternalLink, KeyRound, Send, Ban, ListOrdered, Sparkles,
 } from 'lucide-react';
 import SequenceTab, { ChooseSequence, SeqNav, type PendingLead } from './SequenceTab';
+import AssistantTab from './AssistantTab';
 
 interface Requirements { cita_previa?: boolean; whatsapp?: '' | 'confirmado' | 'probable'; web?: boolean; sin_web?: boolean; telefono?: boolean; email?: boolean; min_resenas?: number; excluir_cadenas?: boolean }
 interface Template { key: string; label: string; product: string; sectors: string[]; requirements: Requirements; signals: string }
@@ -464,7 +465,7 @@ function LeadsView({ access, campaignId, setCampaignId }: { access: Access; camp
 }
 
 export default function ProspectingPage() {
-  const [tab, setTab] = useState<'ruta' | 'negocios' | 'busquedas' | 'secuencia'>('ruta');
+  const [tab, setTab] = useState<'ruta' | 'negocios' | 'busquedas' | 'secuencia' | 'asistente'>('ruta');
   const [campaignId, setCampaignId] = useState('');
   const [seqId, setSeqId] = useState('');
   const [pending, setPending] = useState<PendingLead | null>(null);
@@ -478,7 +479,7 @@ export default function ProspectingPage() {
       <p className="text-sm text-gray-700 font-medium">{access && !access.enabled ? 'La prospección no está activada en esta instalación.' : 'La prospección solo la puede ver el administrador.'}</p>
     </div></div>
   );
-  const TABS = [{ key: 'ruta', label: 'Ruta de hoy', Icon: Route }, { key: 'negocios', label: 'Negocios', Icon: MapPin }, { key: 'busquedas', label: 'Búsquedas', Icon: Search }, { key: 'secuencia', label: 'Campañas de correo', Icon: ListOrdered }] as const;
+  const TABS = [{ key: 'ruta', label: 'Ruta de hoy', Icon: Route }, { key: 'negocios', label: 'Negocios', Icon: MapPin }, { key: 'busquedas', label: 'Búsquedas', Icon: Search }, { key: 'secuencia', label: 'Campañas de correo', Icon: ListOrdered }, { key: 'asistente', label: 'Crear campaña con el asistente', Icon: Sparkles }] as const;
   return (
     <SeqNav.Provider value={seqNav}>
     <div className="p-6 space-y-5">
@@ -499,6 +500,7 @@ export default function ProspectingPage() {
           {tab === 'ruta' && <RouteView access={access}/>}
           {tab === 'negocios' && <LeadsView access={access} campaignId={campaignId} setCampaignId={setCampaignId}/>}
           {tab === 'busquedas' && <Campaigns access={access} onSee={id => { setCampaignId(id); setTab('negocios'); }}/>}
+          {tab === 'asistente' && (access.sequences && access.ai ? <AssistantTab/> : <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200">{access.ai ? 'Falta actualizar la base de datos para las campañas de correo.' : 'Falta la clave de OpenAI (Configuración → Integraciones).'}</div>)}
           {tab === 'secuencia' && <SequenceTab ready={!!access.sequences} seqId={seqId} setSeqId={setSeqId} pending={pending} clearPending={() => setPending(null)}/>}
         </>
       )}
