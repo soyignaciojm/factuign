@@ -719,14 +719,15 @@ export class NotificationsService {
   }
 
   /**
-   * Informe de la conversación de WhatsApp de un negocio de Prospección con el agente: quién escribe, si el agente
-   * está contestando, lo que ya se sabe de su caso y la conversación entera, con el botón para abrirla y cogerla.
+   * Informe de una conversación con el agente (WhatsApp o chat de la web): quién escribe, si el agente está
+   * contestando, lo que ya se sabe de su caso y la conversación, con el botón para abrirla y cogerla.
+   * Si es un negocio de Prospección lo dice y añade lo que se le envió.
    */
-  async sendProspectChatEmail(opts: {
-    to: string; primaryColor?: string; kind: 'inicio' | 'resumen'; business: string; url: string;
+  async sendChatReportEmail(opts: {
+    to: string; primaryColor?: string; kind: 'inicio' | 'resumen'; url: string; channel: 'whatsapp' | 'web';
     agent: 'activo' | 'apagado' | 'bloqueado'; agentReplies: number;
-    contact: { name: string; phone: string; email: string; otherPhone: boolean };
-    lead: { category: string; city: string; phone: string; website: string; lastSubject: string; lastSentAt: string };
+    contact: { name: string; phone: string; email: string; company: string; business: string; city: string; kind: string; interest: string };
+    lead: { name: string; category: string; city: string; phone: string; website: string; lastSubject: string; lastSentAt: string; otherPhone: boolean } | null;
     known: { need: string; tools: string; volume: string; urgency: string; budget: string; notes: string };
     appointments: string[]; messages: { mine: boolean; text: string; at: string }[]; tz: string;
   }) {
@@ -734,21 +735,29 @@ export class NotificationsService {
     const color = opts.primaryColor || '#6366f1';
     const hour = (iso: string) => new Intl.DateTimeFormat('es-ES', { timeZone: opts.tz, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
     const day = (iso: string) => iso ? new Intl.DateTimeFormat('es-ES', { timeZone: opts.tz, day: 'numeric', month: 'long' }).format(new Date(iso)) : '';
-    const title = opts.kind === 'inicio' ? `${opts.business} está hablando con el agente por WhatsApp` : `Resumen de la conversación con ${opts.business}`;
+    const L = opts.lead, C = opts.contact;
+    const who = L?.name || C.company || C.name || C.phone || 'Un contacto nuevo';
+    const via = opts.channel === 'web' ? 'el chat de la web' : 'WhatsApp';
+    const title = opts.kind === 'inicio' ? `${who} está hablando con el agente por ${via}` : `Resumen de la conversación con ${who}`;
     const state = {
       activo: { bg: '#dcfce7', fg: '#166534', text: `El agente está contestando (${opts.agentReplies} ${opts.agentReplies === 1 ? 'respuesta' : 'respuestas'})` },
-      apagado: { bg: '#fef3c7', fg: '#92400e', text: 'El agente está apagado en esta conversación: nadie le está contestando' },
+      apagado: { bg: '#fef3c7', fg: '#92400e', text: opts.agentReplies ? 'El agente está apagado en esta conversación' : 'El agente está apagado en esta conversación: nadie le está contestando' },
       bloqueado: { bg: '#fee2e2', fg: '#b91c1c', text: 'Contacto bloqueado: el agente ha dejado de contestarle' },
     }[opts.agent];
     const row = (label: string, value: string) => value ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;font-size:13px;white-space:nowrap;vertical-align:top">${esc(label)}</td><td style="padding:4px 0;color:#111827;font-size:13px">${value}</td></tr>` : '';
-    const who = [
-      row('Negocio', `<b>${esc(opts.business)}</b>${[opts.lead.category, opts.lead.city].filter(Boolean).length ? ` · ${esc([opts.lead.category, opts.lead.city].filter(Boolean).join(', '))}` : ''}`),
-      row('Quién escribe', esc(opts.contact.name || 'Todavía no ha dicho su nombre')),
-      row('Escribe desde', `<a href="tel:${esc(opts.contact.phone)}" style="color:${color}">${esc(opts.contact.phone)}</a>${opts.contact.otherPhone ? ' <span style="color:#6b7280">(no es el teléfono público del negocio; ha llegado por el botón del correo)</span>' : ''}`),
-      row('Teléfono del negocio', opts.contact.otherPhone ? esc(opts.lead.phone) : ''),
-      row('Su correo', esc(opts.contact.email)),
-      row('Web', opts.lead.website ? `<a href="${esc(opts.lead.website)}" style="color:${color}">${esc(opts.lead.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''),
-      row('Último correo enviado', opts.lead.lastSubject ? `«${esc(opts.lead.lastSubject)}»${opts.lead.lastSentAt ? ` · ${esc(day(opts.lead.lastSentAt))}` : ''}` : ''),
+    const join = (...v: string[]) => v.filter(Boolean).join(', ');
+    const rows = [
+      L ? row('Negocio', `<b>${esc(L.name)}</b>${join(L.category, L.city) ? ` · ${esc(join(L.category, L.city))}` : ''}`)
+        : row('Empresa', C.company || C.business ? `<b>${esc(C.company || C.business)}</b>${C.company && join(C.business, C.city) ? ` · ${esc(join(C.business, C.city))}` : !C.company && C.city ? ` · ${esc(C.city)}` : ''}` : ''),
+      row('De dónde viene', L ? 'Negocio de Prospección: le escribimos nosotros' : ''),
+      row('Quién escribe', esc(C.name || 'Todavía no ha dicho su nombre')),
+      row('Tipo de caso', esc(C.kind)),
+      row(opts.channel === 'web' ? 'Teléfono' : 'Escribe desde', C.phone ? `<a href="tel:${esc(C.phone)}" style="color:${color}">${esc(C.phone)}</a>${L?.otherPhone ? ' <span style="color:#6b7280">(no es el teléfono público del negocio; ha llegado por el botón del correo)</span>' : ''}` : ''),
+      row('Teléfono del negocio', L?.otherPhone ? esc(L.phone) : ''),
+      row('Su correo', esc(C.email)),
+      row('Web', L?.website ? `<a href="${esc(L.website)}" style="color:${color}">${esc(L.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''),
+      row('Último correo enviado', L?.lastSubject ? `«${esc(L.lastSubject)}»${L.lastSentAt ? ` · ${esc(day(L.lastSentAt))}` : ''}` : ''),
+      row('Qué pide', esc(C.interest)),
       row('Cita', opts.appointments.map(esc).join('<br>')),
     ].join('');
     const notes = String(opts.known.notes ?? '').trim();
@@ -757,22 +766,22 @@ export class NotificationsService {
       : [row('Problema', esc(opts.known.need)), row('Cómo lo hacen hoy', esc(opts.known.tools)), row('Equipo y volumen', esc(opts.known.volume)), row('Urgencia', esc(opts.known.urgency)), row('Presupuesto', esc(opts.known.budget))].join('');
     const chat = opts.messages.map(m => `<tr><td align="${m.mine ? 'right' : 'left'}" style="padding:3px 0">
       <div style="display:inline-block;max-width:85%;text-align:left;background:${m.mine ? '#eef2ff' : '#f3f4f6'};border-radius:10px;padding:8px 11px;font-size:13px;line-height:1.45;color:#111827">
-        <span style="display:block;font-size:11px;font-weight:700;color:${m.mine ? color : '#374151'};margin-bottom:2px">${m.mine ? 'Agente' : 'Cliente'} · ${esc(hour(m.at))}</span>${esc(m.text).replace(/\n/g, '<br>')}</div></td></tr>`).join('');
+        <span style="display:block;font-size:11px;font-weight:700;color:${m.mine ? color : '#374151'};margin-bottom:2px">${m.mine ? 'Nosotros' : 'Cliente'} · ${esc(hour(m.at))}</span>${esc(m.text).replace(/\n/g, '<br>')}</div></td></tr>`).join('');
     const h2 = (t: string) => `<p style="margin:22px 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;color:#6b7280">${t}</p>`;
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
-  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Prospección · WhatsApp</p>
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">${L ? 'Prospección · ' : ''}${opts.channel === 'web' ? 'Chat de la web' : 'WhatsApp'}</p>
   <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(title)}</h1>
 </td></tr><tr><td style="background:#fff;padding:22px 28px 26px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
   <p style="margin:0"><span style="display:inline-block;background:${state.bg};color:${state.fg};font-weight:700;font-size:12px;padding:5px 10px;border-radius:999px">${esc(state.text)}</span></p>
   <p style="margin:16px 0 0"><a href="${esc(opts.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a></p>
   <p style="margin:8px 0 0;font-size:12px;color:#6b7280">Si quieres seguir tú, ábrela y escribe desde ahí; puedes apagar el agente en esa conversación para que no conteste a la vez.</p>
-  ${h2('Quién es')}<table cellpadding="0" cellspacing="0">${who}</table>
-  ${h2('Lo que ya sabe el agente de su caso')}${knownRows ? `<table cellpadding="0" cellspacing="0">${knownRows}</table>` : '<p style="margin:0;font-size:13px;color:#6b7280">Todavía no ha contado nada de su caso.</p>'}
+  ${h2('Quién es')}<table cellpadding="0" cellspacing="0">${rows}</table>
+  ${h2('Lo que ya se sabe de su caso')}${knownRows ? `<table cellpadding="0" cellspacing="0">${knownRows}</table>` : '<p style="margin:0;font-size:13px;color:#6b7280">Todavía no ha contado nada de su caso.</p>'}
   ${h2('La conversación')}<table width="100%" cellpadding="0" cellspacing="0">${chat}</table>
 </td></tr></table></body></html>`;
-    await this.send(opts.to, `[Prospección] ${title}`, html, [], 'Ignacio Jiménez');
+    await this.send(opts.to, `[${L ? 'Prospección' : opts.channel === 'web' ? 'Chat web' : 'WhatsApp'}] ${title}`, html, [], 'Ignacio Jiménez');
   }
 
   /** Correo semanal: clientes que no responden ni por WhatsApp ni por correo. */

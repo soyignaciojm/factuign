@@ -9,7 +9,7 @@ import { YCloudProviderService } from '../whatsapp/ycloud-provider.service';
 import { EmailInboxService } from '../email-inbox/email-inbox.service';
 import { suppressedReason, isOwnSite, phoneE164, type Suppressed } from './prospecting.util';
 import {
-  cleanSequence, fillVars, buildEmail, nextAction, inSendWindow, dayStart, isAutomatedHit, matchReplies, seqSummary, asksToStop, withProspectMark, scheduleWaReport, afterWaReport, isWhatsappLink,
+  cleanSequence, fillVars, buildEmail, nextAction, inSendWindow, dayStart, isAutomatedHit, matchReplies, seqSummary, asksToStop, withProspectMark, isWhatsappLink,
   type Sequence, type SeqState, type SeqStep,
 } from './sequence.util';
 
@@ -42,7 +42,7 @@ export class SequenceService implements OnModuleInit {
 
   onModuleInit() {
     // Un WhatsApp de un negocio que está en una secuencia cuenta como respuesta. El agente sigue contestando.
-    this.inbox.inboundHooks.push(async e => { await this.onWhatsapp(e.tenantId, e.conv?.phone, e.text, e.conv?.contact_data?._prospect_token, e.conv?.id).catch(err => this.logger.warn(`respuesta por WhatsApp: ${err.message}`)); return false; });
+    this.inbox.inboundHooks.push(async e => { await this.onWhatsapp(e.tenantId, e.conv?.phone, e.text, e.conv?.contact_data?._prospect_token).catch(err => this.logger.warn(`respuesta por WhatsApp: ${err.message}`)); return false; });
   }
 
   private enabled(): boolean { return (process.env.PROSPECTING || '').trim().toLowerCase() === 'on'; }
@@ -374,58 +374,8 @@ export class SequenceService implements OnModuleInit {
       seq: { ...st, replied_at: at, replied_via: via, ...(l.seq_state === 'activo' ? { stopped_reason: 'respuesta' } : {}) }, updated_at: new Date().toISOString(),
       history: [...(l.history ?? []), { at, type: 'secuencia', note: `Ha respondido por ${via === 'email' ? 'correo' : 'WhatsApp'}`, by: 'secuencia' }].slice(-50),
     }).eq('id', l.id);
-    // Por WhatsApp no se avisa aquí: a los pocos minutos sale el informe de la conversación con el agente (`waReports`).
+    // Por WhatsApp no se avisa aquí: a los pocos minutos sale el informe de la conversación (WhatsappInboxService.chatReports).
     if (via === 'email') await this.notify(l.tenant_id, 'reply', l.name, 'Ha contestado a tu correo. La secuencia se ha parado para ese negocio. Tienes su respuesta en «Correos».');
-  }
-
-  /**
-   * Cada minuto: informes pendientes de conversaciones de WhatsApp con negocios de Prospección. El primero sale a
-   * los pocos minutos del primer mensaje (para decidir si se coge la conversación) y el resumen cuando se calma.
-   */
-  @Cron('20 * * * * *')
-  async waReports(): Promise<void> {
-    if (this.reporting || !(await this.isReady())) return;
-    this.reporting = true;
-    try {
-      const { data: leads } = await this.sb.from('prospect_leads').select('id, tenant_id, name, category, city, phone, website, emails, seq')
-        .lte('seq->wa_report->>due_at', new Date().toISOString()).limit(20);
-      for (const l of leads ?? []) await this.waReport(l).catch((e: any) => this.logger.warn(`informe de WhatsApp (${l.name}): ${e.message}`));
-    } catch (e: any) { this.logger.warn(`informes de WhatsApp: ${e.message}`); }
-    finally { this.reporting = false; }
-  }
-  private reporting = false;
-
-  private async waReport(l: any): Promise<void> {
-    const st = (l.seq ?? {}) as SeqState, r = st.wa_report;
-    if (!r?.due_at) return;
-    const { data: conv } = await this.sb.from('whatsapp_conversations').select('*').eq('id', r.conv_id).eq('tenant_id', l.tenant_id).maybeSingle();
-    const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
-    const { data: rows } = conv ? await this.sb.from('whatsapp_messages').select('direction, content, created_at').eq('conversation_id', conv.id).gte('created_at', since).order('created_at', { ascending: false }).limit(60) : { data: [] as any[] };
-    const msgs = [...(rows ?? [])].reverse();
-    // El resumen solo sale si ha habido algo nuevo desde el primer informe.
-    const send = !!conv && msgs.length > 0 && !(r.kind === 'resumen' && msgs.length === (r.reported_msgs ?? 0));
-    // Primero se anota (si el correo fallara no se repite cada minuto).
-    await this.sb.from('prospect_leads').update({ seq: { ...st, wa_report: afterWaReport(r, msgs.length, send, Date.now()) } }).eq('id', l.id);
-    if (!send) return;
-    const { data: t } = await this.sb.from('tenants').select('email, primary_color').eq('id', l.tenant_id).maybeSingle();
-    const to = process.env.LEAD_NOTIFY_EMAIL || t?.email;
-    if (!to) return;
-    const cd = (conv.contact_data ?? {}) as Record<string, any>;
-    const { data: appts } = await this.sb.from('appointments').select('starts_at, status').eq('conversation_id', conv.id).in('status', ['confirmed', 'pending_confirmation']).gt('starts_at', new Date().toISOString()).limit(3);
-    const when = (iso: string) => new Intl.DateTimeFormat('es-ES', { timeZone: TZ(), weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
-    const lastEmail = [...(st.sent ?? [])].reverse().find(x => x.channel === 'email');
-    await this.notifications.sendProspectChatEmail({
-      to, primaryColor: t?.primary_color, kind: r.kind, business: l.name,
-      url: `${this.base()}/whatsapp?conv=${conv.id}`,
-      agent: cd._blocked ? 'bloqueado' : conv.ai_agent_enabled && !conv.ai_autoreply_disabled ? 'activo' : 'apagado',
-      agentReplies: msgs.filter(m => m.direction === 'outbound').length,
-      contact: { name: String(cd.name ?? conv.contact_name ?? conv.name ?? ''), phone: String(conv.phone ?? ''), email: String(cd.email ?? ''), otherPhone: !!l.phone && !String(conv.phone ?? '').replace(/\D/g, '').endsWith(String(l.phone).replace(/\D/g, '').slice(-9)) },
-      lead: { category: l.category ?? '', city: l.city ?? '', phone: l.phone ?? '', website: l.website ?? '', lastSubject: lastEmail?.subject ?? '', lastSentAt: lastEmail?.at ?? '' },
-      known: { need: cd.need ?? '', tools: cd.tools ?? '', volume: cd.volume ?? '', urgency: cd.urgency ?? '', budget: cd.budget ?? '', notes: cd.notes ?? '' },
-      appointments: (appts ?? []).map((a: any) => `${when(a.starts_at)} (${a.status === 'confirmed' ? 'confirmada' : 'pendiente de confirmar'})`),
-      messages: msgs.slice(-40).map(m => ({ mine: m.direction !== 'inbound', text: String(m.content ?? '').slice(0, 900), at: m.created_at })),
-      tz: TZ(),
-    });
   }
 
   /** Cada 10 minutos se mira el buzón: quien contesta sale de la secuencia. */
@@ -445,7 +395,7 @@ export class SequenceService implements OnModuleInit {
     } catch (e: any) { this.logger.warn(`respuestas: ${e.message}`); }
   }
 
-  private async onWhatsapp(tenantId: string, phone: unknown, text?: string, mark?: unknown, convId?: string) {
+  private async onWhatsapp(tenantId: string, phone: unknown, text?: string, mark?: unknown) {
     if (!this.ready) return;
     const cols = 'id, tenant_id, name, seq_state, seq, seq_token, history';
     const p = phoneE164(phone) || phoneE164(`+${String(phone ?? '').replace(/\D/g, '')}`);
@@ -462,12 +412,6 @@ export class SequenceService implements OnModuleInit {
       if (!(l.seq?.sent ?? []).length) continue;
       if (stop && l.seq_token) await this.unsubscribe(l.seq_token, 'Ha pedido por WhatsApp que no le escribamos más');
       else await this.markReplied(l, 'whatsapp', new Date().toISOString());
-      // Informe de la conversación con el agente: se programa aquí y lo envía `waReports` (se relee la ficha: markReplied la acaba de tocar).
-      if (convId) {
-        const { data: fresh } = await this.sb.from('prospect_leads').select('seq').eq('id', l.id).maybeSingle();
-        const st: SeqState = (fresh?.seq ?? l.seq ?? {}) as SeqState;
-        await this.sb.from('prospect_leads').update({ seq: { ...st, wa_report: scheduleWaReport(st.wa_report, convId, Date.now()) } }).eq('id', l.id);
-      }
     }
   }
 
