@@ -112,3 +112,14 @@ describe('looksLikeBudget', () => {
     for (const v of ['Me parece caro', 'Poco', 'Ajustado']) expect(looksLikeBudget(v)).toBe(false);
   });
 });
+
+import { cleanNotes } from '../whatsapp-guard.util';
+describe('cleanNotes', () => {
+  it('quita el presupuesto sin cantidad y las líneas vacías de contenido', () => {
+    expect(cleanNotes('Problema: Se les escapan mensajes.\nPresupuesto: No lo sabe.\nUrgencia: No indicado\nObjeciones: Le parece caro.\nOtros: -'))
+      .toBe('Problema: Se les escapan mensajes.\nObjeciones: Le parece caro.');
+  });
+  it('deja el presupuesto con cantidad', () => {
+    expect(cleanNotes('Presupuesto: 200 euros.\nHa probado: No usan ningún programa.')).toBe('Presupuesto: 200 euros.\nHa probado: No usan ningún programa.');
+  });
+});

@@ -124,6 +124,21 @@ export function looksLikeBudget(v: unknown): boolean {
   const t = String(v ?? '').trim();
   return /\d/.test(t) || /\b(mil|cien|doscientos|trescientos|quinientos)\b/i.test(t) || /^no (lo )?(sabe|quiere decir)/i.test(t);
 }
+/**
+ * Limpia el informe de la ficha: fuera las líneas que no dicen nada («Urgencia: No lo sabe», «Otros: -») y la de
+ * presupuesto sin una cantidad (ponía «Presupuesto: No lo sabe» cuando el cliente contestaba «ni idea» a cuánto
+ * creía que costaba, que es otra pregunta). Pura (probada).
+ */
+export function cleanNotes(notes: unknown): string {
+  return String(notes ?? '').split('\n').map(l => l.trim()).filter(l => {
+    const m = l.match(/^([^:]{2,30}):\s*(.*)$/);
+    if (!m) return !!l;
+    const body = m[2].replace(/[.\s]+$/, '');
+    if (!body || noAnswer(body)) return false;
+    if (/^presupuesto$/i.test(m[1].trim()) && !/\d|\b(mil|cien|doscientos|trescientos|quinientos)\b/i.test(body)) return false;
+    return true;
+  }).join('\n');
+}
 /** ¿El cliente ha dicho de verdad que no lo sabe? */
 export function saysDontKnow(text: unknown): boolean {
   return /(no (lo |te )?s[eé]\b|ni idea|no sabr[ií]a|no tengo (ni )?idea|no lo tengo claro)/i.test(String(text ?? ''));
