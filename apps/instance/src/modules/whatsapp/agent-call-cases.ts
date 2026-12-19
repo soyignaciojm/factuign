@@ -29,7 +29,7 @@ export const KNOW: { key: string; title: string; label: string; ask: string; arg
   { key: 'business', title: 'Su empresa y a qué se dedica', label: 'cómo se llama su empresa y a qué se dedica', ask: 'cómo se llama su empresa y a qué se dedica', arg: 'company' },
   { key: 'need', title: 'Qué necesita o qué quiere conseguir', label: 'qué necesita resolver exactamente', ask: 'qué necesita resolver exactamente', arg: 'need' },
   { key: 'tools', title: 'Cómo lo hacen hoy y qué herramientas usan', label: 'cómo lo hacen hoy y qué herramientas usan', ask: 'cómo lo gestionan ahora mismo y qué herramientas usan' },
-  { key: 'volume', title: 'Cuántas personas son o qué volumen manejan', label: 'cuántas personas son o qué volumen manejan', ask: 'para cuántas personas sería o qué volumen manejan', arg: 'people' },
+  { key: 'volume', title: 'Cuántas personas son o qué volumen manejan', label: 'cuántas personas son o qué volumen manejan', ask: 'cuántas personas lo atienden o lo usarían (si son de varios departamentos, si hay gente en la calle) y qué volumen manejan al día, aproximado', arg: 'people' },
   { key: 'urgency', title: 'Para cuándo lo necesita', label: 'para cuándo lo necesita', ask: 'para cuándo lo necesita', arg: 'deadline' },
   { key: 'budget', title: 'Presupuesto aproximado (se pregunta una vez)', label: 'qué presupuesto aproximado maneja', ask: 'qué presupuesto aproximado maneja (pregúntalo una sola vez)', arg: 'budget' },
 ];
@@ -43,7 +43,7 @@ export const DEFAULT_CASES: CallCase[] = [
   {
     id: 'demo_aplicaciones', name: 'Demo de OneWay o Wayp', active: true,
     who: 'Una empresa o profesional interesado en nuestras aplicaciones OneWay (CRM con facturación) o Wayp (agente de IA para WhatsApp) que quiere verlas funcionando.',
-    know: ['business', 'need', 'tools'],
+    know: ['business', 'need', 'tools', 'volume'],
     questions: ['¿Qué aplicación te interesa: OneWay, Wayp o las dos?'],
     tell: 'Antes de reservarla, para que lo tengas claro: la aplicación tiene un coste inicial de integración y después una cuota mensual. Incluye una plataforma para clientes desde la que puedes abrir y seguir tickets si surge cualquier incidencia.',
     fallback: 'Si por lo que cuenta nuestras aplicaciones ya creadas no le dan solución, díselo con claridad y proponle un desarrollo a medida: pasa entonces al caso de consultoría o proyecto a medida.',

@@ -31,15 +31,15 @@ describe('casos de videollamada', () => {
     expect(new Set(out.map(c => c.id)).size).toBe(2);
   });
 
-  it('dice lo que falta por saber en la demo: empresa, necesidad, herramientas y la pregunta propia', () => {
-    expect(callCaseMissing(demo, {}, {}, false)).toHaveLength(4);
-    const rest = callCaseMissing(demo, { company: 'Academia Ruiz', need: 'Llevar presupuestos y facturas' }, { tools: 'Excel' }, false);
+  it('dice lo que falta por saber en la demo: empresa, necesidad, herramientas, tamaño y la pregunta propia', () => {
+    expect(callCaseMissing(demo, {}, {}, false)).toHaveLength(5);
+    const rest = callCaseMissing(demo, { company: 'Academia Ruiz', need: 'Llevar presupuestos y facturas', people: '3' }, { tools: 'Excel' }, false);
     expect(rest).toEqual(['Qué aplicación te interesa: OneWay, Wayp o las dos']);
-    expect(callCaseMissing(demo, { company: 'Academia Ruiz', need: 'Facturas', answers: ['OneWay'] }, { tools: 'Excel' }, false)).toEqual([]);
+    expect(callCaseMissing(demo, { company: 'Academia Ruiz', need: 'Facturas', people: '3', answers: ['OneWay'] }, { tools: 'Excel' }, false)).toEqual([]);
   });
 
   it('una respuesta vacía o «no lo ha dicho» no cuenta', () => {
-    expect(callCaseMissing(demo, { company: 'No especificado', need: 'x', answers: ['?'] }, { tools: 'Excel' }, false)).toHaveLength(2);
+    expect(callCaseMissing(demo, { company: 'No especificado', need: 'x', people: '3', answers: ['?'] }, { tools: 'Excel' }, false)).toHaveLength(2);
   });
 
   it('el presupuesto se da por visto si ya se preguntó', () => {
@@ -57,7 +57,7 @@ describe('casos de videollamada', () => {
 
   it('con caso conocido solo se pregunta lo que pide ese caso', () => {
     const data = { kind: 'otro', business: 'Academia' };
-    expect(discoveryMissing(data, false, demo.know).map(d => d.key)).toEqual(['need', 'tools']);
+    expect(discoveryMissing(data, false, demo.know).map(d => d.key)).toEqual(['need', 'tools', 'volume']);
     expect(discoveryMissing(data, true).map(d => d.key)).toEqual(['need', 'tools', 'volume', 'urgency', 'budget']);
   });
 });

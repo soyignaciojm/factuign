@@ -14,6 +14,8 @@ export const AI_PRICES: [string, number, number, number][] = [
   ['gpt-5.4-mini', 0.75, 0.075, 4.5],
   ['gpt-5.4-nano', 0.2, 0.02, 1.25],
   ['gpt-5.4', 2.5, 0.25, 15],
+  // Precio tomado de comparadores el 19-dic-2026 (5 / 0,50 / 30 USD por millón); la página oficial no se pudo leer: revisar.
+  ['gpt-5.5', 5, 0.5, 30],
   ['gpt-4.1-mini', 0.4, 0.1, 1.6],
   ['gpt-4.1-nano', 0.1, 0.025, 0.4],
   ['gpt-4.1', 2, 0.5, 8],

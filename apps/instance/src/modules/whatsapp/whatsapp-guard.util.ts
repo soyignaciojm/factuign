@@ -88,7 +88,7 @@ const DISCOVERY: { key: string; label: string; question: string; only?: string[]
   { key: 'business', label: 'a qué se dedica su empresa', question: '¿A qué se dedica tu empresa?' },
   { key: 'need', label: 'qué problema concreto tiene o qué quiere conseguir', question: '¿Qué es lo que más te complica ahora mismo y qué te gustaría conseguir?' },
   { key: 'tools', label: 'cómo lo hacen hoy y qué herramientas usan', question: '¿Cómo lo gestionáis ahora mismo y qué herramientas o programas usáis?' },
-  { key: 'volume', label: 'cuántas personas intervienen y qué volumen manejan', question: '¿Cuántas personas lo lleváis y qué volumen manejáis, más o menos, al día o al mes?' },
+  { key: 'volume', label: 'cuántas personas lo atienden (si son de varios departamentos o hay gente en la calle) y qué volumen manejan al día', question: '¿Cuántas personas lo atendéis y cuántos mensajes o clientes os entran al día, más o menos?' },
   { key: 'urgency', label: 'qué urgencia tiene y para cuándo lo necesita', question: '¿Qué urgencia tienes? ¿Para cuándo te gustaría tenerlo en marcha?' },
   { key: 'budget', label: 'qué presupuesto aproximado maneja', question: '¿Cuentas con un presupuesto aproximado para esto?' },
 ];

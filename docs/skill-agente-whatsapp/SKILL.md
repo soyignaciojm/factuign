@@ -213,6 +213,12 @@ ofrece el producto de la campaña (nunca Wayp y OneWay a la vez), entiende el pr
 sin interrogar, dice si no encaja y lleva a la videollamada o a la visita, que es donde Ignacio cierra. Regla
 editable `prospecto`; el servidor frena precios y cita hasta conocer el caso y añade «por el correo que te enviamos».
 
+**Cómo vende (regla `comercial`, para toda empresa o profesional interesado; Ignacio, 19-dic-2026).** Prepara la venta
+que Ignacio cierra en videollamada o visita: cuanto más sepa del caso antes de pasar la cita, mejor, sin agobiar
+(personas y departamentos, gente en la calle, mensajes al día, qué han probado). Precio: primero pregunta cuánto cree
+que cuesta; si dice «dímelo tú», lo dice. Si le parece caro, antes la demo y sus ventajas. No ofrece por su cuenta otro
+producto que el de la campaña, pero si le preguntan por otro lo explica. Modelo fijo gpt-5.5; lee 30 mensajes.
+
 **Audios.** Las notas de voz se transcriben (`transcribeAudio`, Whisper), quedan escritas con 🎤 y se responden
 como si las hubiera escrito. Si no se entienden, pide que lo escriba.
 

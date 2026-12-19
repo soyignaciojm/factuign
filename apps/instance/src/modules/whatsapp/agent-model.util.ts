@@ -3,9 +3,9 @@
  * Va fijo en el programa: quien usa la aplicación no tiene que elegir nada.
  * WHATSAPP_AGENT_MODEL (variable del servidor) solo existe para hacer pruebas.
  */
-export const AGENT_MODEL = 'gpt-5.4';
+export const AGENT_MODEL = 'gpt-5.5';
 /** Si el modelo principal no responde, se prueba con estos, en orden. */
-export const AGENT_FALLBACKS = ['gpt-4.1', 'gpt-4o-mini'];
+export const AGENT_FALLBACKS = ['gpt-5.4', 'gpt-4.1', 'gpt-4o-mini'];
 
 export function agentModels(): string[] {
   // En una instalación en marcha el modelo es siempre el fijo: la variable solo cuenta en pruebas.
