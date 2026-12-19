@@ -308,3 +308,30 @@ describe('señal del negocio en el botón del correo', () => {
     for (const v of ['', 'linkedin', `p-${T}x`, 'p-ZZZ', null]) expect(prospectMark(v)).toBe('');
   });
 });
+
+import { scheduleWaReport, afterWaReport, isWhatsappLink } from '../sequence.util';
+describe('informe de la conversación de WhatsApp', () => {
+  const t0 = Date.parse('2026-12-19T10:00:00Z'), min = 60_000;
+  it('el primero sale a los 3 minutos y no se mueve aunque siga escribiendo', () => {
+    const a = scheduleWaReport(undefined, 'c1', t0);
+    expect(a.kind).toBe('inicio'); expect(Date.parse(a.due_at!)).toBe(t0 + 3 * min);
+    const b = scheduleWaReport(a, 'c1', t0 + min);
+    expect(b.due_at).toBe(a.due_at);
+  });
+  it('tras el primero queda el resumen a los 15 minutos, y cada mensaje lo retrasa', () => {
+    const sent = afterWaReport(scheduleWaReport(undefined, 'c1', t0), 4, true, t0 + 3 * min);
+    expect(sent.kind).toBe('resumen'); expect(sent.reported_msgs).toBe(4); expect(Date.parse(sent.due_at!)).toBe(t0 + 18 * min);
+    const again = scheduleWaReport(sent, 'c1', t0 + 10 * min);
+    expect(Date.parse(again.due_at!)).toBe(t0 + 25 * min);
+    expect(afterWaReport(again, 9, true, t0 + 25 * min).due_at).toBeNull();
+  });
+  it('si vuelve a escribir horas después empieza otro informe', () => {
+    const done = { conv_id: 'c1', last_in_at: '', due_at: null, kind: 'resumen' as const, reported_at: new Date(t0).toISOString(), reported_msgs: 9 };
+    expect(scheduleWaReport(done, 'c1', t0 + 5 * 3_600_000).kind).toBe('inicio');
+  });
+  it('reconoce un enlace que lleva a WhatsApp', () => {
+    expect(isWhatsappLink('https://app.test/wa/correo', 'https://app.test')).toBe(true);
+    expect(isWhatsappLink('https://wa.me/34600000000', 'https://app.test')).toBe(true);
+    expect(isWhatsappLink('https://ejemplo.es/demo', 'https://app.test')).toBe(false);
+  });
+});

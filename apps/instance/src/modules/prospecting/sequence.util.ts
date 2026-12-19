@@ -31,6 +31,36 @@ export interface SeqState {
   stopped_reason?: string; error?: string;
   /** Lo enviado en campañas anteriores: al entrar en otra no se pierde. */
   past?: SeqSent[];
+  /** Informe pendiente de su conversación de WhatsApp con el agente. */
+  wa_report?: WaReport;
+}
+
+/** Informe por correo de la conversación de WhatsApp: uno a los pocos minutos de empezar y otro cuando se calma. */
+export interface WaReport { conv_id: string; last_in_at: string; due_at: string | null; kind: 'inicio' | 'resumen'; reported_at?: string; reported_msgs?: number }
+export const WA_REPORT_FIRST_MIN = 3, WA_REPORT_QUIET_MIN = 15;
+
+/** Al entrar un WhatsApp de un negocio de Prospección: cuándo toca el siguiente informe. Pura (probada). */
+export function scheduleWaReport(prev: WaReport | undefined, convId: string, nowMs: number): WaReport {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const base = { ...(prev ?? {}), conv_id: convId, last_in_at: iso(nowMs) };
+  // El primero ya está en marcha: no se mueve, para que llegue pronto aunque siga escribiendo.
+  if (prev?.due_at && prev.kind === 'inicio') return { ...base, due_at: prev.due_at, kind: 'inicio' };
+  const recent = !!prev?.reported_at && nowMs - Date.parse(prev.reported_at) < 2 * 3_600_000;
+  // Conversación ya avisada hace poco: el resumen sale cuando lleve un rato callado (cada mensaje lo retrasa).
+  if (recent) return { ...base, due_at: iso(nowMs + WA_REPORT_QUIET_MIN * 60_000), kind: 'resumen' };
+  return { ...base, due_at: iso(nowMs + WA_REPORT_FIRST_MIN * 60_000), kind: 'inicio', reported_msgs: 0 };
+}
+
+/** Tras enviar (o saltarse) un informe: tras el primero queda programado el resumen; tras el resumen, nada. Pura (probada). */
+export function afterWaReport(r: WaReport, msgs: number, sent: boolean, nowMs: number): WaReport {
+  return { ...r, ...(sent ? { reported_at: new Date(nowMs).toISOString(), reported_msgs: msgs } : {}),
+    kind: 'resumen', due_at: r.kind === 'inicio' ? new Date(nowMs + WA_REPORT_QUIET_MIN * 60_000).toISOString() : null };
+}
+
+/** ¿El enlace de la campaña lleva a WhatsApp? Entonces el clic no se avisa: lo que importa es si escribe. */
+export function isWhatsappLink(link: unknown, appUrl: string): boolean {
+  const l = String(link ?? '');
+  return (!!appUrl && l.startsWith(`${appUrl.replace(/\/$/, '')}/wa/`)) || /^https:\/\/(wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com)\//i.test(l);
 }
 
 export const SEQ_VARS = ['negocio', 'ciudad', 'tipo', 'frase', 'enlace'] as const;
