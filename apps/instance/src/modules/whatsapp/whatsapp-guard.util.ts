@@ -150,3 +150,8 @@ export function mentionsPrice(text: unknown): boolean {
   return /\d[\d.,]*\s?(€|euros?\b|eur\b)/i.test(String(text ?? ''));
 }
 
+/** ¿Ya le hemos preguntado cuánto cree que cuesta? (el precio se da después de esa pregunta). */
+export function askedPriceGuess(text: unknown): boolean {
+  return /cu[aá]nto (crees|cre[eé]is|piensas|pens[aá]is|dir[ií]as|dir[ií]ais|imaginas|imagin[aá]is|calculas|calcul[aá]is)[^?]{0,80}(cuest|cost|val|sale|precio)/i.test(String(text ?? ''));
+}
+

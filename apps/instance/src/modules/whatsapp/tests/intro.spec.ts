@@ -28,3 +28,11 @@ describe('mentionsPrice', () => {
     for (const t of ['nos escriben 40 personas al día', 'te lo concreto enseguida', '']) expect(mentionsPrice(t)).toBe(false);
   });
 });
+
+import { askedPriceGuess } from '../whatsapp-guard.util';
+describe('askedPriceGuess', () => {
+  it('reconoce la pregunta previa al precio', () => {
+    for (const t of ['Antes, por curiosidad: ¿cuánto crees que puede costar algo así?', '¿Cuánto dirías que vale una herramienta así?', '¿cuanto pensáis que cuesta al mes?']) expect(askedPriceGuess(t)).toBe(true);
+    for (const t of ['¿Cuántas personas sois?', 'Cuesta 65 € al mes', '']) expect(askedPriceGuess(t)).toBe(false);
+  });
+});
