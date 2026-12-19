@@ -4,7 +4,7 @@ import { Sparkles, Send, Loader2, RotateCcw, Users, Mail, CheckCircle2, AlertTri
 import { SeqNav } from './SequenceTab';
 
 interface Msg { role: 'user' | 'assistant'; content: string }
-interface Brief { product_name?: string; business_type?: string; zone?: string; search_name?: string; link?: string; link_text?: string; intro?: string; truths?: string; avoid?: string }
+interface Brief { search_id?: string; product_name?: string; business_type?: string; zone?: string; search_name?: string; link?: string; link_text?: string; intro?: string; truths?: string; avoid?: string }
 interface ALead { id: string; name: string; segment: string; detail: string; has_email: boolean; stage: string; in_campaign: boolean }
 interface Draft {
   council: { schwartz: string; handley: string; godin: string; halbert: string; guidelines: string[] };
@@ -14,7 +14,7 @@ interface Draft {
 interface State { brief?: Brief; analysis?: { search_name: string; leads: ALead[] }; draft?: Draft; saved?: { id: string; name: string; leads: number }[] }
 
 const STORE = 'prospecting_assistant_v1';
-const HELLO: Msg = { role: 'assistant', content: 'Hola. Te preparo una campaña de correos para los negocios de una de tus búsquedas: te pregunto lo que necesito, miro la web de cada negocio, lo paso por el consejo de expertos y te enseño los textos. No guardo nada hasta que me digas que sí, y nunca envío nada.\n\n¿Qué quieres ofrecer en esta campaña?' };
+const HELLO: Msg = { role: 'assistant', content: 'Hola. Preparo la campaña a partir de una búsqueda: analizo la web de todos sus negocios, te cuento qué tipo de cliente hay y, con lo que me digas, escribo los correos para ese cliente. No guardo nada hasta que me digas que sí, y nunca envío nada.\n\nVe a la pestaña «Búsquedas» y pulsa «Crear campaña con el asistente» en la que quieras, o dime aquí para cuál la preparo.' };
 const SEG: Record<string, string> = {
   whatsapp_citas: 'A · WhatsApp como recepción', whatsapp_boton: 'B · Botón de WhatsApp sin nadie detrás', whatsapp_boton_24h: 'B urgencias · WhatsApp y urgencias 24 h',
   plataforma_reservas: 'C · La agenda es de otro', solo_telefono: 'D · Solo teléfono', chat_automatico: 'Ya tiene un chat automático (revisar a mano)', revisar: 'Sin web o no carga (revisar a mano)',
@@ -36,7 +36,7 @@ function Mail1({ title, when, subject, body }: { title: string; when: string; su
   );
 }
 
-export default function AssistantTab() {
+export default function AssistantTab({ search, onUsed, onPickSearch }: { search: { id: string; name: string; n: number } | null; onUsed: () => void; onPickSearch: () => void }) {
   const nav = useContext(SeqNav);
   const first = useRef(load());
   const [messages, setMessages] = useState<Msg[]>(first.current.messages);
@@ -53,13 +53,13 @@ export default function AssistantTab() {
   useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify({ messages: messages.slice(-60), state })); } catch { /* sin sitio: no pasa nada */ } }, [messages, state]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages, busy]);
 
-  async function send(value?: string) {
+  async function send(value?: string, fresh?: State) {
     const content = (value ?? text).trim();
     if (!content || busy) return;
-    const next = [...messages, { role: 'user' as const, content }];
+    const next = [...(fresh ? [] : messages), { role: 'user' as const, content }];
     setMessages(next); setText(''); setBusy(true); setError(''); setStep('Pensando…');
     try {
-      const { data: started } = await api.post('/prospecting/assistant', { messages: next, state });
+      const { data: started } = await api.post('/prospecting/assistant', { messages: next, state: fresh ?? state });
       for (let i = 0; i < 200 && alive.current; i++) {
         await new Promise(r => setTimeout(r, 1500));
         const { data: r } = await api.get(`/prospecting/assistant/${started.job}`);
@@ -75,6 +75,17 @@ export default function AssistantTab() {
       setError(Array.isArray(m) ? m.join(' ') : m || e?.message || 'No se ha podido responder.');
     } finally { if (alive.current) { setBusy(false); setStep(''); } }
   }
+
+  // Llega desde una búsqueda: conversación nueva con esa búsqueda ya elegida, y empieza analizándola.
+  const started = useRef(0);
+  useEffect(() => {
+    if (!search || busy || started.current === search.n) return;
+    started.current = search.n;
+    const fresh: State = { brief: { search_id: search.id, search_name: search.name } as Brief };
+    setState(fresh); setError(''); onUsed();
+    send(`Prepárame una campaña para los negocios de la búsqueda «${search.name}».`, fresh);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
 
   function restart() {
     if (messages.length > 1 && !window.confirm('¿Empezar una campaña nueva? Se borra esta conversación (las campañas ya guardadas no se tocan).')) return;
@@ -117,10 +128,11 @@ export default function AssistantTab() {
         {!known.length && !groups.length && !d && !state.saved?.length && (
           <div className="card p-6 text-sm text-gray-600 space-y-2">
             <p className="font-semibold text-gray-900 flex items-center gap-2"><MessagesSquare size={16}/> Cómo funciona</p>
-            <p>1. Te pregunto qué ofreces, a qué búsqueda, a dónde lleva el botón y qué se puede decir que sea verdad.</p>
-            <p>2. Leo la web de cada negocio y los reparto en grupos según cómo atienden hoy.</p>
-            <p>3. Paso por el consejo de expertos y escribo los correos. Aquí los verás enteros para corregirlos.</p>
+            <p>1. Eliges una búsqueda. Leo la web de todos sus negocios y los reparto en grupos según cómo atienden hoy.</p>
+            <p>2. Te cuento qué cliente hay ahí y te pregunto lo que falta: qué ofreces, a dónde lleva el botón y qué se puede decir que sea verdad.</p>
+            <p>3. Paso por el consejo de expertos y escribo los correos para ese cliente. Aquí los verás enteros para corregirlos.</p>
             <p>4. Con tu «sí», guardo una campaña por grupo. No se envía nada: lanzar se hace después, desde cada campaña.</p>
+            <button type="button" className="btn-primary mt-1" onClick={onPickSearch}>Elegir una búsqueda <ArrowRight size={14}/></button>
           </div>
         )}
 

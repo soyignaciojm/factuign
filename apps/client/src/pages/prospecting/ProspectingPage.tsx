@@ -195,7 +195,7 @@ function CampaignForm({ templates, onClose }: { templates: Template[]; onClose: 
 }
 
 /* ── Campañas ───────────────────────────────────────────────── */
-function Campaigns({ access, onSee }: { access: Access; onSee: (id: string) => void }) {
+function Campaigns({ access, onSee, onAssist }: { access: Access; onSee: (id: string) => void; onAssist: (c: { id: string; name: string }) => void }) {
   const qc = useQueryClient();
   const [form, setForm] = useState(false);
   const [confirm, setConfirm] = useState<Campaign | null>(null);
@@ -252,6 +252,7 @@ function Campaigns({ access, onSee }: { access: Access; onSee: (id: string) => v
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {Object.entries(c.leads_by_stage).map(([s, n]) => <span key={s} className={STAGE[s]?.cls ?? 'badge-draft'}>{STAGE[s]?.label ?? s}: {n}</span>)}
                 <button type="button" className="btn-ghost text-xs" onClick={() => onSee(c.id)}>Ver sus negocios</button>
+                {access.sequences && access.ai && c.status === 'lista' && <button type="button" className="btn-outline text-xs" onClick={() => onAssist({ id: c.id, name: c.name })}><Sparkles size={13}/> Crear campaña con el asistente</button>}
               </div>
             )}
           </div>
@@ -469,6 +470,7 @@ export default function ProspectingPage() {
   const [campaignId, setCampaignId] = useState('');
   const [seqId, setSeqId] = useState('');
   const [pending, setPending] = useState<PendingLead | null>(null);
+  const [assist, setAssist] = useState<{ id: string; name: string; n: number } | null>(null);
   const seqNav = useMemo(() => ({ open: (id: string, lead?: PendingLead) => { setSeqId(id); setPending(lead ?? null); setTab('secuencia'); } }), []);
   const { data: access, isLoading, error } = useQuery<Access>({ queryKey: ['prospecting-access'], queryFn: () => api.get('/prospecting/access').then(r => r.data), retry: false });
 
@@ -499,8 +501,8 @@ export default function ProspectingPage() {
           </div>
           {tab === 'ruta' && <RouteView access={access}/>}
           {tab === 'negocios' && <LeadsView access={access} campaignId={campaignId} setCampaignId={setCampaignId}/>}
-          {tab === 'busquedas' && <Campaigns access={access} onSee={id => { setCampaignId(id); setTab('negocios'); }}/>}
-          {tab === 'asistente' && (access.sequences && access.ai ? <AssistantTab/> : <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200">{access.ai ? 'Falta actualizar la base de datos para las campañas de correo.' : 'Falta la clave de OpenAI (Configuración → Integraciones).'}</div>)}
+          {tab === 'busquedas' && <Campaigns access={access} onSee={id => { setCampaignId(id); setTab('negocios'); }} onAssist={c => { setAssist({ ...c, n: Date.now() }); setTab('asistente'); }}/>}
+          {tab === 'asistente' && (access.sequences && access.ai ? <AssistantTab search={assist} onUsed={() => setAssist(null)} onPickSearch={() => setTab('busquedas')}/> : <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200">{access.ai ? 'Falta actualizar la base de datos para las campañas de correo.' : 'Falta la clave de OpenAI (Configuración → Integraciones).'}</div>)}
           {tab === 'secuencia' && <SequenceTab ready={!!access.sequences} seqId={seqId} setSeqId={setSeqId} pending={pending} clearPending={() => setPending(null)}/>}
         </>
       )}
