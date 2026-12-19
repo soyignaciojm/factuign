@@ -94,6 +94,10 @@ const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export function buildEmail(o: { body: string; lead: LeadVars; linkUrl: string; linkText: string; unsubUrl: string; pixelUrl?: string }): { html: string; text: string } {
   const body = fillVars(o.body, o.lead);
   const paragraphs = body.split(/\n{2,}/).map(p => {
+    // El enlace solo en su párrafo sale como botón; dentro de una frase, como enlace de texto.
+    if (/^\s*\{\{\s*enlace\s*\}\}\s*$/i.test(p)) {
+      return o.linkUrl ? `<p style="margin:6px 0 20px"><a href="${esc(o.linkUrl)}" style="display:inline-block;background:#6366f1;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:8px">${esc(o.linkText)}</a></p>` : '';
+    }
     const safe = esc(p).replace(/\n/g, '<br>').replace(/\{\{\s*enlace\s*\}\}/gi, o.linkUrl ? `<a href="${esc(o.linkUrl)}" style="color:#6366f1;font-weight:600">${esc(o.linkText)}</a>` : '');
     return `<p style="margin:0 0 14px">${safe}</p>`;
   }).join('');

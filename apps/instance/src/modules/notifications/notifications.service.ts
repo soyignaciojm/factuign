@@ -14,6 +14,7 @@ function photoSignature(companyName: string): string {
   const photo = base ? `<td style="padding-right:12px;vertical-align:middle"><img src="${base}/wa/foto.jpg" width="52" height="52" alt="Ignacio Jiménez" style="display:block;width:52px;height:52px;border-radius:50%;object-fit:cover"></td>` : '';
   return `<table cellpadding="0" cellspacing="0" style="margin-top:4px"><tr>${photo}<td style="vertical-align:middle">
     <p style="margin:0;color:#111827;font-size:14px;font-weight:600">Ignacio Jiménez</p>
+    <p style="margin:2px 0 0;color:#6b7280;font-size:13px">Consultor IA &amp; Desarrollo IA</p>
     ${companyName ? `<p style="margin:2px 0 0;color:#9ca3af;font-size:13px">${esc(companyName)}</p>` : ''}
   </td></tr></table>`;
 }
