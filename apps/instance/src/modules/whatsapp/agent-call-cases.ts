@@ -44,7 +44,7 @@ export const DEFAULT_CASES: CallCase[] = [
     id: 'demo_aplicaciones', name: 'Demo de OneWay o Wayp', active: true,
     who: 'Una empresa o profesional interesado en nuestras aplicaciones OneWay (CRM con facturación) o Wayp (agente de IA para WhatsApp) que quiere verlas funcionando.',
     know: ['business', 'need', 'tools', 'volume'],
-    questions: ['¿Qué aplicación te interesa: OneWay, Wayp o las dos?'],
+    questions: [], // qué aplicación encaja lo decide el agente por lo que cuenta (agent-products.ts), no se le pregunta
     tell: 'Antes de reservarla, para que lo tengas claro: la aplicación tiene un coste inicial de integración y después una cuota mensual. Incluye una plataforma para clientes desde la que puedes abrir y seguir tickets si surge cualquier incidencia.',
     fallback: 'Si por lo que cuenta nuestras aplicaciones ya creadas no le dan solución, díselo con claridad y proponle un desarrollo a medida: pasa entonces al caso de consultoría o proyecto a medida.',
   },

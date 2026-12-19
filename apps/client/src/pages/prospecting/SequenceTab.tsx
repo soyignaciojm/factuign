@@ -344,6 +344,8 @@ export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPend
   );
 
   const edit = (patch: Partial<Sequence>) => { setSeq(s => s ? { ...s, ...patch } : s); setDirty(true); };
+  // Lo que el negocio ofrece (Configuración → Agente IA): para rellenar «Qué se ofrece» con un clic. Solo lo recibe el administrador.
+  const offered = useQuery<{ products: { id: string; name: string; active: boolean; what: string; extras: string }[] }>({ queryKey: ['agent-products'], queryFn: () => api.get('/agent-rules/products').then(r => r.data), retry: false, enabled: ready });
   const steps = seq?.steps ?? [];
   const editStep = (i: number, patch: Partial<Step>) => edit({ steps: steps.map((s, j) => j === i ? { ...s, ...patch } : s) });
   const hasLinkBefore = (i: number) => steps.slice(0, i).some(s => s.channel === 'email' && /\{\{\s*enlace\s*\}\}/i.test(s.body));
@@ -427,6 +429,13 @@ export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPend
             </div>
             <div className="max-w-md mx-auto mb-5 rounded-2xl border border-gray-200 bg-white p-4 space-y-3">
               <p className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5" style={{ color: 'var(--primary)' }}><Target size={14}/> Qué se ofrece en esta campaña</p>
+              {!!offered.data?.products?.filter(p => p.active).length && (
+                <div><label className="label" htmlFor="seq-product-pick">Elegir de lo que ofreces</label>
+                  <select id="seq-product-pick" className="input w-full" value="" onChange={e => { const p = offered.data!.products.find(x => x.id === e.target.value); if (p) edit({ product: p.name, product_info: [p.what, p.extras ? `Se puede ampliar con: ${p.extras}` : ''].filter(Boolean).join('\n') }); }}>
+                    <option value="">Elige uno para rellenar lo de abajo…</option>
+                    {offered.data.products.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select></div>
+              )}
               <div><label className="label" htmlFor="seq-product">Producto o servicio (solo uno)</label><input id="seq-product" className="input w-full" maxLength={80} value={seq.product ?? ''} onChange={e => edit({ product: e.target.value })} placeholder="Wayp"/></div>
               <div><label className="label" htmlFor="seq-product-info">Qué es y qué resuelve</label><textarea id="seq-product-info" className="input w-full" rows={3} maxLength={1500} value={seq.product_info ?? ''} onChange={e => edit({ product_info: e.target.value })} placeholder="En pocas líneas: qué es, para quién y qué problema quita."/></div>
               {(seq.product ?? '').trim()

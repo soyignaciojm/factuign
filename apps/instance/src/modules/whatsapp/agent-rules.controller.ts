@@ -5,6 +5,7 @@ import { UserRole } from '../auth/types';
 import type { AuthUser } from '../auth/types';
 import { listAgentRules, resetAgentRule, saveAgentRule, SERVER_SAFEGUARDS } from './agent-rules';
 import { KNOW, listCallCases, MAX_CASES, MAX_QUESTIONS, saveCallCases } from './agent-call-cases';
+import { listProducts, saveProducts, PRODUCT_KINDS, MAX_PRODUCTS } from './agent-products';
 
 /** Reglas fijas del agente (Configuración → Agente IA). Verlas y cambiarlas: solo el administrador. */
 @Controller('agent-rules')
@@ -19,6 +20,13 @@ export class AgentRulesController {
 
   @Put('call-cases')
   saveCases(@Body() body: any) { return { cases: saveCallCases(body?.cases) }; }
+
+  /** Lo que ofrece el negocio y para quién (el agente decide con esto qué encaja). Declaradas antes de ':id'. */
+  @Get('products')
+  products() { return { products: listProducts(), kinds: PRODUCT_KINDS, max: MAX_PRODUCTS }; }
+
+  @Put('products')
+  saveProductList(@Body() body: any) { return { products: saveProducts(body?.products) }; }
 
   @Put(':id')
   save(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) {

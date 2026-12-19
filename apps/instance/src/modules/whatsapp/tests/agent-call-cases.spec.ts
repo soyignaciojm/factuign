@@ -1,7 +1,8 @@
 import { callCaseMissing, callCasesBlock, checkCallCases, DEFAULT_CASES } from '../agent-call-cases';
 import { discoveryMissing } from '../whatsapp-guard.util';
 
-const demo = DEFAULT_CASES.find(c => c.id === 'demo_aplicaciones')!;
+// El caso de demo ya no trae pregunta propia (qué aplicación encaja lo decide el agente): aquí se le pone una para probar el mecanismo.
+const demo = { ...DEFAULT_CASES.find(c => c.id === 'demo_aplicaciones')!, questions: ['¿Usáis ya alguna herramienta parecida?'] };
 const formacion = DEFAULT_CASES.find(c => c.id === 'formacion_empresa')!;
 
 describe('casos de videollamada', () => {
@@ -34,8 +35,8 @@ describe('casos de videollamada', () => {
   it('dice lo que falta por saber en la demo: empresa, necesidad, herramientas, tamaño y la pregunta propia', () => {
     expect(callCaseMissing(demo, {}, {}, false)).toHaveLength(5);
     const rest = callCaseMissing(demo, { company: 'Academia Ruiz', need: 'Llevar presupuestos y facturas', people: '3' }, { tools: 'Excel' }, false);
-    expect(rest).toEqual(['Qué aplicación te interesa: OneWay, Wayp o las dos']);
-    expect(callCaseMissing(demo, { company: 'Academia Ruiz', need: 'Facturas', people: '3', answers: ['OneWay'] }, { tools: 'Excel' }, false)).toEqual([]);
+    expect(rest).toEqual(['Usáis ya alguna herramienta parecida']);
+    expect(callCaseMissing(demo, { company: 'Academia Ruiz', need: 'Facturas', people: '3', answers: ['No'] }, { tools: 'Excel' }, false)).toEqual([]);
   });
 
   it('una respuesta vacía o «no lo ha dicho» no cuenta', () => {
@@ -49,9 +50,10 @@ describe('casos de videollamada', () => {
   });
 
   it('el bloque para el agente nombra cada caso y no adelanta el texto de condiciones', () => {
-    const block = callCasesBlock(DEFAULT_CASES);
+    const block = callCasesBlock(DEFAULT_CASES.map(c => (c.id === demo.id ? demo : c)));
     expect(block).toContain('reason_type «demo_aplicaciones»');
-    expect(block).toContain('¿Qué aplicación te interesa');
+    expect(block).toContain('¿Usáis ya alguna herramienta parecida?');
+    expect(callCasesBlock(DEFAULT_CASES)).not.toContain('Qué aplicación te interesa');
     expect(block).not.toContain('coste inicial de integración');
   });
 

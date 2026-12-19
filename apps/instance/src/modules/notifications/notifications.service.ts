@@ -726,7 +726,7 @@ export class NotificationsService {
   async sendChatReportEmail(opts: {
     to: string; primaryColor?: string; kind: 'inicio' | 'resumen'; url: string; channel: 'whatsapp' | 'web';
     agent: 'activo' | 'apagado' | 'bloqueado'; agentReplies: number;
-    contact: { name: string; phone: string; email: string; company: string; business: string; city: string; kind: string; interest: string };
+    contact: { name: string; phone: string; email: string; company: string; business: string; city: string; kind: string; interest: string; product?: string; productWhy?: string };
     lead: { name: string; category: string; city: string; phone: string; website: string; lastSubject: string; lastSentAt: string; otherPhone: boolean } | null;
     known: { need: string; tools: string; volume: string; urgency: string; budget: string; notes: string };
     appointments: string[]; messages: { mine: boolean; text: string; at: string }[]; tz: string;
@@ -758,6 +758,7 @@ export class NotificationsService {
       row('Web', L?.website ? `<a href="${esc(L.website)}" style="color:${color}">${esc(L.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''),
       row('Último correo enviado', L?.lastSubject ? `«${esc(L.lastSubject)}»${L.lastSentAt ? ` · ${esc(day(L.lastSentAt))}` : ''}` : ''),
       row('Qué pide', esc(C.interest)),
+      row('Lo que encaja', C.product ? `<b>${esc(C.product)}</b>${C.productWhy ? ` · ${esc(C.productWhy)}` : ''}` : ''),
       row('Cita', opts.appointments.map(esc).join('<br>')),
     ].join('');
     const notes = String(opts.known.notes ?? '').trim();
