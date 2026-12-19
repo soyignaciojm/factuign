@@ -317,6 +317,8 @@ export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPend
   const { data, isLoading, error } = useQuery<SeqData>({
     queryKey: ['prospecting-sequence', cid], queryFn: () => api.get(`/prospecting/sequences/${cid}`).then(r => r.data), enabled: ready && !!cid, refetchInterval: 60_000,
   });
+  // Lo que el negocio ofrece (Configuración → Agente IA): para rellenar «Qué se ofrece» con un clic. Solo lo recibe el administrador.
+  const offered = useQuery<{ products: { id: string; name: string; active: boolean; what: string; extras: string }[] }>({ queryKey: ['agent-products'], queryFn: () => api.get('/agent-rules/products').then(r => r.data), retry: false, enabled: ready });
   const [seq, setSeq] = useState<Sequence | null>(null);
   const [name, setName] = useState('');
   const [dirty, setDirty] = useState(false);
@@ -344,8 +346,6 @@ export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPend
   );
 
   const edit = (patch: Partial<Sequence>) => { setSeq(s => s ? { ...s, ...patch } : s); setDirty(true); };
-  // Lo que el negocio ofrece (Configuración → Agente IA): para rellenar «Qué se ofrece» con un clic. Solo lo recibe el administrador.
-  const offered = useQuery<{ products: { id: string; name: string; active: boolean; what: string; extras: string }[] }>({ queryKey: ['agent-products'], queryFn: () => api.get('/agent-rules/products').then(r => r.data), retry: false, enabled: ready });
   const steps = seq?.steps ?? [];
   const editStep = (i: number, patch: Partial<Step>) => edit({ steps: steps.map((s, j) => j === i ? { ...s, ...patch } : s) });
   const hasLinkBefore = (i: number) => steps.slice(0, i).some(s => s.channel === 'email' && /\{\{\s*enlace\s*\}\}/i.test(s.body));
