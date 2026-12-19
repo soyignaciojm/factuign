@@ -210,3 +210,16 @@ export function describeStep(s: SeqStep, i: number): string {
     ? `${i + 1}. Correo (${when}${cond})\n   Asunto: ${s.subject}\n   ${s.body.replace(/\n/g, '\n   ')}`
     : `${i + 1}. WhatsApp (${when}${cond}) · solo a quien dio permiso\n   Plantilla: ${s.template}${s.params.length ? `\n   Variables: ${s.params.join(' | ')}` : ''}`;
 }
+
+/**
+ * ¿Pide que no le escribamos más? Se usa con lo que un negocio contactado responde por WhatsApp. Estricta a
+ * propósito: un «no me interesa» a secas no es una baja (para eso está la respuesta, que ya para la campaña).
+ */
+export function asksToStop(text: unknown): boolean {
+  const t = String(text ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+  return /\bno (me|nos|le|les) (escrib|mand|envi)[a-z]* (mas|nada)\b/.test(t)
+    || /\bdej(a|ad|en|e|ar) de (escribir|mandar|enviar)/.test(t)
+    || /\bno (quiero|queremos|deseo|deseamos) (recibir )?(mas|ningun) (correos?|emails?|e-mails?|mails?|mensajes?|publicidad)/.test(t)
+    || /\b(dar|dad|den|da)(me|nos) de baja\b/.test(t)
+    || /\b(borra|borrad|borren|elimina|eliminad|eliminen|quita|quitad|quiten)(me|nos) de (vuestra|su|la|tu) (lista|base)/.test(t);
+}

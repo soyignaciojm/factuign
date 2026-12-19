@@ -1,4 +1,4 @@
-import { cleanSequence, nextAction, buildEmail, fillVars, inSendWindow, isAutomatedHit, matchReplies, seqSummary, type SeqState } from '../sequence.util';
+import { cleanSequence, nextAction, buildEmail, fillVars, inSendWindow, isAutomatedHit, matchReplies, seqSummary, asksToStop, type SeqState } from '../sequence.util';
 import { SequenceService } from '../sequence.service';
 
 const mail = (o: any = {}) => ({ channel: 'email', subject: 'Una idea para {{negocio}}', body: 'Hola, he visto {{negocio}} en {{ciudad}}.\n\nTe dejo esto: {{enlace}}', ...o });
@@ -280,5 +280,16 @@ describe('secuencia: motor', () => {
     expect(r.done).toBe(true);
     expect(l).toMatchObject({ seq_id: other.id, seq_state: 'activo' });
     expect(l.seq.sent).toHaveLength(0);
+  });
+});
+
+describe('asksToStop', () => {
+  it('reconoce quien pide que no le escriban más', () => {
+    for (const t of ['Dejad de mandarme correos, no me interesa', 'No me escribáis más', 'no quiero recibir más correos', 'Quiero darme de baja', 'Borradme de vuestra lista', 'no nos envíen más nada'])
+      expect(asksToStop(t)).toBe(true);
+  });
+  it('no confunde una respuesta normal con una baja', () => {
+    for (const t of ['Hola, me ha llegado un correo vuestro', 'No me interesa, gracias', '¿Cuánto cuesta?', 'No me habéis mandado el enlace', 'Escribidme mañana', ''])
+      expect(asksToStop(t)).toBe(false);
   });
 });

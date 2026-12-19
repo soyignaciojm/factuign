@@ -201,6 +201,12 @@ una frase lo acordado y le pregunta si lo vio. Si tiene dudas, no le llegó o pi
 (`[[HANDOFF]][[REUNION]]`). El orden lo asegura el servidor (`_meeting_told`). Informes sin enviar o sin
 verificar identidad: el agente no sabe nada de ellos.
 
+**Prospección (desde el 19-dic-2026).** Si escribe alguien desde el teléfono público de un negocio de Prospección
+(y no es cliente), `prospectBlock` le dice al agente qué negocio es y qué correo nuestro recibió: no le pregunta a
+qué se dedica, confirma una vez que escribe de ese negocio y habla de la propuesta solo con el texto del correo.
+Si pregunta de dónde sale su contacto, la verdad: la ficha pública de Google Maps. Si pide que no le escribamos
+más, el servidor lo da de baja (`asksToStop` en Prospección); el agente no insiste.
+
 **Audios.** Las notas de voz se transcriben (`transcribeAudio`, Whisper), quedan escritas con 🎤 y se responden
 como si las hubiera escrito. Si no se entienden, pide que lo escriba.
 

@@ -9,7 +9,7 @@ import { YCloudProviderService } from '../whatsapp/ycloud-provider.service';
 import { EmailInboxService } from '../email-inbox/email-inbox.service';
 import { suppressedReason, isOwnSite, phoneE164, type Suppressed } from './prospecting.util';
 import {
-  cleanSequence, fillVars, buildEmail, nextAction, inSendWindow, dayStart, isAutomatedHit, matchReplies, seqSummary,
+  cleanSequence, fillVars, buildEmail, nextAction, inSendWindow, dayStart, isAutomatedHit, matchReplies, seqSummary, asksToStop,
   type Sequence, type SeqState, type SeqStep,
 } from './sequence.util';
 
@@ -42,7 +42,7 @@ export class SequenceService implements OnModuleInit {
 
   onModuleInit() {
     // Un WhatsApp de un negocio que está en una secuencia cuenta como respuesta. El agente sigue contestando.
-    this.inbox.inboundHooks.push(async e => { await this.onWhatsapp(e.tenantId, e.conv?.phone).catch(err => this.logger.warn(`respuesta por WhatsApp: ${err.message}`)); return false; });
+    this.inbox.inboundHooks.push(async e => { await this.onWhatsapp(e.tenantId, e.conv?.phone, e.text).catch(err => this.logger.warn(`respuesta por WhatsApp: ${err.message}`)); return false; });
   }
 
   private enabled(): boolean { return (process.env.PROSPECTING || '').trim().toLowerCase() === 'on'; }
@@ -390,12 +390,18 @@ export class SequenceService implements OnModuleInit {
     } catch (e: any) { this.logger.warn(`respuestas: ${e.message}`); }
   }
 
-  private async onWhatsapp(tenantId: string, phone: unknown) {
+  private async onWhatsapp(tenantId: string, phone: unknown, text?: string) {
     if (!this.ready) return;
     const p = phoneE164(phone) || phoneE164(`+${String(phone ?? '').replace(/\D/g, '')}`);
     if (!p) return;
-    const { data: leads } = await this.sb.from('prospect_leads').select('id, tenant_id, name, seq_state, seq, history').eq('tenant_id', tenantId).eq('phone_e164', p).not('seq_state', 'is', null).limit(3);
-    for (const l of leads ?? []) if ((l.seq?.sent ?? []).length) await this.markReplied(l, 'whatsapp', new Date().toISOString());
+    const { data: leads } = await this.sb.from('prospect_leads').select('id, tenant_id, name, seq_state, seq, seq_token, history').eq('tenant_id', tenantId).eq('phone_e164', p).not('seq_state', 'is', null).limit(3);
+    // Si pide por WhatsApp que no le escribamos más, es una baja igual que la del enlace del correo.
+    const stop = asksToStop(text);
+    for (const l of leads ?? []) {
+      if (!(l.seq?.sent ?? []).length) continue;
+      if (stop && l.seq_token) await this.unsubscribe(l.seq_token, 'Ha pedido por WhatsApp que no le escribamos más');
+      else await this.markReplied(l, 'whatsapp', new Date().toISOString());
+    }
   }
 
   /* ── Enlaces públicos (clic, apertura y baja) ─────────────── */
@@ -439,14 +445,14 @@ export class SequenceService implements OnModuleInit {
   }
 
   /** Baja: fuera de la secuencia y a la lista de no molestar (no vuelve a salir en ninguna búsqueda). */
-  async unsubscribe(token: string): Promise<boolean> {
+  async unsubscribe(token: string, note = 'Se ha dado de baja desde el correo'): Promise<boolean> {
     const l = await this.byToken(token);
     if (!l) return false;
     if (l.seq?.stopped_reason === 'baja') return true;
     const now = new Date().toISOString();
     await this.sb.from('prospect_leads').update({
       seq_state: 'parado', seq_next_at: null, seq: { ...(l.seq ?? {}), stopped_reason: 'baja' }, stage: 'no_interesado', updated_at: now,
-      history: [...(l.history ?? []), { at: now, type: 'no_interesado', note: 'Se ha dado de baja desde el correo', by: 'secuencia' }].slice(-50),
+      history: [...(l.history ?? []), { at: now, type: 'no_interesado', note, by: 'secuencia' }].slice(-50),
     }).eq('id', l.id);
     const emails: string[] = (l.emails ?? []).length ? l.emails : [null];
     await this.sb.from('prospect_suppression').insert(emails.map((email, i) => ({
