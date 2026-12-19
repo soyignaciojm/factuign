@@ -102,3 +102,13 @@ describe('falseBookingClaim y «ahora»', () => {
     expect(falseBookingClaim('Te confirmo la hora reservada.')).toBe(true);
   });
 });
+
+import { looksLikeBudget } from '../whatsapp-guard.util';
+describe('looksLikeBudget', () => {
+  it('acepta cantidades y el «no lo sabe»', () => {
+    for (const v of ['200 euros', 'Unos 3.000 €', 'mil euros como mucho', 'No lo sabe', 'No lo quiere decir']) expect(looksLikeBudget(v)).toBe(true);
+  });
+  it('rechaza opiniones', () => {
+    for (const v of ['Me parece caro', 'Poco', 'Ajustado']) expect(looksLikeBudget(v)).toBe(false);
+  });
+});

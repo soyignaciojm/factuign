@@ -119,6 +119,11 @@ export function alreadyAsked(ourLast: string, key: string): boolean {
 export function noAnswer(v: unknown): boolean {
   return /^(no (lo |se )?(sabe|s[eé]|indica|especifica|menciona|consta|dice|ha (dicho|indicado|especificado|mencionado))|desconocid|n\/?a$|sin (datos?|especificar|definir|indicar)|pendiente|no (especificado|indicado|mencionado|disponible|aplica)|ningun[oa]$|-+$)/i.test(String(v ?? '').trim());
 }
+/** ¿Eso es un presupuesto (una cantidad) o un «no lo sabe / no lo quiere decir»? «Me parece caro» no lo es. Pura (probada). */
+export function looksLikeBudget(v: unknown): boolean {
+  const t = String(v ?? '').trim();
+  return /\d/.test(t) || /\b(mil|cien|doscientos|trescientos|quinientos)\b/i.test(t) || /^no (lo )?(sabe|quiere decir)/i.test(t);
+}
 /** ¿El cliente ha dicho de verdad que no lo sabe? */
 export function saysDontKnow(text: unknown): boolean {
   return /(no (lo |te )?s[eé]\b|ni idea|no sabr[ií]a|no tengo (ni )?idea|no lo tengo claro)/i.test(String(text ?? ''));
