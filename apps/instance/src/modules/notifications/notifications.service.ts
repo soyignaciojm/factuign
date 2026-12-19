@@ -784,6 +784,31 @@ export class NotificationsService {
     await this.send(opts.to, `[${L ? 'Prospección' : opts.channel === 'web' ? 'Chat web' : 'WhatsApp'}] ${title}`, html, [], 'Ignacio Jiménez');
   }
 
+  /** Aviso de que hay borradores de respuesta preparados en «Correos», con el principio de cada uno y lo que falta por rellenar. */
+  async sendDraftsReadyEmail(opts: { to: string; primaryColor?: string; url: string; items: { who: string; address: string; client: string; subject: string; preview: string; holes: string[] }[] }) {
+    const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor || '#6366f1';
+    const n = opts.items.length;
+    const title = n === 1 ? `Borrador listo: respuesta a ${opts.items[0].who}` : `${n} borradores de respuesta listos`;
+    const cards = opts.items.map(i => `<div style="border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin:0 0 12px">
+      <p style="margin:0;font-size:14px;color:#111827"><b>${esc(i.who)}</b> <span style="color:#6b7280;font-size:12px">${esc(i.address)}</span>
+        <span style="display:inline-block;margin-left:6px;background:${i.client ? '#dcfce7' : '#e0e7ff'};color:${i.client ? '#166534' : '#3730a3'};font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px">${i.client ? 'Cliente' : 'Todavía no es cliente'}</span></p>
+      <p style="margin:4px 0 0;font-size:13px;color:#374151">Asunto: ${esc(i.subject)}</p>
+      <p style="margin:10px 0 0;font-size:13px;line-height:1.5;color:#374151;background:#f9fafb;border-radius:8px;padding:10px 12px">${esc(i.preview).replace(/\n/g, '<br>')}${i.preview.length >= 420 ? '…' : ''}</p>
+      ${i.holes.length ? `<p style="margin:10px 0 0;font-size:12px;color:#92400e"><b>Te toca rellenar:</b> ${i.holes.map(esc).join(' · ')}</p>` : ''}</div>`).join('');
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Correos</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(title)}</h1>
+</td></tr><tr><td style="background:#fff;padding:22px 28px 26px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 16px">El agente ha preparado la respuesta. No se ha enviado nada: revísala, corrige lo que haga falta y envíala tú.</p>
+  ${cards}
+  <p style="margin:16px 0 0"><a href="${esc(opts.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir Correos</a></p>
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `[Correos] ${title}`, html, [], 'Ignacio Jiménez');
+  }
+
   /** Correo semanal: clientes que no responden ni por WhatsApp ni por correo. */
   async sendNoContactEmail(opts: { to: string; primaryColor?: string; appUrl: string; clients: { id: string; name: string; company: string; email: string; phone: string; days: number; attempts: number; channels: string[]; last_attempt: string; last_reply: string | null }[] }) {
     if (!this.getTransporter()) return;
