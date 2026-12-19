@@ -17,13 +17,16 @@ export interface SeqStep {
 }
 export interface Sequence { steps: SeqStep[]; link: string; link_text: string; daily_limit: number; paused: boolean }
 
-export interface SeqSent { step_id: string; channel: 'email' | 'whatsapp'; at: string; to: string; message_id?: string }
+/** Cada envío guarda también lo que se envió (asunto y texto ya rellenos): la campaña puede cambiarse o borrarse después. */
+export interface SeqSent { step_id: string; channel: 'email' | 'whatsapp'; at: string; to: string; message_id?: string; subject?: string; body?: string }
 export interface SeqState {
   enrolled_at: string; step: number; last_sent_at: string | null;
   sent: SeqSent[]; skipped: { step_id: string; reason: string; at: string }[];
   opened_at?: string | null; opens?: number; clicked_at?: string | null; clicks?: number;
   replied_at?: string | null; replied_via?: 'email' | 'whatsapp' | null;
   stopped_reason?: string; error?: string;
+  /** Lo enviado en campañas anteriores: al entrar en otra no se pierde. */
+  past?: SeqSent[];
 }
 
 export const SEQ_VARS = ['negocio', 'ciudad', 'tipo', 'frase', 'enlace'] as const;
@@ -210,6 +213,18 @@ export function describeStep(s: SeqStep, i: number): string {
     ? `${i + 1}. Correo (${when}${cond})\n   Asunto: ${s.subject}\n   ${s.body.replace(/\n/g, '\n   ')}`
     : `${i + 1}. WhatsApp (${when}${cond}) · solo a quien dio permiso\n   Plantilla: ${s.template}${s.params.length ? `\n   Variables: ${s.params.join(' | ')}` : ''}`;
 }
+
+/**
+ * El botón del correo lleva a nuestra página de WhatsApp (/wa/…) con una señal propia del negocio, que esa página
+ * conserva hasta el mensaje: así se sabe quién escribe aunque lo haga desde otro teléfono. A otra web no se añade nada.
+ */
+export function withProspectMark(link: string, token: string, appUrl: string): string {
+  const base = String(appUrl ?? '').replace(/\/$/, '');
+  if (!base || !/^[0-9a-f]{32}$/.test(token) || !link.startsWith(`${base}/wa/`)) return link;
+  try { const u = new URL(link); u.searchParams.set('utm_content', `p-${token}`); return u.toString(); } catch { return link; }
+}
+/** La señal anterior, leída de vuelta (del origen de la conversación). Cadena vacía si no es una señal nuestra. */
+export function prospectMark(v: unknown): string { return /^p-([0-9a-f]{32})$/.exec(String(v ?? ''))?.[1] ?? ''; }
 
 /**
  * ¿Pide que no le escribamos más? Se usa con lo que un negocio contactado responde por WhatsApp. Estricta a

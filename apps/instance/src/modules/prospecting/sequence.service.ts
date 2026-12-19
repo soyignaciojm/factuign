@@ -9,7 +9,7 @@ import { YCloudProviderService } from '../whatsapp/ycloud-provider.service';
 import { EmailInboxService } from '../email-inbox/email-inbox.service';
 import { suppressedReason, isOwnSite, phoneE164, type Suppressed } from './prospecting.util';
 import {
-  cleanSequence, fillVars, buildEmail, nextAction, inSendWindow, dayStart, isAutomatedHit, matchReplies, seqSummary, asksToStop,
+  cleanSequence, fillVars, buildEmail, nextAction, inSendWindow, dayStart, isAutomatedHit, matchReplies, seqSummary, asksToStop, withProspectMark,
   type Sequence, type SeqState, type SeqStep,
 } from './sequence.util';
 
@@ -42,7 +42,7 @@ export class SequenceService implements OnModuleInit {
 
   onModuleInit() {
     // Un WhatsApp de un negocio que está en una secuencia cuenta como respuesta. El agente sigue contestando.
-    this.inbox.inboundHooks.push(async e => { await this.onWhatsapp(e.tenantId, e.conv?.phone, e.text).catch(err => this.logger.warn(`respuesta por WhatsApp: ${err.message}`)); return false; });
+    this.inbox.inboundHooks.push(async e => { await this.onWhatsapp(e.tenantId, e.conv?.phone, e.text, e.conv?.contact_data?._prospect_token).catch(err => this.logger.warn(`respuesta por WhatsApp: ${err.message}`)); return false; });
   }
 
   private enabled(): boolean { return (process.env.PROSPECTING || '').trim().toLowerCase() === 'on'; }
@@ -217,7 +217,8 @@ export class SequenceService implements OnModuleInit {
     if (needsEmail && !(process.env.SMTP_HOST && process.env.SMTP_USER)) throw new BadRequestException('El correo saliente no está configurado (Configuración → Integraciones).');
     const now = new Date().toISOString();
     for (const l of yes) {
-      const state: SeqState = { enrolled_at: now, step: 0, last_sent_at: null, sent: [], skipped: [] };
+      const before = [...(l.seq?.past ?? []), ...(l.seq?.sent ?? [])].slice(-40);
+      const state: SeqState = { enrolled_at: now, step: 0, last_sent_at: null, sent: [], skipped: [], ...(before.length ? { past: before } : {}) };
       const upd = this.sb.from('prospect_leads').update({
         seq_id: c.id, seq_state: 'activo', seq_next_at: now, seq_last_sent_at: null, seq_token: l.seq_token || randomBytes(16).toString('hex'), seq: state, updated_at: now,
         history: [...(l.history ?? []), { at: now, type: 'secuencia', note: `Entra en la campaña de correo «${c.name}»`, by: author }].slice(-50),
@@ -320,7 +321,12 @@ export class SequenceService implements OnModuleInit {
         continue;
       }
       const at = new Date().toISOString();
-      st.sent.push({ step_id: act.step.id, channel: act.step.channel, at, to: res.to, ...(res.messageId ? { message_id: res.messageId } : {}) });
+      st.sent.push({
+        step_id: act.step.id, channel: act.step.channel, at, to: res.to, ...(res.messageId ? { message_id: res.messageId } : {}),
+        ...(act.step.channel === 'email'
+          ? { subject: fillVars(act.step.subject, l).slice(0, 300), body: fillVars(act.step.body, l).replace(/\{\{\s*enlace\s*\}\}/gi, camp.seq.link_text ? `[${camp.seq.link_text}]` : '').slice(0, 4000) }
+          : { subject: `Plantilla de WhatsApp ${act.step.template}` }),
+      });
       st.last_sent_at = at; st.step = act.index + 1; delete st.error;
       const nxt = camp.seq.steps[st.step];
       await this.sb.from('prospect_leads').update({
@@ -390,14 +396,20 @@ export class SequenceService implements OnModuleInit {
     } catch (e: any) { this.logger.warn(`respuestas: ${e.message}`); }
   }
 
-  private async onWhatsapp(tenantId: string, phone: unknown, text?: string) {
+  private async onWhatsapp(tenantId: string, phone: unknown, text?: string, mark?: unknown) {
     if (!this.ready) return;
+    const cols = 'id, tenant_id, name, seq_state, seq, seq_token, history';
     const p = phoneE164(phone) || phoneE164(`+${String(phone ?? '').replace(/\D/g, '')}`);
-    if (!p) return;
-    const { data: leads } = await this.sb.from('prospect_leads').select('id, tenant_id, name, seq_state, seq, seq_token, history').eq('tenant_id', tenantId).eq('phone_e164', p).not('seq_state', 'is', null).limit(3);
+    const leads: any[] = [];
+    if (p) leads.push(...((await this.sb.from('prospect_leads').select(cols).eq('tenant_id', tenantId).eq('phone_e164', p).not('seq_state', 'is', null).limit(3)).data ?? []));
+    // Escribe desde otro teléfono, pero llegó por el botón de su correo: la señal del botón dice qué negocio es.
+    if (/^[0-9a-f]{32}$/.test(String(mark ?? ''))) {
+      const { data: l } = await this.sb.from('prospect_leads').select(cols).eq('tenant_id', tenantId).eq('seq_token', String(mark)).maybeSingle();
+      if (l && !leads.some(x => x.id === l.id)) leads.push(l);
+    }
     // Si pide por WhatsApp que no le escribamos más, es una baja igual que la del enlace del correo.
     const stop = asksToStop(text);
-    for (const l of leads ?? []) {
+    for (const l of leads) {
       if (!(l.seq?.sent ?? []).length) continue;
       if (stop && l.seq_token) await this.unsubscribe(l.seq_token, 'Ha pedido por WhatsApp que no le escribamos más');
       else await this.markReplied(l, 'whatsapp', new Date().toISOString());
@@ -428,7 +440,7 @@ export class SequenceService implements OnModuleInit {
       }).eq('id', l.id);
       if (first) await this.notify(l.tenant_id, 'click', l.name, 'Ha abierto el enlace que le enviaste. Es buen momento para llamar o pasar a verle.');
     }
-    return link;
+    return withProspectMark(link, l.seq_token, this.base());
   }
 
   /** Apertura (imagen invisible). Dato orientativo: muchos programas de correo la cargan sin que nadie lea. */

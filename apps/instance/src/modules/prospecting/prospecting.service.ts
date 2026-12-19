@@ -124,8 +124,9 @@ export class ProspectingService implements OnModuleInit {
   async deleteCampaign(tenantId: string, id: string) {
     await this.guard();
     if (this.running.has(id)) throw new BadRequestException('La búsqueda está en marcha. Espera a que termine.');
-    // Se borran con ella los negocios que nadie ha tocado; los que ya tienen una gestión se conservan.
-    await this.sb.from('prospect_leads').delete().eq('tenant_id', tenantId).eq('campaign_id', id).eq('stage', 'nuevo');
+    // Se borran con ella los negocios que nadie ha tocado; los que ya tienen una gestión o han estado en una
+    // campaña de correo (aunque sigan como «nuevo») se conservan con todo lo que se les envió.
+    await this.sb.from('prospect_leads').delete().eq('tenant_id', tenantId).eq('campaign_id', id).eq('stage', 'nuevo').is('seq_token', null);
     const { error } = await this.sb.from('prospect_campaigns').delete().eq('tenant_id', tenantId).eq('id', id);
     if (error) throw new BadRequestException(error.message);
     return { ok: true };
@@ -394,7 +395,9 @@ export class ProspectingService implements OnModuleInit {
 
   async deleteLead(tenantId: string, id: string) {
     await this.guard();
-    await this.lead(tenantId, id);
+    const l: any = await this.lead(tenantId, id);
+    // A quien ya se le ha escrito no se le borra: queda constancia de qué se le envió, cuándo y si pidió la baja.
+    if ((l?.seq?.sent ?? []).length || (l?.seq?.past ?? []).length) throw new BadRequestException('A este negocio ya se le ha escrito. Su ficha se conserva con lo que se le envió y cuándo, por si vuelve a contactar. Si no quieres verlo, márcalo como «No interesado» o «Descartado».');
     const { error } = await this.sb.from('prospect_leads').delete().eq('tenant_id', tenantId).eq('id', id);
     if (error) throw new BadRequestException(error.message);
     return { ok: true };

@@ -1,4 +1,4 @@
-import { cleanSequence, nextAction, buildEmail, fillVars, inSendWindow, isAutomatedHit, matchReplies, seqSummary, asksToStop, type SeqState } from '../sequence.util';
+import { cleanSequence, nextAction, buildEmail, fillVars, inSendWindow, isAutomatedHit, matchReplies, seqSummary, asksToStop, withProspectMark, prospectMark, type SeqState } from '../sequence.util';
 import { SequenceService } from '../sequence.service';
 
 const mail = (o: any = {}) => ({ channel: 'email', subject: 'Una idea para {{negocio}}', body: 'Hola, he visto {{negocio}} en {{ciudad}}.\n\nTe dejo esto: {{enlace}}', ...o });
@@ -291,5 +291,20 @@ describe('asksToStop', () => {
   it('no confunde una respuesta normal con una baja', () => {
     for (const t of ['Hola, me ha llegado un correo vuestro', 'No me interesa, gracias', '¿Cuánto cuesta?', 'No me habéis mandado el enlace', 'Escribidme mañana', ''])
       expect(asksToStop(t)).toBe(false);
+  });
+});
+
+describe('señal del negocio en el botón del correo', () => {
+  const T = 'a'.repeat(32), APP = 'https://app.example';
+  it('se añade solo a nuestra página de WhatsApp y se lee de vuelta', () => {
+    const out = withProspectMark(`${APP}/wa/correo`, T, `${APP}/`);
+    expect(out).toBe(`${APP}/wa/correo?utm_content=p-${T}`);
+    expect(prospectMark(new URL(out).searchParams.get('utm_content'))).toBe(T);
+    expect(withProspectMark(`${APP}/wa/correo?utm_source=x`, T, APP)).toContain('utm_source=x');
+  });
+  it('no toca otras webs ni acepta señales raras', () => {
+    expect(withProspectMark('https://otra.example/wa/correo', T, APP)).toBe('https://otra.example/wa/correo');
+    expect(withProspectMark(`${APP}/wa/correo`, 'corta', APP)).toBe(`${APP}/wa/correo`);
+    for (const v of ['', 'linkedin', `p-${T}x`, 'p-ZZZ', null]) expect(prospectMark(v)).toBe('');
   });
 });
