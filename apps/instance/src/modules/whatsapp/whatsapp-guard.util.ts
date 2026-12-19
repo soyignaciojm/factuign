@@ -74,7 +74,7 @@ export function samePhone(a: unknown, b: unknown): boolean {
 /** ¿La respuesta da por hecha una cita (agendada, reservada, confirmada) o promete reservarla «ahora»? Pura (probada). */
 export function falseBookingClaim(reply: string): boolean {
   const t = String(reply ?? '').toLowerCase();
-  const thing = '(cita|demo|videollamada|reuni[oó]n|llamada|sesi[oó]n|hora)';
+  const thing = '(?<![a-záéíóúñ])(cita|demo|videollamada|reuni[oó]n|llamada|sesi[oó]n|hora)(?![a-záéíóúñ])'; // «hora» no debe casar dentro de «ahora»
   const done = '(agendad[ao]|reservad[ao]|confirmad[ao]|programad[ao]|apuntad[ao])';
   return t.split(/(?<=[.!])\s+|\n+/).some(x => {
     if (x.includes('?')) return /(un momento|procedo|proceder[eé]|ahora (te )?(la |lo )?(reserv|agend))/.test(x);
@@ -99,6 +99,29 @@ export function discoveryMissing(data: Record<string, string>, anyKind = false, 
   // `only`: lo que pide saber el caso de videollamada en el que encaja; sin caso, la lista entera.
   if (!only && !anyKind && !COMPANY_KINDS.includes(String(data?.kind ?? ''))) return [];
   return DISCOVERY.filter(d => (!only || only.includes(d.key)) && !String(data?.[d.key] ?? '').trim());
+}
+
+const ASKED: Record<string, RegExp> = {
+  business: /a qu[eé] (se|os|te) dedic/i,
+  need: /(complica|te gustar[ií]a conseguir|qu[eé] necesit|qu[eé] problema)/i,
+  tools: /(herramientas|programas?|c[oó]mo lo (gestion|llev|hac))/i,
+  volume: /(cu[aá]nt[ao]s (personas|mensajes|clientes|sois)|al d[ií]a)/i,
+  urgency: /(urgencia|para cu[aá]ndo)/i,
+  budget: /presupuesto/i,
+};
+/** ¿Ese mensaje nuestro ya preguntaba por este dato? Para no repetir dos veces seguidas la misma pregunta. Pura (probada). */
+export function alreadyAsked(ourLast: string, key: string): boolean {
+  const t = String(ourLast ?? '');
+  return t.includes('?') && !!ASKED[key]?.test(t);
+}
+
+/** ¿Es un «no lo sabe / no lo ha dicho» en vez de un dato? El extractor lo escribe cuando el cliente cambia de tema. Pura (probada). */
+export function noAnswer(v: unknown): boolean {
+  return /^(no (lo |se )?(sabe|s[eé]|indica|especifica|menciona|consta|dice|ha (dicho|indicado|especificado|mencionado))|desconocid|n\/?a$|sin (datos?|especificar|definir|indicar)|pendiente|no (especificado|indicado|mencionado|disponible|aplica)|ningun[oa]$|-+$)/i.test(String(v ?? '').trim());
+}
+/** ¿El cliente ha dicho de verdad que no lo sabe? */
+export function saysDontKnow(text: unknown): boolean {
+  return /(no (lo |te )?s[eé]\b|ni idea|no sabr[ií]a|no tengo (ni )?idea|no lo tengo claro)/i.test(String(text ?? ''));
 }
 
 /** Lo que ya se sabe del caso, en una línea para el agente. */
