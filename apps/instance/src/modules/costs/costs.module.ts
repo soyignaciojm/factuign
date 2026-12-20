@@ -10,7 +10,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../auth/types';
 import type { AuthUser } from '../auth/types';
-import { aiCost, audioCost, byChannel, creditBalance, prospectingBreakdown, searchRows, openaiSpent, OPENAI_BILLING_URL, roughTokens, summarize, whatsappCharge, type CostRow } from './costs.util';
+import { aiCost, audioCost, byChannel, creditBalance, prospectingBreakdown, searchRows, providerSpent, OPENAI_BILLING_URL, CLAUDE_BILLING_URL, type CreditProvider, roughTokens, summarize, whatsappCharge, type CostRow } from './costs.util';
+import { mainProvider, openaiKey } from '../whatsapp/agent-model.util';
 import { setAiDownSink, setCostSink, setSearchCostSink, type AiCostEvent, type AiDownEvent, type SearchCostEvent } from './track';
 import { KIND_PROSPECT_SEARCH } from './costs.util';
 import { YCloudProviderService } from '../whatsapp/ycloud-provider.service';
@@ -21,8 +22,14 @@ export const COSTS_MISSING = 'El control de costes todavía no guarda nada: falt
 
 interface CreditFile {
   amount?: number; since?: string; alert_below?: number; low_alert_at?: string; down_alert_at?: string;
-  problem?: { why: 'credit' | 'key'; reason: string; at: string; backup: boolean };
+  problem?: { why: 'credit' | 'key'; reason: string; at: string; backup: boolean; by?: string };
 }
+/** Lo anotado de cada cuenta: OpenAI en la raíz (como siempre ha estado) y Claude en su propio apartado. */
+interface CreditStore extends CreditFile { claude?: CreditFile }
+const CREDIT = {
+  openai: { name: 'OpenAI', url: OPENAI_BILLING_URL },
+  claude: { name: 'Claude', url: CLAUDE_BILLING_URL },
+} as const;
 
 /**
  * Control de costes: apunta lo que cuesta cada consulta a la IA (precio calculado con los tokens que devuelve
@@ -40,33 +47,45 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() { setCostSink(e => { void this.recordAi(e); }); setAiDownSink(e => { void this.aiDown(e); }); setSearchCostSink(e => { void this.recordSearch(e); }); }
   onModuleDestroy() { setCostSink(null); setAiDownSink(null); setSearchCostSink(null); }
 
-  // ── Crédito de OpenAI ──────────────────────────────────────────────────────────────────────────────────────
-  // OpenAI no deja consultar el saldo con la clave de la API. Se anota el saldo que marca su página y el programa
+  // ── Crédito de la IA que contesta (Claude si hay clave suya; si no, OpenAI) ──────────────────────────────────────────────────────────────────────────────────────
+  // Ninguno de los dos deja consultar el saldo con la clave de la API. Se anota el saldo que marca su página y el programa
   // le va restando lo que gasta (lo apuntado en `usage_costs`). Es una estimación: no ve lo gastado con esa misma
-  // cuenta desde otros programas. Lo que sí es seguro es el aviso: cuando OpenAI responde «sin crédito», se sabe.
+  // cuenta desde otros programas. Lo que sí es seguro es el aviso: cuando el proveedor responde «sin crédito», se sabe.
   private readonly creditFile = join(process.cwd(), 'ai-credit.json');
-  private readCredit(): CreditFile {
-    try { return existsSync(this.creditFile) ? (JSON.parse(readFileSync(this.creditFile, 'utf8')) as CreditFile) : {}; }
+  private readStore(): CreditStore {
+    try { return existsSync(this.creditFile) ? (JSON.parse(readFileSync(this.creditFile, 'utf8')) as CreditStore) : {}; }
     catch (e: any) { this.logger.error(`ai-credit.json ilegible: ${e.message}`); return {}; }
   }
-  private writeCredit(c: CreditFile) { writeFileSync(this.creditFile, JSON.stringify(c, null, 2), { mode: 0o600 }); }
+  private readCredit(p: CreditProvider): CreditFile { const s = this.readStore(); if (p === 'claude') return s.claude ?? {}; const { claude, ...openai } = s; return openai; }
+  private writeCredit(p: CreditProvider, c: CreditFile) {
+    const s = this.readStore();
+    const next: CreditStore = p === 'claude' ? { ...s, claude: c } : { ...c, ...(s.claude ? { claude: s.claude } : {}) };
+    writeFileSync(this.creditFile, JSON.stringify(next, null, 2), { mode: 0o600 });
+  }
 
-  async aiCredit(tenantId: string) {
-    const c = this.readCredit();
+  async aiCredit(tenantId: string, p: CreditProvider = mainProvider()) {
+    const c = this.readCredit(p);
     const alert_below = Number.isFinite(Number(c.alert_below)) ? Number(c.alert_below) : 5;
     const recent = c.problem && Date.now() - Date.parse(c.problem.at) < 24 * 3600_000 ? c.problem : null;
-    const base = { topup_url: OPENAI_BILLING_URL, alert_below, backup: !!(process.env.GOOGLE_AI_API_KEY || '').trim(), problem: recent, currency: 'USD' };
+    const base = { provider: p, provider_name: CREDIT[p].name, topup_url: CREDIT[p].url, alert_below, backup: !!this.backupName(p), backup_name: this.backupName(p), problem: recent, currency: 'USD' };
     if (!Number.isFinite(Number(c.amount)) || !c.since) return { ...base, set: false as const };
     const tracking = await this.isReady();
     const rows = tracking ? await this.rows(tenantId, q => q.eq('source', 'ai').gte('created_at', c.since)) : [];
-    const spent = openaiSpent(rows);
+    const spent = providerSpent(rows, p);
     const balance = creditBalance(Number(c.amount), spent);
     return { ...base, set: true as const, amount: Number(c.amount), since: c.since, spent, balance, low: balance <= alert_below, tracking };
   }
 
-  /** `set` = «en OpenAI pone que tengo X»; `add` = «acabo de añadir X» (se suma al saldo estimado). */
+  /** Quién contesta al cliente si el proveedor principal no puede. */
+  private backupName(p: CreditProvider): string {
+    if (p === 'claude' && openaiKey()) return 'OpenAI';
+    return (process.env.GOOGLE_AI_API_KEY || '').trim() ? 'la IA de apoyo de Google' : '';
+  }
+
+  /** `set` = «en la cuenta pone que tengo X»; `add` = «acabo de añadir X» (se suma al saldo estimado). */
   async setAiCredit(tenantId: string, dto: { amount?: unknown; mode?: string; alert_below?: unknown }) {
-    const c = this.readCredit();
+    const p = mainProvider();
+    const c = this.readCredit(p);
     if (dto.alert_below !== undefined && dto.alert_below !== null && dto.alert_below !== '') {
       const a = Number(String(dto.alert_below).replace(',', '.'));
       if (!(a >= 0 && a <= 100000)) throw new BadRequestException('El aviso tiene que ser una cantidad en dólares, por ejemplo 5.');
@@ -75,13 +94,13 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
     if (dto.amount !== undefined && dto.amount !== null && dto.amount !== '') {
       const n = Number(String(dto.amount).replace(',', '.'));
       if (!(n >= 0 && n <= 1000000)) throw new BadRequestException('Escribe la cantidad en dólares, por ejemplo 20.');
-      const now = await this.aiCredit(tenantId);
+      const now = await this.aiCredit(tenantId, p);
       c.amount = dto.mode === 'add' ? Math.round(((now.set ? now.balance : 0) + n) * 100) / 100 : n;
       c.since = new Date().toISOString();
       delete c.low_alert_at; delete c.down_alert_at; delete c.problem;
     }
-    this.writeCredit(c);
-    return this.aiCredit(tenantId);
+    this.writeCredit(p, c);
+    return this.aiCredit(tenantId, p);
   }
 
   private async notifyTarget(): Promise<{ to: string; color?: string; name?: string } | null> {
@@ -94,19 +113,22 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
   }
   private appUrl(): string { return String(process.env.APP_URL || 'http://localhost:4000').replace(/\/+$/, ''); }
 
-  /** OpenAI ha dicho que no hay crédito (o que la clave no vale): correo al negocio, como mucho uno cada 6 horas. */
+  /** La IA principal ha dicho que no hay crédito (o que la clave no vale): correo al negocio, como mucho uno cada 6 horas. */
   async aiDown(e: AiDownEvent): Promise<void> {
     try {
-      const c = this.readCredit();
-      c.problem = { why: e.why, reason: String(e.reason ?? '').slice(0, 200), at: new Date().toISOString(), backup: !!e.backup };
+      const p: CreditProvider = e.provider === 'claude' ? 'claude' : 'openai';
+      // La reserva sin crédito no deja a nadie sin contestar mientras funcione la principal: basta con el registro.
+      if (p !== mainProvider()) { this.logger.warn(`${CREDIT[p].name} (de reserva) no puede contestar: ${e.reason}`); return; }
+      const c = this.readCredit(p);
+      c.problem = { why: e.why, reason: String(e.reason ?? '').slice(0, 200), at: new Date().toISOString(), backup: !!e.backup, by: e.by };
       const due = !c.down_alert_at || Date.now() - Date.parse(c.down_alert_at) > 6 * 3600_000;
       if (due) c.down_alert_at = new Date().toISOString();
-      this.writeCredit(c);
-      this.logger.error(`OpenAI no contesta (${e.why === 'credit' ? 'sin crédito' : 'clave no válida'}): ${e.reason}. ${e.backup ? 'Ha contestado la IA de apoyo.' : 'No ha contestado nadie.'}`);
+      this.writeCredit(p, c);
+      this.logger.error(`${CREDIT[p].name} no contesta (${e.why === 'credit' ? 'sin crédito' : 'clave no válida'}): ${e.reason}. ${e.backup ? `Ha contestado ${e.by ?? 'la IA de apoyo'}.` : 'No ha contestado nadie.'}`);
       if (!due) return;
       const t = await this.notifyTarget();
-      await this.mailer()?.sendAiCreditEmail({ to: t?.to ?? '', primaryColor: t?.color, kind: e.why === 'credit' ? 'out' : 'key', reason: c.problem.reason, backup: !!e.backup,
-        topupUrl: OPENAI_BILLING_URL, settingsUrl: `${this.appUrl()}/settings?tab=integrations` });
+      await this.mailer()?.sendAiCreditEmail({ to: t?.to ?? '', primaryColor: t?.color, kind: e.why === 'credit' ? 'out' : 'key', reason: c.problem.reason, backup: e.backup ? e.by ?? 'la IA de apoyo' : '', provider: CREDIT[p].name,
+        topupUrl: CREDIT[p].url, settingsUrl: `${this.appUrl()}/settings?tab=integrations` });
     } catch (err: any) { this.logger.warn(`Aviso de crédito no enviado: ${err.message}`); }
   }
 
@@ -114,17 +136,18 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
   @Cron('0 */30 * * * *')
   async creditWatch(): Promise<void> {
     try {
-      const c = this.readCredit();
+      const p = mainProvider();
+      const c = this.readCredit(p);
       if (!Number.isFinite(Number(c.amount)) || !c.since || c.low_alert_at) return;
       const tenantId = await this.tenantId();
       if (!tenantId) return;
-      const now = await this.aiCredit(tenantId);
+      const now = await this.aiCredit(tenantId, p);
       if (!now.set || !now.tracking || !now.low) return;
       const t = await this.notifyTarget();
       if (!t) return;
-      await this.mailer()?.sendAiCreditEmail({ to: t.to, primaryColor: t.color, kind: 'low', balance: now.balance, backup: now.backup,
-        topupUrl: OPENAI_BILLING_URL, settingsUrl: `${this.appUrl()}/settings?tab=integrations` });
-      const again = this.readCredit(); again.low_alert_at = new Date().toISOString(); this.writeCredit(again);
+      await this.mailer()?.sendAiCreditEmail({ to: t.to, primaryColor: t.color, kind: 'low', balance: now.balance, backup: now.backup_name, provider: CREDIT[p].name,
+        topupUrl: CREDIT[p].url, settingsUrl: `${this.appUrl()}/settings?tab=integrations` });
+      const again = this.readCredit(p); again.low_alert_at = new Date().toISOString(); this.writeCredit(p, again);
     } catch (err: any) { this.logger.warn(`Revisión del crédito: ${err.message}`); }
   }
 
@@ -353,7 +376,7 @@ export class CostsController {
   @Get('access')
   async access() { return { ok: true, ready: await this.costs.isReady() }; }
 
-  /** Saldo estimado de OpenAI, enlace para añadir crédito y si hay IA de apoyo. */
+  /** Saldo estimado de la IA que contesta, enlace para añadir crédito y si hay IA de apoyo. */
   @Get('ai-credit')
   aiCredit(@CurrentUser() u: AuthUser) { return this.costs.aiCredit(u.tenantId); }
 

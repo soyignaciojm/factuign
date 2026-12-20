@@ -10,6 +10,7 @@ import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { SupabaseService } from '../../common/supabase.service';
 import { AnalyzeTranscriptionDto, CreateReportDto, UpdateReportDto } from './dto/report.dto';
 import { trackAi } from '../costs/track';
+import { askText, hasTextAi, NO_AI_KEY, type TextAsk } from '../whatsapp/ai-ask';
 
 const ANALYSIS_SCHEMA = {
   type: 'object',
@@ -170,9 +171,17 @@ export class ReportsService {
     @Optional() private gcal?: GoogleCalendarService,
   ) {}
 
+  /** Consulta a la IA; si no contesta nadie, se dice en llano en vez de enseñar el error del proveedor. */
+  private async ask(body: Pick<TextAsk, 'messages' | 'response_format' | 'max' | 'effort'>): Promise<any> {
+    try { return await askText({ ...body, timeout: 240000, openai: [{ model: 'gpt-4o' }], warn: t => this.logger.warn(`Informe: ${t}`) }); }
+    catch (e: any) {
+      this.logger.error(`Informe: ${e.message}`);
+      throw new BadRequestException('La inteligencia artificial no responde ahora mismo. Revisa la clave y el saldo en Configuración → Integraciones y vuelve a intentarlo.');
+    }
+  }
+
   async analyze(tenantId: string, dto: AnalyzeTranscriptionDto) {
-    const apiKey = process.env.OPENAI_API_KEY || this.config.get<string>('OPENAI_API_KEY');
-    if (!apiKey) throw new BadRequestException('OPENAI_API_KEY no configurada. Añádela en Ajustes → Integraciones.');
+    if (!hasTextAi()) throw new BadRequestException(NO_AI_KEY);
 
     let context = '';
     if (dto.client_id) {
@@ -183,9 +192,6 @@ export class ReportsService {
       const { data: p } = await this.client.from('projects').select('name,description').eq('id', dto.project_id).single();
       if (p) context += `\nProyecto: ${p.name}${p.description ? ` — ${p.description}` : ''}`;
     }
-
-    const OpenAI = (await import('openai')).default;
-    const openai = new OpenAI({ apiKey });
 
     const customRole = process.env.AI_REPORT_ROLE || this.config.get('AI_REPORT_ROLE') || '';
     const customInstructions = process.env.AI_REPORT_INSTRUCTIONS || this.config.get('AI_REPORT_INSTRUCTIONS') || '';
@@ -220,8 +226,8 @@ NO uses frases genéricas como "optimizar procesos" o "mejorar la eficiencia". S
       ? `\n\nINFORME DE REFERENCIA (imita este estilo y nivel de detalle en tus textos):\n---\n${reportExample.slice(0, 5000)}\n---`
       : '';
 
-    const completion = await openai.chat.completions.create({
-      model: 'gpt-4o',
+    const completion = await this.ask({
+      max: 12000, effort: 'medium',
       messages: [
         {
           role: 'system',
@@ -242,7 +248,7 @@ NO uses frases genéricas como "optimizar procesos" o "mejorar la eficiencia". S
       },
     });
 
-    trackAi({ kind: 'informe', model: completion.model ?? 'gpt-4o', usage: completion.usage as any, tenantId, clientId: dto.client_id });
+    trackAi({ kind: 'informe', model: completion.model, usage: completion.usage, tenantId, clientId: dto.client_id });
     const raw = completion.choices[0]?.message?.content;
     if (!raw) throw new BadRequestException('No se pudo analizar la transcripción');
 
@@ -257,8 +263,7 @@ NO uses frases genéricas como "optimizar procesos" o "mejorar la eficiencia". S
   }
 
   async generateQuestions(tenantId: string, dto: { transcription: string; client_id?: string }) {
-    const apiKey = process.env.OPENAI_API_KEY || this.config.get<string>('OPENAI_API_KEY');
-    if (!apiKey) throw new BadRequestException('OPENAI_API_KEY no configurada.');
+    if (!hasTextAi()) throw new BadRequestException(NO_AI_KEY);
 
     let clientContext = '';
     if (dto.client_id) {
@@ -289,11 +294,8 @@ RESPONDE ÚNICAMENTE con un objeto JSON con esta estructura exacta:
 {"questions": ["pregunta 1", "pregunta 2", "pregunta 3"]}
 Sin texto adicional, sin explicaciones, solo el JSON.`;
 
-    const OpenAI = (await import('openai')).default;
-    const openai = new OpenAI({ apiKey });
-
-    const completion = await openai.chat.completions.create({
-      model: 'gpt-4o',
+    const completion = await this.ask({
+      max: 1500,
       messages: [
         { role: 'system', content: systemPrompt },
         {
@@ -304,7 +306,7 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
       response_format: { type: 'json_object' },
     });
 
-    trackAi({ kind: 'informe', model: completion.model ?? 'gpt-4o', usage: completion.usage as any, tenantId, clientId: dto.client_id });
+    trackAi({ kind: 'informe', model: completion.model, usage: completion.usage, tenantId, clientId: dto.client_id });
     const raw = completion.choices[0]?.message?.content ?? '{"questions":[]}';
     try {
       const parsed = JSON.parse(raw);
@@ -331,8 +333,7 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
     const transcription = String(dto.transcription ?? '').trim();
     if (transcription.length < 200) throw new BadRequestException('La transcripción es demasiado corta para sacar un informe. Pega la reunión completa.');
     if (transcription.length > 400000) throw new BadRequestException('La transcripción es demasiado larga (máximo 400.000 caracteres). Divídela en dos informes.');
-    const apiKey = process.env.OPENAI_API_KEY || this.config.get<string>('OPENAI_API_KEY');
-    if (!apiKey) throw new BadRequestException('OPENAI_API_KEY no configurada. Añádela en Ajustes → Integraciones.');
+    if (!hasTextAi()) throw new BadRequestException(NO_AI_KEY);
 
     let context = '';
     if (dto.client_id) {
@@ -343,17 +344,15 @@ Sin texto adicional, sin explicaciones, solo el JSON.`;
     const meetingDate = /^\d{4}-\d{2}-\d{2}$/.test(dto.meeting_date ?? '') ? dto.meeting_date! : '';
     if (meetingDate) context += `\nFecha de la reunión: ${meetingDate}`;
 
-    const OpenAI = (await import('openai')).default;
-    const openai = new OpenAI({ apiKey });
-    const completion = await openai.chat.completions.create({
-      model: 'gpt-4o',
+    const completion = await this.ask({
+      max: 8000, effort: 'medium',
       messages: [
         { role: 'system', content: meetingSystemPrompt(today) },
         { role: 'user', content: `Genera el informe de esta reunión.${context}\n\nTRANSCRIPCIÓN:\n---\n${transcription}\n---` },
       ],
       response_format: { type: 'json_schema', json_schema: { name: 'meeting_report', strict: true, schema: MEETING_SCHEMA as any } },
     });
-    trackAi({ kind: 'informe', model: completion.model ?? 'gpt-4o', usage: completion.usage as any, tenantId, clientId: dto.client_id });
+    trackAi({ kind: 'informe', model: completion.model, usage: completion.usage, tenantId, clientId: dto.client_id });
     const raw = completion.choices[0]?.message?.content;
     if (!raw) throw new BadRequestException('No se ha podido generar el informe. Inténtalo de nuevo.');
     const report: MeetingReport = { kind: 'meeting', ...JSON.parse(raw) };

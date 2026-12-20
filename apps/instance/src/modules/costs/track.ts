@@ -38,8 +38,8 @@ export function trackSearch(e: SearchCostEvent): void {
   try { if (e?.usd > 0 && e.runId) searchSink?.(e); } catch { /* el control de costes nunca rompe una búsqueda */ }
 }
 
-/** OpenAI no puede contestar por falta de crédito o por la clave: `backup` dice si ha contestado la IA de apoyo. */
-export interface AiDownEvent { why: 'credit' | 'key'; reason: string; backup: boolean }
+/** Claude u OpenAI no pueden contestar por falta de crédito o por la clave: `backup` dice si ha contestado otra IA y `by`, cuál. */
+export interface AiDownEvent { why: 'credit' | 'key'; reason: string; backup: boolean; provider?: 'claude' | 'openai' | 'google'; by?: string }
 let downSink: ((e: AiDownEvent) => void) | null = null;
 export function setAiDownSink(fn: ((e: AiDownEvent) => void) | null) { downSink = fn; }
 export function reportAiDown(e: AiDownEvent): void {

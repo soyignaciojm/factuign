@@ -43,6 +43,12 @@ export class AdminConfigController {
   @Post('openai')
   saveOpenAI(@Body() body: { api_key?: string }) { return this.svc.saveOpenAIConfig(body); }
 
+  @Post('claude')
+  saveClaude(@Body() body: { api_key?: string; remove?: boolean }) { return this.svc.saveClaudeConfig(body); }
+
+  @Post('test/claude')
+  testClaude() { return this.svc.testClaude(); }
+
   @Post('google-ai')
   saveGoogleAi(@Body() body: { api_key?: string }) { return this.svc.saveGoogleAiConfig(body); }
 

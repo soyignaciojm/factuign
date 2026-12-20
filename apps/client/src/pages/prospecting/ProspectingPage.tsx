@@ -216,7 +216,7 @@ function Campaigns({ access, onSee, onAssist }: { access: Access; onSee: (id: st
         <ApifyKey configured={access.apify}/>
         <button type="button" className="btn-primary" onClick={() => setForm(true)}><Plus size={16}/> Nueva búsqueda</button>
       </div>
-      {!access.ai && <div className="card p-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> Sin la clave de OpenAI la búsqueda funciona, pero no se redacta el guion de cada negocio.</div>}
+      {!access.ai && <div className="card p-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> Sin la clave de Claude o de OpenAI la búsqueda funciona, pero no se redacta el guion de cada negocio.</div>}
       {isLoading && <div className="card p-8 text-center text-gray-400"><Loader2 className="animate-spin mx-auto"/></div>}
       {!isLoading && !data?.length && <div className="card p-8 text-center text-sm text-gray-500">Todavía no hay ninguna búsqueda. Crea la primera con «Nueva búsqueda».</div>}
       {(data ?? []).map(c => {
@@ -507,7 +507,7 @@ export default function ProspectingPage() {
           {tab === 'ruta' && <RouteView access={access}/>}
           {tab === 'negocios' && <LeadsView access={access} campaignId={campaignId} setCampaignId={setCampaignId}/>}
           {tab === 'busquedas' && <Campaigns access={access} onSee={id => { setCampaignId(id); setTab('negocios'); }} onAssist={c => { setAssist({ ...c, n: Date.now() }); setTab('asistente'); }}/>}
-          {tab === 'asistente' && (access.sequences && access.ai ? <AssistantTab search={assist} onUsed={() => setAssist(null)} onPickSearch={() => setTab('busquedas')}/> : <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200">{access.ai ? 'Falta actualizar la base de datos para las campañas de correo.' : 'Falta la clave de OpenAI (Configuración → Integraciones).'}</div>)}
+          {tab === 'asistente' && (access.sequences && access.ai ? <AssistantTab search={assist} onUsed={() => setAssist(null)} onPickSearch={() => setTab('busquedas')}/> : <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200">{access.ai ? 'Falta actualizar la base de datos para las campañas de correo.' : 'Falta la clave de Claude o de OpenAI (Configuración → Integraciones).'}</div>)}
           {tab === 'secuencia' && <SequenceTab ready={!!access.sequences} seqId={seqId} setSeqId={setSeqId} pending={pending} clearPending={() => setPending(null)}/>}
         </>
       )}
