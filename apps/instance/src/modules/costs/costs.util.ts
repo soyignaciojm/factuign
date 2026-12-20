@@ -14,6 +14,8 @@ export const AI_PRICES: [string, number, number, number][] = [
   ['gpt-5.4-mini', 0.75, 0.075, 4.5],
   ['gpt-5.4-nano', 0.2, 0.02, 1.25],
   ['gpt-5.4', 2.5, 0.25, 15],
+  // Precio tomado de comparadores el 19-dic-2026 (5 / 0,50 / 30 USD por millón); la página oficial no se pudo leer: revisar.
+  ['gpt-5.5', 5, 0.5, 30],
   ['gpt-4.1-mini', 0.4, 0.1, 1.6],
   ['gpt-4.1-nano', 0.1, 0.025, 0.4],
   ['gpt-4.1', 2, 0.5, 8],
@@ -53,7 +55,7 @@ export function audioCost(seconds: number) {
 export const roughTokens = (chars: number) => Math.ceil(Math.max(0, chars) / 3.5);
 
 export interface CostRow {
-  created_at: string; source: 'ai' | 'whatsapp'; kind: string; model: string | null;
+  created_at: string; source: 'ai' | 'whatsapp' | 'apify'; kind: string; model: string | null;
   conversation_id: string | null; client_id: string | null;
   tokens_in: number; tokens_cached: number; tokens_out: number; amount: number | string; currency: string; estimated: boolean;
 }
@@ -74,17 +76,19 @@ export function summarize(rows: CostRow[], tz = 'Europe/Madrid') {
   const totals = new Map<string, any>(), days = new Map<string, any>(), kinds = new Map<string, any>(), models = new Map<string, any>(), convs = new Map<string, any>();
   for (const r of rows) {
     const amount = Number(r.amount) || 0, cur = r.currency || 'USD', ai = r.source === 'ai';
-    add(totals, cur, () => ({ currency: cur, ai: 0, whatsapp: 0, total: 0, ai_calls: 0, templates: 0 }), o => {
-      o.total += amount; if (ai) { o.ai += amount; o.ai_calls++; } else { o.whatsapp += amount; o.templates++; }
+    // Las búsquedas de negocios (Apify) no son IA ni WhatsApp: van aparte y sin persona.
+    const search = r.source === 'apify';
+    add(totals, cur, () => ({ currency: cur, ai: 0, whatsapp: 0, search: 0, total: 0, ai_calls: 0, templates: 0, searches: 0 }), o => {
+      o.total += amount; if (search) { o.search += amount; o.searches++; } else if (ai) { o.ai += amount; o.ai_calls++; } else { o.whatsapp += amount; o.templates++; }
     });
     const day = localDay(r.created_at, tz);
-    add(days, `${day}|${cur}`, () => ({ day, currency: cur, ai: 0, whatsapp: 0 }), o => { if (ai) o.ai += amount; else o.whatsapp += amount; });
+    add(days, `${day}|${cur}`, () => ({ day, currency: cur, ai: 0, whatsapp: 0, search: 0 }), o => { if (search) o.search += amount; else if (ai) o.ai += amount; else o.whatsapp += amount; });
     add(kinds, `${r.source}|${r.kind}|${cur}`, () => ({ source: r.source, kind: r.kind, currency: cur, amount: 0, count: 0 }), o => { o.amount += amount; o.count++; });
     if (ai) add(models, `${r.model ?? ''}|${cur}`, () => ({ model: r.model ?? '', currency: cur, amount: 0, count: 0, tokens_in: 0, tokens_cached: 0, tokens_out: 0 }), o => {
       o.amount += amount; o.count++; o.tokens_in += r.tokens_in; o.tokens_cached += r.tokens_cached; o.tokens_out += r.tokens_out;
     });
     // Por persona: la conversación si la hay; si no (borradores de correo, conversación borrada), el cliente.
-    const who = r.conversation_id ? `c:${r.conversation_id}` : r.client_id ? `k:${r.client_id}` : '';
+    const who = search ? '' : r.conversation_id ? `c:${r.conversation_id}` : r.client_id ? `k:${r.client_id}` : '';
     if (who) add(convs, `${who}|${cur}`, () => ({ conversation_id: r.conversation_id, client_id: r.client_id, currency: cur, ai: 0, whatsapp: 0, total: 0, ai_calls: 0, templates: 0, last: r.created_at }), o => {
       o.total += amount; if (ai) { o.ai += amount; o.ai_calls++; } else { o.whatsapp += amount; o.templates++; }
       if (r.client_id && !o.client_id) o.client_id = r.client_id;
@@ -124,17 +128,45 @@ export function whatsappCharge(wam: any): { action: 'skip' } | { action: 'delete
 }
 
 /** Canal al que pertenece un gasto. `web` = la conversación es del chat de la web. */
-export type CostChannel = 'whatsapp' | 'web' | 'correos' | 'informes' | 'campanas' | 'conocimiento' | 'plantillas';
-export const CHANNEL_ORDER: CostChannel[] = ['whatsapp', 'web', 'correos', 'informes', 'campanas', 'conocimiento', 'plantillas'];
+export type CostChannel = 'whatsapp' | 'web' | 'correos' | 'informes' | 'campanas' | 'prospeccion' | 'conocimiento' | 'plantillas';
+export const CHANNEL_ORDER: CostChannel[] = ['whatsapp', 'web', 'correos', 'informes', 'campanas', 'prospeccion', 'conocimiento', 'plantillas'];
+
+/** Los tres gastos de Prospección: buscar negocios (Apify), puntuarlos (IA) y preparar campañas y correos (IA). */
+export const KIND_PROSPECT_SEARCH = 'prospeccion_busqueda', KIND_PROSPECT_SCORE = 'prospeccion', KIND_PROSPECT_EMAILS = 'prospeccion_correos';
+const PROSPECTING_KINDS = [KIND_PROSPECT_SEARCH, KIND_PROSPECT_SCORE, KIND_PROSPECT_EMAILS];
+
+/** Convierte las búsquedas de Prospección (su coste lo comunica Apify al terminar) en apuntes, sin guardarlos. */
+export function searchRows(searches: { cost_usd?: unknown; finished_at?: string | null; created_at?: string | null }[]): CostRow[] {
+  return searches.filter(c => Number(c.cost_usd) > 0 && (c.finished_at || c.created_at)).map(c => ({
+    created_at: String(c.finished_at || c.created_at), source: 'apify' as const, kind: KIND_PROSPECT_SEARCH, model: null, conversation_id: null, client_id: null,
+    tokens_in: 0, tokens_cached: 0, tokens_out: 0, amount: round6(Number(c.cost_usd)), currency: 'USD', estimated: false,
+  }));
+}
+
+/** Prospección desglosada (en dólares): buscar, puntuar, preparar campañas y correos, y el total. */
+export function prospectingBreakdown(rows: CostRow[]) {
+  const o = { search: 0, searches: 0, scoring: 0, scoring_calls: 0, emails: 0, emails_calls: 0, total: 0, currency: 'USD' };
+  for (const r of rows) {
+    if ((r.currency || 'USD') !== 'USD') continue;
+    const a = Number(r.amount) || 0;
+    if (r.source === 'apify') { o.search += a; o.searches++; }
+    else if (r.source === 'ai' && r.kind === KIND_PROSPECT_SCORE) { o.scoring += a; o.scoring_calls++; }
+    else if (r.source === 'ai' && r.kind === KIND_PROSPECT_EMAILS) { o.emails += a; o.emails_calls++; }
+    else continue;
+    o.total += a;
+  }
+  return fix(o);
+}
 
 export function channelOf(r: Pick<CostRow, 'source' | 'kind' | 'conversation_id'>, webConversations: Set<string>): CostChannel {
   if (r.source === 'whatsapp') return 'plantillas';
+  if (r.source === 'apify' || PROSPECTING_KINDS.includes(r.kind)) return 'prospeccion';
   if (r.kind === 'correo') return 'correos';
   if (r.kind === 'informe') return 'informes';
   if (r.kind === 'campana') return 'campanas';
   if (r.conversation_id) return webConversations.has(r.conversation_id) ? 'web' : 'whatsapp';
   // Búsquedas en la base de conocimiento sin conversación (p. ej. al guardar un documento).
-  return r.kind === 'conocimiento' ? 'conocimiento' : 'whatsapp';
+  return r.kind === 'conocimiento' || r.kind === 'configurar_agente' ? 'conocimiento' : 'whatsapp';
 }
 
 /** Gasto por canal y moneda, siempre en el mismo orden. */

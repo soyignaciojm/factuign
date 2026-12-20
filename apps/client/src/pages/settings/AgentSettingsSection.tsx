@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import AgentSetup, { setupStatusQuery } from './AgentSetup';
 import {
   Loader2, Save, Bot, Copy, Check, X, Sparkles, Settings2,
   Filter, ShoppingCart, CalendarClock, Repeat, ChevronRight, ChevronLeft,
@@ -174,8 +175,8 @@ function PromptEditor({ form, setForm }: { form: AgentSettings; setForm: (f: Age
 }
 
 /* ── Wizard de instalación ───────────────────────────────────── */
-function SetupWizard({ form, setForm, onFinish, saving }: {
-  form: AgentSettings; setForm: (f: AgentSettings) => void; onFinish: () => void; saving: boolean;
+function SetupWizard({ form, setForm, onFinish, saving, onAssistant }: {
+  form: AgentSettings; setForm: (f: AgentSettings) => void; onFinish: () => void; saving: boolean; onAssistant?: () => void;
 }) {
   const [step, setStep] = useState(0);
   const steps = ['Tu negocio', 'Objetivo', 'Datos a captar', 'Prompt', 'Extras'];
@@ -208,6 +209,7 @@ function SetupWizard({ form, setForm, onFinish, saving }: {
           <h3 className="font-semibold text-gray-900">Configurar tu agente IA</h3>
           <p className="text-sm text-gray-500 mt-0.5">Paso {step + 1} de {steps.length} — {steps[step]}</p>
         </div>
+        {onAssistant && <button type="button" onClick={onAssistant} className="btn-ghost text-sm"><Sparkles size={13}/> Que me pregunte el asistente</button>}
       </div>
 
       {/* Barra de pasos */}
@@ -486,23 +488,38 @@ export default function AgentSettingsSection() {
   const [form, setForm] = useState<AgentSettings | null>(null);
   useEffect(() => { if (data && !form) setForm(data); }, [data]);
   const [reconfigure, setReconfigure] = useState(false);
+  const [manual, setManual] = useState(false);
+  // Solo responde al administrador; para los demás (o si falla) queda el asistente de siempre.
+  const { data: setup, isLoading: setupLoading } = useQuery(setupStatusQuery);
 
   const save = useMutation({
     mutationFn: (patch: AgentSettings) => api.patch('/ai-knowledge/agent-settings', patch).then(r => r.data),
     onSuccess: (updated) => { setForm(updated); qc.invalidateQueries({ queryKey: ['ai-agent-settings'] }); },
   });
 
-  if (isLoading || !form) return (
+  if (isLoading || setupLoading || !form) return (
     <div className="card p-6"><Loader2 className="animate-spin text-gray-300" size={20}/></div>
   );
 
   const showWizard = !form.ai_agent_setup_completed || reconfigure;
 
+  if (showWizard && setup && !manual) {
+    return (
+      <AgentSetup
+        status={setup} onManual={() => setManual(true)}
+        // Al guardar se queda en pantalla hasta que pulse «Terminar»; mientras, el formulario coge lo nuevo.
+        onSaved={() => { setReconfigure(true); api.get('/ai-knowledge/agent-settings').then(r => { setForm(r.data); qc.setQueryData(['ai-agent-settings'], r.data); }).catch(() => undefined); }}
+        onClose={form.ai_agent_setup_completed ? () => setReconfigure(false) : undefined}
+      />
+    );
+  }
+
   if (showWizard) {
     return (
       <SetupWizard
         form={form} setForm={(f) => setForm(f)} saving={save.isPending}
-        onFinish={() => save.mutate({ ...form, ai_agent_setup_completed: true }, { onSuccess: () => setReconfigure(false) })}
+        onFinish={() => save.mutate({ ...form, ai_agent_setup_completed: true }, { onSuccess: () => { setReconfigure(false); setManual(false); qc.invalidateQueries({ queryKey: ['agent-setup'] }); } })}
+        onAssistant={setup ? () => setManual(false) : undefined}
       />
     );
   }

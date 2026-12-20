@@ -10,8 +10,9 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../auth/types';
 import type { AuthUser } from '../auth/types';
-import { aiCost, audioCost, byChannel, creditBalance, openaiSpent, OPENAI_BILLING_URL, roughTokens, summarize, whatsappCharge, type CostRow } from './costs.util';
-import { setAiDownSink, setCostSink, type AiCostEvent, type AiDownEvent } from './track';
+import { aiCost, audioCost, byChannel, creditBalance, prospectingBreakdown, searchRows, openaiSpent, OPENAI_BILLING_URL, roughTokens, summarize, whatsappCharge, type CostRow } from './costs.util';
+import { setAiDownSink, setCostSink, setSearchCostSink, type AiCostEvent, type AiDownEvent, type SearchCostEvent } from './track';
+import { KIND_PROSPECT_SEARCH } from './costs.util';
 import { YCloudProviderService } from '../whatsapp/ycloud-provider.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -36,8 +37,8 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
 
   constructor(@Inject(SUPABASE_ADMIN) private readonly sb: SupabaseClient, private readonly moduleRef?: ModuleRef) {}
 
-  onModuleInit() { setCostSink(e => { void this.recordAi(e); }); setAiDownSink(e => { void this.aiDown(e); }); }
-  onModuleDestroy() { setCostSink(null); setAiDownSink(null); }
+  onModuleInit() { setCostSink(e => { void this.recordAi(e); }); setAiDownSink(e => { void this.aiDown(e); }); setSearchCostSink(e => { void this.recordSearch(e); }); }
+  onModuleDestroy() { setCostSink(null); setAiDownSink(null); setSearchCostSink(null); }
 
   // ── Crédito de OpenAI ──────────────────────────────────────────────────────────────────────────────────────
   // OpenAI no deja consultar el saldo con la clave de la API. Se anota el saldo que marca su página y el programa
@@ -136,6 +137,33 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
     return this.ready;
   }
 
+  /**
+   * ¿Está la migración 044? Con ella cada búsqueda de negocios se apunta aquí (y sobrevive a repetirla o borrarla)
+   * y cada gasto de Prospección dice de qué búsqueda es. Sin ella, el coste de las búsquedas se lee de la propia búsqueda.
+   */
+  private bySearch: boolean | null = null;
+  private bySearchAt = 0;
+  async hasSearchCosts(): Promise<boolean> {
+    if (this.bySearch) return true;
+    if (Date.now() - this.bySearchAt < 60000) return false;
+    this.bySearchAt = Date.now();
+    const { error } = await this.sb.from('usage_costs').select('search_id').limit(1);
+    this.bySearch = !error;
+    return this.bySearch;
+  }
+
+  /** Apunta lo que ha cobrado Apify por una ejecución (una fila por ejecución: repetir el aviso no duplica). */
+  async recordSearch(e: SearchCostEvent): Promise<void> {
+    try {
+      if (!(await this.isReady()) || !(await this.hasSearchCosts())) return;
+      const { error } = await this.sb.from('usage_costs').upsert({
+        tenant_id: e.tenantId, source: 'apify', kind: KIND_PROSPECT_SEARCH, model: null, amount: Math.round(Number(e.usd) * 1e6) / 1e6, currency: 'USD', estimated: false,
+        ref: `apify:${String(e.runId)}`.slice(0, 200), search_id: UUID.test(String(e.searchId)) ? e.searchId : null,
+      }, { onConflict: 'ref' });
+      if (error) this.logger.warn(`coste de la búsqueda no apuntado: ${error.message}`);
+    } catch (err: any) { this.logger.warn(`coste de la búsqueda no apuntado: ${err?.message ?? err}`); }
+  }
+
   /** Una instalación = un negocio. */
   private async tenantId(): Promise<string | null> {
     if (this.tenant) return this.tenant;
@@ -158,6 +186,7 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
         conversation_id: e.conversationId && UUID.test(e.conversationId) ? e.conversationId : null,
         client_id: e.clientId && UUID.test(e.clientId) ? e.clientId : null,
         ...c, estimated: c.estimated || (!audio && !e.usage), currency: 'USD',
+        ...(e.searchId && UUID.test(e.searchId) && await this.hasSearchCosts() ? { search_id: e.searchId } : {}),
       });
       if (error) this.logger.warn(`coste de IA no apuntado: ${error.message}`);
     } catch (err: any) { this.logger.warn(`coste de IA no apuntado: ${err?.message ?? err}`); }
@@ -220,6 +249,9 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
     const start = new Date(from.getTime() - 2 * 3600000).toISOString();
     const end = new Date(to.getTime() + 26 * 3600000).toISOString();
     const rows = await this.rows(tenantId, q => q.gte('created_at', start).lt('created_at', end));
+    // Con la migración 044 las búsquedas ya vienen en la tabla; sin ella se leen de cada búsqueda.
+    const detailed = await this.hasSearchCosts();
+    if (!detailed) rows.push(...await this.searchCosts(tenantId, start, end));
     const s = summarize(rows);
     // Nombre de cada persona: el del cliente o el que dio en la conversación.
     const convIds = [...new Set(rows.map(r => r.conversation_id).filter(Boolean) as string[])].slice(0, 2000);
@@ -247,7 +279,19 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
     });
     const web = new Set([...convs.values()].filter(c => String(c.phone).startsWith('web:')).map(c => c.id as string));
     const [messages, ycloud] = await Promise.all([this.messages(tenantId, start, end), this.ycloudBalance()]);
-    return { ready: true, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), ...s, people, by_channel: byChannel(rows, web), messages, ycloud };
+    return { ready: true, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), ...s, people, by_channel: byChannel(rows, web), prospecting: { ...prospectingBreakdown(rows), detailed }, messages, ycloud };
+  }
+
+  /**
+   * Lo que costó cada búsqueda de negocios de Prospección (lo cobra Apify y queda guardado en la propia búsqueda).
+   * Solo se usa mientras falte la migración 044 (con ella cada búsqueda queda apuntada en `usage_costs` al pagarse).
+   */
+  private async searchCosts(tenantId: string, start: string, end: string): Promise<CostRow[]> {
+    try {
+      const { data, error } = await this.sb.from('prospect_campaigns').select('cost_usd, finished_at, created_at').eq('tenant_id', tenantId).gt('cost_usd', 0).limit(2000);
+      if (error) return [];
+      return searchRows((data ?? []) as any[]).filter(r => r.created_at >= start && r.created_at < end);
+    } catch { return []; }
   }
 
   /** Mensajes enviados en el periodo: por el agente, a mano, plantillas; y aparte los del chat de la web, que no pasan por WhatsApp. */

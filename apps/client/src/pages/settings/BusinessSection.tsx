@@ -15,7 +15,7 @@ const KNOW: { key: string; title: string }[] = [
 const MAX_QUESTIONS = 5;
 interface Pipeline { key: string; label: string; tag: string; when: string; }
 interface Profile {
-  signer_name: string; signer_role: string; show_photo: boolean; no_teach: string;
+  signer_name: string; signer_role: string; show_photo: boolean; privacy_url: string; no_teach: string;
   call_cases: CallCase[]; phone_call: { enabled: boolean; topics: string };
   pipelines: Pipeline[]; default_pipeline: string;
 }
@@ -79,6 +79,12 @@ export default function BusinessSection() {
           Poner la foto en la firma de los correos
         </label>
         {p.show_photo && !data?.has_photo && <p className="text-xs text-amber-700 mt-1">Aún no hay foto subida: súbela en «Enlaces de WhatsApp» y aparecerá en la firma.</p>}
+      </Block>
+
+      <Block title="Política de privacidad" hint="La dirección de la página de tu web donde la tienes. Con ella, quien entra por uno de tus enlaces de WhatsApp tiene que aceptarla antes de escribirte, y queda apuntado en su ficha.">
+        <label className="label" htmlFor="bz-privacy">Dirección de la página</label>
+        <input id="bz-privacy" type="url" className="input" maxLength={300} value={p.privacy_url ?? ''} onChange={e => set({ privacy_url: e.target.value })} placeholder="https://tuempresa.com/privacidad"/>
+        <p className="text-xs text-gray-500 mt-1">Tiene que empezar por https://. Vacío = no se pide.</p>
       </Block>
 
       <Block title="Lo que el agente no explica gratis" hint="El agente es comercial: no da clases ni asesoría por el chat, lleva a la persona a tu formación o servicio. Escribe aquí qué no debe explicar ni enseñar.">

@@ -6,6 +6,8 @@ import { api } from '@/lib/api';
 import { applyTheme } from '@/components/layout/ThemeProvider';
 import { CheckCircle, XCircle, Loader2, Save, Plus, Edit2, Trash2, Star, X, Copy, Check, Bot, ExternalLink, Building2, Printer, Plug, Link2, MessageCircle, CalendarDays, BookOpen, KeyRound, Sparkles, Search, UserPlus, FilePlus2, ClipboardList, Receipt, BarChart3, Mail, PenLine, Euro, RefreshCw, Lock, Briefcase, Megaphone, Eye, TrendingUp, Compass, ListOrdered, Pause, Users, UserMinus, SlidersHorizontal, ShieldCheck } from 'lucide-react';
 import BusinessSection from './BusinessSection';
+import AgentRulesSection from './AgentRulesSection';
+import AgentProductsSection from './AgentProductsSection';
 import PdfTemplateSection from './PdfTemplateSection';
 import AiKnowledgeSection from './AiKnowledgeSection';
 import AgentSettingsSection from './AgentSettingsSection';
@@ -881,7 +883,7 @@ export default function SettingsPage() {
         {tab === 'pdf'          && <PdfTemplateSection />}
         {tab === 'verifactu'    && <VerifactuSection/>}
         {tab === 'integrations' && <IntegrationsSection/>}
-        {tab === 'agent'        && <><AgentSettingsSection/><AgentLabSection/></>}
+        {tab === 'agent'        && <><AgentSettingsSection/><AgentLabSection/><AgentProductsSection/><AgentRulesSection/></>}
         {tab === 'wa-links'     && <WhatsappLinksSection/>}
         {tab === 'webchat'      && <WebChatSection/>}
         {tab === 'agenda'       && <AgendaSection/>}

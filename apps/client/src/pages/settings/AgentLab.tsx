@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { ask } from '@/lib/confirm';
 import {
   Loader2, FlaskConical, X, Send, RotateCcw, Repeat, Undo2, Save, PencilLine, ChevronDown, User, ShieldCheck,
   Trash2, ListChecks, Search,
@@ -29,7 +30,6 @@ function errorText(e: any): string {
 
 const SAVE_WORDS = /^\s*(s[ií][,.]?\s+)?(vale[,.]?\s+)?(gu[aá]rda(lo|la|r)?|apl[ií]ca(lo|la|r)?|adelante|hazlo|conf[ií]rma(lo|r)?)\b/i;
 let seq = 1;
-const ask = async (message: string, _ok?: string, _danger?: boolean) => window.confirm(message);
 
 /* ── Qué ha hecho ─────────────────────────────────────────── */
 
@@ -126,7 +126,7 @@ function LabWindow({ onClose }: { onClose: () => void }) {
 
   const push = (...more: Omit<Item, 'id'>[]) => setItems(list => [...list, ...more.map(m => ({ ...m, id: seq++ }))]);
   const patch = (id: number, p: Partial<Item>) => setItems(list => list.map(i => (i.id === id ? { ...i, ...p } : i)));
-  const refresh = () => { ['business', 'agent-lab-notes', 'agent-lab-changes'].forEach(k => qc.invalidateQueries({ queryKey: [k] })); };
+  const refresh = () => { ['business', 'agent-products', 'agent-rules', 'agent-lab-notes', 'agent-lab-changes'].forEach(k => qc.invalidateQueries({ queryKey: [k] })); };
 
   const history = (list: Item[]) => {
     const out: { from: 'client' | 'agent'; text: string }[] = [];

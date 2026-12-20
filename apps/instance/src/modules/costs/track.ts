@@ -17,6 +17,8 @@ export interface AiCostEvent {
   tenantId?: string | null;
   conversationId?: string | null;
   clientId?: string | null;
+  /** Prospección: la búsqueda a la que pertenece el gasto. */
+  searchId?: string | null;
 }
 
 let sink: ((e: AiCostEvent) => void) | null = null;
@@ -26,6 +28,14 @@ export const SANDBOX_CONVERSATION = '00000000-0000-4000-8000-0000000000aa';
 export function trackAi(e: AiCostEvent): void {
   if (e?.conversationId === SANDBOX_CONVERSATION) e = { ...e, conversationId: undefined };
   try { sink?.(e); } catch { /* el control de costes nunca rompe una respuesta */ }
+}
+
+/** Lo que ha cobrado Apify por una ejecución de una búsqueda de negocios. `runId` evita apuntarla dos veces. */
+export interface SearchCostEvent { tenantId: string; searchId: string; runId: string; usd: number }
+let searchSink: ((e: SearchCostEvent) => void) | null = null;
+export function setSearchCostSink(fn: ((e: SearchCostEvent) => void) | null) { searchSink = fn; }
+export function trackSearch(e: SearchCostEvent): void {
+  try { if (e?.usd > 0 && e.runId) searchSink?.(e); } catch { /* el control de costes nunca rompe una búsqueda */ }
 }
 
 /** OpenAI no puede contestar por falta de crédito o por la clave: `backup` dice si ha contestado la IA de apoyo. */

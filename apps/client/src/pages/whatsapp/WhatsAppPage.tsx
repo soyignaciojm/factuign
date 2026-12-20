@@ -49,8 +49,8 @@ interface Conversation {
 }
 
 /** Datos que el contacto ha ido dando en la conversación, antes de convertirlo en cliente. */
-interface ContactData { name?: string; email?: string; phone?: string; company?: string; city?: string; address?: string; interest?: string; notes?: string; pipeline?: string; _updated_at?: string; _lead_at?: string;
-  origin?: { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; at?: string } | null; }
+interface ContactData { name?: string; email?: string; phone?: string; company?: string; city?: string; address?: string; interest?: string; business?: string; need?: string; tools?: string; volume?: string; urgency?: string; budget?: string; notes?: string; pipeline?: string; _updated_at?: string; _lead_at?: string;
+  origin?: { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; privacy_at?: string; at?: string } | null; }
 interface PipelineOpt { key: string; label: string; tag: string; when: string; }
 
 /** Nombre a mostrar: el del cliente, si no el que ha dicho en el chat, y si no el teléfono. */
@@ -353,7 +353,7 @@ function ConvertToClientModal({ conversationId, initial, onClose, onDone }: {
   const [company, setCompany] = useState(initial?.company ?? '');
   const [city, setCity] = useState(initial?.city ?? '');
   const [address, setAddress] = useState(initial?.address ?? '');
-  const notes = [initial?.interest ? `Interés: ${initial.interest}` : '', initial?.notes ?? ''].filter(Boolean).join('\n');
+  const notes = [initial?.interest ? `Interés: ${initial.interest}` : '', initial?.business ? `A qué se dedica: ${initial.business}` : '', initial?.need ? `Qué necesita: ${initial.need}` : '', initial?.tools ? `Cómo lo hacen hoy: ${initial.tools}` : '', initial?.volume ? `Equipo y volumen: ${initial.volume}` : '', initial?.urgency ? `Urgencia: ${initial.urgency}` : '', initial?.budget ? `Presupuesto: ${initial.budget}` : '', initial?.notes ?? ''].filter(Boolean).join('\n');
   const [pipeline, setPipeline] = useState(initial?.pipeline ?? '');
   const { data: pipelines = [] } = useQuery<PipelineOpt[]>({
     queryKey: ['wa-pipelines'], queryFn: () => api.get('/whatsapp-inbox/pipelines').then(r => r.data), staleTime: 600_000,
@@ -439,6 +439,12 @@ const CONTACT_ROWS: { key: keyof ContactData; label: string; multiline?: boolean
   { key: 'city', label: 'Ciudad' },
   { key: 'address', label: 'Dirección' },
   { key: 'interest', label: 'Qué le interesa', multiline: true },
+  { key: 'business', label: 'A qué se dedica', multiline: true },
+  { key: 'need', label: 'Qué necesita', multiline: true },
+  { key: 'tools', label: 'Cómo lo hacen hoy / herramientas', multiline: true },
+  { key: 'volume', label: 'Equipo y volumen' },
+  { key: 'urgency', label: 'Urgencia' },
+  { key: 'budget', label: 'Presupuesto' },
   { key: 'notes', label: 'Notas', multiline: true },
 ];
 
@@ -489,6 +495,7 @@ function OriginBlock({ origin }: { origin: ContactData['origin'] }) {
       <p className="text-sm text-gray-800">{origin.label}</p>
       {utm && <p className="text-xs text-gray-400 break-words">{utm}</p>}
       {origin.at && <p className="text-[11px] text-gray-400">Entró el {formatDateTime(origin.at)}</p>}
+      {origin.privacy_at && <p className="text-[11px] text-emerald-700">Aceptó la política de privacidad el {formatDateTime(origin.privacy_at)}</p>}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { loadBusiness } from '../../common/business-profile';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 
 export interface WhatsappLink {
@@ -17,7 +18,7 @@ export interface WhatsappLink {
 }
 
 /** Origen de una conversación: el enlace por el que entró y, si los había, sus parámetros UTM. */
-export interface LinkOrigin { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; via: 'marker' | 'click' | 'text'; }
+export interface LinkOrigin { slug: string; label: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; privacy_at?: string; via: 'marker' | 'click' | 'text'; }
 
 interface PendingClick { slug: string; text: string; at: number; utm: Record<string, string>; }
 
@@ -53,6 +54,18 @@ export class WhatsappLinksService {
   }
 
   private write(links: WhatsappLink[]) { writeFileSync(this.file, JSON.stringify(links, null, 2)); }
+
+  /** Política de privacidad del negocio («» si no la ha puesto). */
+  async privacyUrl(): Promise<string> { return (await loadBusiness(this.sb)).privacy_url; }
+
+  /** El enlace con ese nombre; si no existe, lo crea (el botón de los correos de Prospección usa «correo»). */
+  ensure(slug: string, label: string): WhatsappLink {
+    const found = this.find(slug);
+    if (found) return found;
+    const link: WhatsappLink = { slug, label, message: '', clicks: 0, views: 0, created_at: new Date().toISOString() };
+    this.write(this.withCodes([...this.read(), link]));
+    return link;
+  }
 
   /* ── Identificación del origen sin texto visible ─────────────
    * WhatsApp solo transmite el texto del mensaje, así que el origen viaja de dos formas a la vez:

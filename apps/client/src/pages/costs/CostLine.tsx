@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Coins } from 'lucide-react';
 
-export interface CostTotal { currency: string; ai: number; whatsapp: number; total: number; ai_calls: number; templates: number }
+export interface CostTotal { currency: string; ai: number; whatsapp: number; total: number; ai_calls: number; templates: number; search?: number; searches?: number }
 
 /** Importe con su moneda. Los costes de IA son céntimos: por debajo de 1 se enseñan cuatro decimales. */
 export function money(n: number, currency = 'USD'): string {

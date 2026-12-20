@@ -462,6 +462,28 @@ export class NotificationsService {
     this.logger.log(`Handoff email → ${opts.to}`);
   }
 
+  /** Al negocio: el agente no ha podido reservar una cita que la persona había pedido. */
+  async sendBookingFailedEmail(opts: { to: string; primaryColor?: string; who: string; phone: string; email: string; when: string; subject: string; details: string; cause: string; fixUrl: string; inboxUrl: string }) {
+    if (!this.getTransporter()) return;
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor ?? '#6366f1';
+    const row = (k: string, v: string) => v ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${k}</td><td style="padding:4px 0;color:#111827">${esc(v)}</td></tr>` : '';
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:#b91c1c;border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Cita sin reservar</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(opts.who)} ha pedido una cita y no se ha podido reservar</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 12px">Al cliente se le ha dicho que tú le confirmas la hora por WhatsApp. <strong>No tiene cita en el calendario ni ha recibido ningún correo</strong>: tienes que confirmársela tú.</p>
+  <table cellpadding="0" cellspacing="0" style="margin:0 0 16px;font-size:14px">${row('Pidió', opts.when)}${row('Motivo', opts.subject)}${row('Datos', opts.details)}${row('Correo', opts.email)}${row('Teléfono', opts.phone)}</table>
+  <p style="margin:0 0 18px;padding:12px 16px;background:#fef2f2;border-left:3px solid #b91c1c;border-radius:6px"><strong>Por qué ha fallado:</strong> ${esc(opts.cause)}</p>
+  <a href="${esc(opts.inboxUrl)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a>
+  ${opts.fixUrl ? `<a href="${esc(opts.fixUrl)}" style="display:inline-block;margin-left:8px;color:${color};text-decoration:none;font-weight:600;font-size:14px;padding:11px 12px">Volver a conectar Google Calendar</a>` : ''}
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `Cita sin reservar: ${opts.who}`, html);
+    this.logger.log(`Booking failed email → ${opts.to}`);
+  }
+
   /** Informe de reunión creado solo desde una transcripción de Meet (`ready`) o que no se ha podido crear (`failed`). */
   async sendMeetReportEmail(opts: { to: string; primaryColor?: string; kind: 'ready' | 'failed'; title: string; client: string | null; summary: string; url: string }) {
     if (!this.getTransporter() || !opts.to) return;
@@ -682,6 +704,142 @@ export class NotificationsService {
       this.logger.error(`Reply email to ${opts.to}: ${err.message}`);
       return { ok: false, error: err.message };
     }
+  }
+
+  /**
+   * Correo de una secuencia de prospección: texto sencillo, firma con foto y pie de baja.
+   * Lleva la cabecera de baja con un clic (RFC 8058) para que el programa de correo ofrezca «darse de baja».
+   */
+  async sendProspectEmail(opts: { to: string; subject: string; html: string; text: string; unsubUrl: string }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
+    const transporter = this.getTransporter();
+    if (!transporter) return { ok: false, error: 'El correo saliente (SMTP) no está configurado.' };
+    const [content, foot = ''] = opts.html.split(/(?=<p style="margin:26px 0 0)/);
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2937;font-size:15px;line-height:1.6">
+<div style="max-width:640px">${content}
+<div style="margin-top:22px">${await this.signature()}</div>${foot}</div></body></html>`;
+    const from = process.env.SMTP_FROM || this.config.get('SMTP_FROM') || process.env.SMTP_USER || this.config.get('SMTP_USER', '');
+    const address = String(from).match(/<([^>]+)>/)?.[1] ?? String(from);
+    try {
+      const info: any = await transporter.sendMail({
+        from: { name: await this.senderName(), address }, to: opts.to, subject: opts.subject, html, text: opts.text,
+        headers: { 'List-Unsubscribe': `<${opts.unsubUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+      });
+      this.logger.log('Prospect email sent');
+      return { ok: true, messageId: info?.messageId };
+    } catch (err: any) {
+      this.logger.error(`Prospect email: ${err.message}`);
+      return { ok: false, error: String(err.message ?? 'error').slice(0, 200) };
+    }
+  }
+
+  /** Aviso al negocio: un contacto de prospección ha respondido, ha pulsado el enlace o se ha dado de baja. */
+  async sendProspectNoticeEmail(opts: { to: string; primaryColor?: string; kind: 'reply' | 'click' | 'unsub' | 'error'; business: string; detail: string; url: string }) {
+    const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const color = opts.primaryColor || '#6366f1';
+    const title = { reply: `${opts.business} ha respondido`, click: `${opts.business} ha pulsado el enlace`, unsub: `${opts.business} no quiere más correos`, error: `No se ha podido escribir a ${opts.business}` }[opts.kind];
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Prospección</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(title)}</h1>
+</td></tr><tr><td style="background:#fff;padding:24px 28px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0">${esc(opts.detail)}</p>
+  <p style="margin:18px 0 0"><a href="${esc(opts.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir Prospección</a></p>
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `[Prospección] ${title}`, html);
+  }
+
+  /**
+   * Informe de una conversación con el agente (WhatsApp o chat de la web): quién escribe, si el agente está
+   * contestando, lo que ya se sabe de su caso y la conversación, con el botón para abrirla y cogerla.
+   * Si es un negocio de Prospección lo dice y añade lo que se le envió.
+   */
+  async sendChatReportEmail(opts: {
+    to: string; primaryColor?: string; kind: 'inicio' | 'resumen'; url: string; channel: 'whatsapp' | 'web';
+    agent: 'activo' | 'apagado' | 'bloqueado'; agentReplies: number;
+    contact: { name: string; phone: string; email: string; company: string; business: string; city: string; kind: string; interest: string; product?: string; productWhy?: string };
+    lead: { name: string; category: string; city: string; phone: string; website: string; lastSubject: string; lastSentAt: string; otherPhone: boolean } | null;
+    known: { need: string; tools: string; volume: string; urgency: string; budget: string; notes: string };
+    appointments: string[]; messages: { mine: boolean; text: string; at: string }[]; tz: string;
+  }) {
+    const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor || '#6366f1';
+    const hour = (iso: string) => new Intl.DateTimeFormat('es-ES', { timeZone: opts.tz, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+    const day = (iso: string) => iso ? new Intl.DateTimeFormat('es-ES', { timeZone: opts.tz, day: 'numeric', month: 'long' }).format(new Date(iso)) : '';
+    const L = opts.lead, C = opts.contact;
+    const who = L?.name || C.company || C.name || C.phone || 'Un contacto nuevo';
+    const via = opts.channel === 'web' ? 'el chat de la web' : 'WhatsApp';
+    const title = opts.kind === 'inicio' ? `${who} está hablando con el agente por ${via}` : `Resumen de la conversación con ${who}`;
+    const state = {
+      activo: { bg: '#dcfce7', fg: '#166534', text: `El agente está contestando (${opts.agentReplies} ${opts.agentReplies === 1 ? 'respuesta' : 'respuestas'})` },
+      apagado: { bg: '#fef3c7', fg: '#92400e', text: opts.agentReplies ? 'El agente está apagado en esta conversación' : 'El agente está apagado en esta conversación: nadie le está contestando' },
+      bloqueado: { bg: '#fee2e2', fg: '#b91c1c', text: 'Contacto bloqueado: el agente ha dejado de contestarle' },
+    }[opts.agent];
+    const row = (label: string, value: string) => value ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;font-size:13px;white-space:nowrap;vertical-align:top">${esc(label)}</td><td style="padding:4px 0;color:#111827;font-size:13px">${value}</td></tr>` : '';
+    const join = (...v: string[]) => v.filter(Boolean).join(', ');
+    const rows = [
+      L ? row('Negocio', `<b>${esc(L.name)}</b>${join(L.category, L.city) ? ` · ${esc(join(L.category, L.city))}` : ''}`)
+        : row('Empresa', C.company || C.business ? `<b>${esc(C.company || C.business)}</b>${C.company && join(C.business, C.city) ? ` · ${esc(join(C.business, C.city))}` : !C.company && C.city ? ` · ${esc(C.city)}` : ''}` : ''),
+      row('De dónde viene', L ? 'Negocio de Prospección: le escribimos nosotros' : ''),
+      row('Quién escribe', esc(C.name || 'Todavía no ha dicho su nombre')),
+      row('Tipo de caso', esc(C.kind)),
+      row(opts.channel === 'web' ? 'Teléfono' : 'Escribe desde', C.phone ? `<a href="tel:${esc(C.phone)}" style="color:${color}">${esc(C.phone)}</a>${L?.otherPhone ? ' <span style="color:#6b7280">(no es el teléfono público del negocio; ha llegado por el botón del correo)</span>' : ''}` : ''),
+      row('Teléfono del negocio', L?.otherPhone ? esc(L.phone) : ''),
+      row('Su correo', esc(C.email)),
+      row('Web', L?.website ? `<a href="${esc(L.website)}" style="color:${color}">${esc(L.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''),
+      row('Último correo enviado', L?.lastSubject ? `«${esc(L.lastSubject)}»${L.lastSentAt ? ` · ${esc(day(L.lastSentAt))}` : ''}` : ''),
+      row('Qué pide', esc(C.interest)),
+      row('Lo que encaja', C.product ? `<b>${esc(C.product)}</b>${C.productWhy ? ` · ${esc(C.productWhy)}` : ''}` : ''),
+      row('Cita', opts.appointments.map(esc).join('<br>')),
+    ].join('');
+    const notes = String(opts.known.notes ?? '').trim();
+    const knownRows = notes
+      ? notes.split('\n').map(l => { const m = l.match(/^([^:]{2,30}):\s*(.*)$/); return m ? row(m[1], esc(m[2])) : row('', esc(l)); }).join('')
+      : [row('Problema', esc(opts.known.need)), row('Cómo lo hacen hoy', esc(opts.known.tools)), row('Equipo y volumen', esc(opts.known.volume)), row('Urgencia', esc(opts.known.urgency)), row('Presupuesto', esc(opts.known.budget))].join('');
+    const chat = opts.messages.map(m => `<tr><td align="${m.mine ? 'right' : 'left'}" style="padding:3px 0">
+      <div style="display:inline-block;max-width:85%;text-align:left;background:${m.mine ? '#eef2ff' : '#f3f4f6'};border-radius:10px;padding:8px 11px;font-size:13px;line-height:1.45;color:#111827">
+        <span style="display:block;font-size:11px;font-weight:700;color:${m.mine ? color : '#374151'};margin-bottom:2px">${m.mine ? 'Nosotros' : 'Cliente'} · ${esc(hour(m.at))}</span>${esc(m.text).replace(/\n/g, '<br>')}</div></td></tr>`).join('');
+    const h2 = (t: string) => `<p style="margin:22px 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;color:#6b7280">${t}</p>`;
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">${L ? 'Prospección · ' : ''}${opts.channel === 'web' ? 'Chat de la web' : 'WhatsApp'}</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(title)}</h1>
+</td></tr><tr><td style="background:#fff;padding:22px 28px 26px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0"><span style="display:inline-block;background:${state.bg};color:${state.fg};font-weight:700;font-size:12px;padding:5px 10px;border-radius:999px">${esc(state.text)}</span></p>
+  <p style="margin:16px 0 0"><a href="${esc(opts.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir la conversación</a></p>
+  <p style="margin:8px 0 0;font-size:12px;color:#6b7280">Si quieres seguir tú, ábrela y escribe desde ahí; puedes apagar el agente en esa conversación para que no conteste a la vez.</p>
+  ${h2('Quién es')}<table cellpadding="0" cellspacing="0">${rows}</table>
+  ${h2('Lo que ya se sabe de su caso')}${knownRows ? `<table cellpadding="0" cellspacing="0">${knownRows}</table>` : '<p style="margin:0;font-size:13px;color:#6b7280">Todavía no ha contado nada de su caso.</p>'}
+  ${h2('La conversación')}<table width="100%" cellpadding="0" cellspacing="0">${chat}</table>
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `[${L ? 'Prospección' : opts.channel === 'web' ? 'Chat web' : 'WhatsApp'}] ${title}`, html);
+  }
+
+  /** Aviso de que hay borradores de respuesta preparados en «Correos», con el principio de cada uno y lo que falta por rellenar. */
+  async sendDraftsReadyEmail(opts: { to: string; primaryColor?: string; url: string; items: { who: string; address: string; client: string; subject: string; preview: string; holes: string[] }[] }) {
+    const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const color = opts.primaryColor || '#6366f1';
+    const n = opts.items.length;
+    const title = n === 1 ? `Borrador listo: respuesta a ${opts.items[0].who}` : `${n} borradores de respuesta listos`;
+    const cards = opts.items.map(i => `<div style="border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin:0 0 12px">
+      <p style="margin:0;font-size:14px;color:#111827"><b>${esc(i.who)}</b> <span style="color:#6b7280;font-size:12px">${esc(i.address)}</span>
+        <span style="display:inline-block;margin-left:6px;background:${i.client ? '#dcfce7' : '#e0e7ff'};color:${i.client ? '#166534' : '#3730a3'};font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px">${i.client ? 'Cliente' : 'Todavía no es cliente'}</span></p>
+      <p style="margin:4px 0 0;font-size:13px;color:#374151">Asunto: ${esc(i.subject)}</p>
+      <p style="margin:10px 0 0;font-size:13px;line-height:1.5;color:#374151;background:#f9fafb;border-radius:8px;padding:10px 12px">${esc(i.preview).replace(/\n/g, '<br>')}${i.preview.length >= 420 ? '…' : ''}</p>
+      ${i.holes.length ? `<p style="margin:10px 0 0;font-size:12px;color:#92400e"><b>Te toca rellenar:</b> ${i.holes.map(esc).join(' · ')}</p>` : ''}</div>`).join('');
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto"><tr><td style="background:${color};border-radius:12px 12px 0 0;padding:24px 28px">
+  <p style="margin:0;color:rgba(255,255,255,.85);font-size:12px;font-weight:700;text-transform:uppercase">Correos</p>
+  <h1 style="margin:6px 0 0;color:#fff;font-size:20px">${esc(title)}</h1>
+</td></tr><tr><td style="background:#fff;padding:22px 28px 26px;border-radius:0 0 12px 12px;color:#374151;font-size:14px;line-height:1.55">
+  <p style="margin:0 0 16px">El agente ha preparado la respuesta. No se ha enviado nada: revísala, corrige lo que haga falta y envíala tú.</p>
+  ${cards}
+  <p style="margin:16px 0 0"><a href="${esc(opts.url)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir Correos</a></p>
+</td></tr></table></body></html>`;
+    await this.send(opts.to, `[Correos] ${title}`, html);
   }
 
   /** Correo semanal: clientes que no responden ni por WhatsApp ni por correo. */

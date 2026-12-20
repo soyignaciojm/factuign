@@ -3,16 +3,17 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { Coins, Bot, MessageSquare, Users, Loader2, Lock, Info } from 'lucide-react';
+import { Coins, Bot, MessageSquare, Users, Loader2, Lock, Info, Radar } from 'lucide-react';
 import { money, type CostTotal } from './CostLine';
 import { CHANNELS, channelRows, type CostsExtra } from '@/pages/dashboard/DashboardCosts';
+import { useFunnel, per as perUnit } from '@/pages/prospecting/FunnelView';
 
 interface Person extends CostTotal { conversation_id: string | null; client_id: string | null; client_name: string | null; name: string; channel: 'web' | 'whatsapp' | null; gone: boolean; last: string }
 interface Summary extends Partial<CostsExtra> {
   ready: boolean; message?: string; from: string; to: string;
   totals: CostTotal[];
-  by_day: { day: string; currency: string; ai: number; whatsapp: number }[];
-  by_kind: { source: 'ai' | 'whatsapp'; kind: string; currency: string; amount: number; count: number }[];
+  by_day: { day: string; currency: string; ai: number; whatsapp: number; search?: number }[];
+  by_kind: { source: 'ai' | 'whatsapp' | 'apify'; kind: string; currency: string; amount: number; count: number }[];
   by_model: { model: string; currency: string; amount: number; count: number; tokens_in: number; tokens_cached: number; tokens_out: number }[];
   people: Person[];
   ai_per_conversation: number; conversations_with_ai: number;
@@ -28,6 +29,10 @@ const KIND: Record<string, string> = {
   'ai|correo': 'Borradores de respuesta a correos',
   'ai|informe': 'Informes de reunión',
   'ai|campana': 'Análisis de campañas',
+  'ai|configurar_agente': 'Poner en marcha el agente (entrevista)',
+  'apify|prospeccion_busqueda': 'Prospección: buscar negocios (Apify)',
+  'ai|prospeccion': 'Prospección: puntuar negocios y preparar el guion',
+  'ai|prospeccion_correos': 'Prospección: crear campañas y correos con el asistente',
   'whatsapp|marketing': 'Plantillas de promoción',
   'whatsapp|utility': 'Plantillas de aviso (recordatorios, facturas)',
   'whatsapp|authentication': 'Plantillas de verificación',
@@ -88,13 +93,16 @@ export default function CostsPage() {
   const others = (data?.totals ?? []).filter(t => t.currency !== cur);
   const days = (data?.by_day ?? []).filter(d => d.currency === cur).map(d => ({ ...d, label: `${d.day.slice(8, 10)}/${d.day.slice(5, 7)}` }));
   const people = data?.people ?? [];
+  const pr = data?.prospecting;
+  const funnel = useFunnel(!!pr && pr.total > 0);
+  const searchCost = main?.search ?? 0;
 
   return (
     <div className="p-6 space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2"><Coins size={20}/> Costes</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Lo que cuesta la inteligencia artificial y las plantillas de WhatsApp. Solo lo ves tú, como administrador.</p>
+          <p className="text-sm text-gray-500 mt-0.5">Lo que cuesta la inteligencia artificial, las plantillas de WhatsApp y las búsquedas de Prospección. Solo lo ves tú, como administrador.</p>
         </div>
         <select className="input w-auto" value={range} onChange={e => setRange(e.target.value)}>
           {options.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
@@ -115,7 +123,7 @@ export default function CostsPage() {
 
       {data?.ready && (<>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <Kpi Icon={Coins} label="Total" value={money(main?.total ?? 0, cur)} hint={`Del ${data.from.slice(8, 10)}/${data.from.slice(5, 7)} al ${data.to.slice(8, 10)}/${data.to.slice(5, 7)}`}/>
+          <Kpi Icon={Coins} label="Total" value={money(main?.total ?? 0, cur)} hint={`Del ${data.from.slice(8, 10)}/${data.from.slice(5, 7)} al ${data.to.slice(8, 10)}/${data.to.slice(5, 7)}${searchCost > 0 ? ` · incluye ${money(searchCost, cur)} de búsquedas de negocios` : ''}`}/>
           <Kpi Icon={Bot} label="Inteligencia artificial" value={money(main?.ai ?? 0, cur)} hint={`${main?.ai_calls ?? 0} consultas`}/>
           <Kpi Icon={MessageSquare} label="WhatsApp de pago" value={money(main?.whatsapp ?? 0, cur)} hint={`${main?.templates ?? 0} mensajes cobrados por YCloud`}/>
           <Kpi Icon={Users} label="IA por conversación" value={money(data.ai_per_conversation, 'USD')} hint={`Media de ${data.conversations_with_ai} conversaciones`}/>
@@ -139,10 +147,49 @@ export default function CostsPage() {
                 <Tooltip formatter={(v: any, n: any) => [money(Number(v), cur), n]} contentStyle={{ borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 12 }}/>
                 <Legend wrapperStyle={{ fontSize: 12 }}/>
                 <Bar dataKey="ai" name="Inteligencia artificial" stackId="a" fill="var(--primary)"/>
+                {days.some(d => (d.search ?? 0) > 0) && <Bar dataKey="search" name="Búsquedas de negocios" stackId="a" fill="#f59e0b"/>}
                 <Bar dataKey="whatsapp" name="WhatsApp de pago" stackId="a" fill="#10b981" radius={[4, 4, 0, 0]}/>
               </BarChart>
             </ResponsiveContainer>
           </div>
+
+          {pr && pr.total > 0 && (
+            <div className="card p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                <h2 className="text-sm font-semibold text-gray-700 flex items-center gap-2"><Radar size={16}/> Prospección</h2>
+                <Link to="/prospeccion" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>Ir a Prospección</Link>
+              </div>
+              <table className="w-full text-sm"><tbody>
+                <tr><td className="py-2 text-gray-700">Buscar negocios (Apify)</td><td className="py-2 text-right text-gray-500 whitespace-nowrap">{pr.searches} {pr.searches === 1 ? 'búsqueda' : 'búsquedas'}</td><td className="py-2 text-right font-medium text-gray-900 w-28">{money(pr.search, 'USD')}</td></tr>
+                <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Puntuar negocios y preparar el guion (IA)</td><td className="py-2 text-right text-gray-500 whitespace-nowrap">{pr.scoring_calls} consultas</td><td className="py-2 text-right font-medium text-gray-900">{money(pr.scoring, 'USD')}</td></tr>
+                <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Crear campañas y correos con el asistente (IA)</td><td className="py-2 text-right text-gray-500 whitespace-nowrap">{pr.emails_calls} consultas</td><td className="py-2 text-right font-medium text-gray-900">{money(pr.emails, 'USD')}</td></tr>
+                <tr className="border-t border-gray-200"><td className="py-2 font-semibold text-gray-900">Total de Prospección</td><td/><td className="py-2 text-right font-bold text-gray-900">{money(pr.total, 'USD')}</td></tr>
+              </tbody></table>
+              {!!funnel.data?.searches.length && (
+                <div className="mt-4 overflow-x-auto">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1.5">Lo que ha dado cada búsqueda (desde que se hizo, no solo en estas fechas)</p>
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-xs text-gray-400 uppercase"><th className="pb-1.5 font-semibold">Búsqueda</th><th className="pb-1.5 font-semibold text-right">Gastado</th><th className="pb-1.5 font-semibold text-right">Negocios</th><th className="pb-1.5 font-semibold text-right">Con correo enviado</th><th className="pb-1.5 font-semibold text-right">Respondieron</th><th className="pb-1.5 font-semibold text-right">Clientes</th><th className="pb-1.5 font-semibold text-right">Por respuesta</th><th className="pb-1.5 font-semibold text-right">Por cliente</th></tr></thead>
+                    <tbody>
+                      {funnel.data.searches.filter(s => s.cost.total > 0 || s.funnel.businesses > 0).map(s => (
+                        <tr key={s.id} className="border-t border-gray-100">
+                          <td className="py-1.5 text-gray-800">{s.name}</td>
+                          <td className="py-1.5 text-right font-medium text-gray-900">{money(s.cost.total, 'USD')}</td>
+                          <td className="py-1.5 text-right text-gray-700">{s.funnel.businesses}</td>
+                          <td className="py-1.5 text-right text-gray-700">{s.funnel.emailed}</td>
+                          <td className="py-1.5 text-right text-gray-700">{s.funnel.replied}</td>
+                          <td className="py-1.5 text-right text-gray-700">{s.funnel.clients}</td>
+                          <td className="py-1.5 text-right text-gray-700">{perUnit(s.per.per_reply)}</td>
+                          <td className="py-1.5 text-right text-gray-700">{perUnit(s.per.per_client)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-xs text-gray-400 mt-3">Enviar los correos de una campaña no tiene coste por mensaje. El coste de cada búsqueda es el que comunica Apify. Un negocio cuenta como cliente cuando su correo, su teléfono o su conversación de WhatsApp son los de un cliente. «—» significa que todavía no hay ninguno.{pr.detailed === false ? ' Falta ejecutar la migración 044 para repartir bien lo ya gastado entre puntuar y crear correos, y para saber qué inteligencia artificial gastó cada búsqueda.' : ''}</p>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="card p-5">

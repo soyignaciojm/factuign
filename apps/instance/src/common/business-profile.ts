@@ -1,5 +1,8 @@
+import { BadRequestException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { SupabaseClient } from '@supabase/supabase-js';
+import { AgentProduct, normalizeProducts } from '../modules/whatsapp/agent-products';
+import { SavedRules, normalizeRules } from '../modules/whatsapp/agent-rules';
 
 /**
  * Perfil del negocio: todo lo que distingue a una empresa de otra y que el programa NO debe llevar escrito
@@ -31,6 +34,7 @@ export const CALL_KNOW: Record<string, { title: string; ask: string; arg: string
   urgency: { title: 'Para cuándo lo quiere', ask: '¿Para cuándo lo necesitarías?', arg: 'deadline' },
   budget: { title: 'Qué presupuesto maneja (se pregunta una vez)', ask: '¿Contáis con algún presupuesto orientativo?', arg: 'budget' },
 };
+const ALL_KNOW = Object.keys(CALL_KNOW);
 export const MAX_CASE_QUESTIONS = 5;
 export const MAX_AGENT_NOTES = 40;
 export const MAX_NOTE_LENGTH = 400;
@@ -42,12 +46,18 @@ export interface BusinessProfile {
   signer_role: string;
   /** Foto en la firma de los correos (necesita la foto subida en Enlaces de WhatsApp). */
   show_photo: boolean;
+  /** Dirección de la política de privacidad del negocio. Con ella, los enlaces de WhatsApp piden aceptarla. */
+  privacy_url: string;
   /** Lo que el agente no debe explicar ni enseñar gratis (frase que sigue a «NO das clases ni explicaciones:»). */
   no_teach: string;
   /** Casos en los que el agente puede reservar una videollamada. */
   call_cases: CallCase[];
   /** Indicaciones del administrador: normas propias que el agente cumple (por debajo de las protecciones). */
   agent_notes: AgentNote[];
+  /** Lo que ofrece el negocio y para quién: con esto el agente decide qué encaja. */
+  products: AgentProduct[];
+  /** Reglas del agente cambiadas por el administrador (las demás, las originales del programa). */
+  rules: SavedRules;
   /** Llamada por teléfono en lugar de videollamada para concretar condiciones de una formación programada. */
   phone_call: { enabled: boolean; topics: string };
   /** Embudos comerciales (etiqueta de Systeme.io por embudo). Vacío = sin embudos. */
@@ -59,14 +69,17 @@ export const BUSINESS_DEFAULTS: BusinessProfile = {
   signer_name: '',
   signer_role: '',
   show_photo: true,
+  privacy_url: '',
   no_teach: 'no expliques la materia que enseñamos ni cómo se hace el trabajo que ofrecemos, no enseñes a usar herramientas',
   call_cases: [
-    { key: 'formacion_empresa', label: 'Formación para el equipo de una empresa', when: 'una empresa que quiere formación para su equipo', active: true, know: ['business', 'need'], questions: [], tell: '', fallback: '' },
-    { key: 'proyecto', label: 'Consultoría o proyecto a medida', when: 'una empresa o profesional que quiere consultoría o un proyecto a medida', active: true, know: ['business', 'need'], questions: [], tell: '', fallback: '' },
-    { key: 'colaboracion', label: 'Colaboración con un centro u otra empresa', when: 'un centro de formación, academia o empresa que quiere que colaboremos con ellos', active: true, know: ['business', 'need'], questions: [], tell: '', fallback: '' },
+    { key: 'formacion_empresa', label: 'Formación para el equipo de una empresa', when: 'una empresa que quiere formación para su equipo', active: true, know: ALL_KNOW, questions: [], tell: '', fallback: '' },
+    { key: 'proyecto', label: 'Consultoría o proyecto a medida', when: 'una empresa o profesional que quiere consultoría o un proyecto a medida', active: true, know: ALL_KNOW, questions: [], tell: '', fallback: '' },
+    { key: 'colaboracion', label: 'Colaboración con un centro u otra empresa', when: 'un centro de formación, academia o empresa que quiere que colaboremos con ellos', active: true, know: ALL_KNOW, questions: [], tell: '', fallback: '' },
   ],
   phone_call: { enabled: true, topics: 'el precio, la forma de pago o las condiciones' },
   agent_notes: [],
+  products: [],
+  rules: {},
   pipelines: [],
   default_pipeline: '',
 };
@@ -106,9 +119,12 @@ export function normalizeBusiness(raw: any): BusinessProfile {
     signer_name: text(r.signer_name, 80),
     signer_role: text(r.signer_role, 160),
     show_photo: r.show_photo === undefined ? BUSINESS_DEFAULTS.show_photo : !!r.show_photo,
+    privacy_url: /^https:\/\/[^\s<>"'`]+$/i.test(String(r.privacy_url ?? '').trim()) ? String(r.privacy_url).trim().slice(0, 300) : '',
     no_teach: text(r.no_teach, 400) || BUSINESS_DEFAULTS.no_teach,
     call_cases: Array.isArray(r.call_cases) ? cases : BUSINESS_DEFAULTS.call_cases,
     agent_notes: notes,
+    products: normalizeProducts(r.products),
+    rules: normalizeRules(r.rules),
     phone_call: {
       enabled: r.phone_call?.enabled === undefined ? BUSINESS_DEFAULTS.phone_call.enabled : !!r.phone_call.enabled,
       topics: text(r.phone_call?.topics, 240) || BUSINESS_DEFAULTS.phone_call.topics,
@@ -120,36 +136,6 @@ export function normalizeBusiness(raw: any): BusinessProfile {
 
 /** Casos en vigor (los desactivados no dan cita). */
 export function activeCases(biz: BusinessProfile): CallCase[] { return biz.call_cases.filter(c => c.active !== false); }
-
-/** Lo que el agente debe saber de cada caso: a quién, qué preguntar antes y qué hacer si no encaja. Pura (probada). */
-export function callCasesBlock(cases: CallCase[]): string {
-  const lines = cases.map((c, i) => {
-    const ask = [...c.know.map(k => CALL_KNOW[k]?.title).filter(Boolean), ...c.questions];
-    return `(${i + 1}) ${c.label} [${c.key}]: ${c.when}.${ask.length ? ` Antes de proponer día y hora tienes que saber, preguntando de uno en uno y sin repetir lo que ya sepas: ${ask.join('; ')}.` : ''}${c.tell ? ' Las condiciones de este caso se las envía el programa antes de reservar: no las adelantes ni las cambies.' : ''}${c.fallback ? ` Si lo que busca no encaja: ${c.fallback}` : ''}`;
-  });
-  return lines.length ? `\nCASOS CON DERECHO A CITA, uno por línea:\n${lines.join('\n')}\nCada cosa de un caso se pregunta UNA sola vez: da por buena la respuesta que te dé aunque sea corta («en Excel», «4», «no lo sé») y no pidas más detalle ni la repreguntes con otras palabras. En cuanto la persona haya contestado a lo de su caso, haya dicho día y hora y tengas su correo, llama a book_appointment sin preguntar nada más: si faltara algo, el programa lo pedirá. Si dice un día de la semana («el martes»), la fecha la calculas tú con la fecha actual: no le preguntes qué día del mes es. Lo que ya haya dicho en cualquier mensaje anterior cuenta como contestado: quien dice «tengo una academia de inglés» ya ha dicho su empresa y a qué se dedica, no se lo preguntes.` : '';
-}
-
-/**
- * Lo primero que falta por saber antes de reservar en un caso, o null si no falta nada. Cada cosa se exige una
- * sola vez (`asked` = lo ya preguntado por el programa), así el agente nunca entra en bucle. Pura (probada).
- */
-export function callCaseMissing(c: CallCase | undefined, args: any, asked: string[] = [], outbound = ''): { key: string; ask: string } | null {
-  if (!c) return null;
-  for (const k of c.know) {
-    const def = CALL_KNOW[k];
-    if (!def || asked.includes(k)) continue;
-    if (k === 'budget' && /presupuesto/i.test(outbound)) continue;
-    if (!String(args?.[def.arg] ?? '').trim()) return { key: k, ask: def.ask };
-  }
-  const answers: any[] = Array.isArray(args?.answers) ? args.answers : [];
-  for (let i = 0; i < c.questions.length; i++) {
-    const key = `q${i}`;
-    if (asked.includes(key)) continue;
-    if (!String(answers[i] ?? '').trim()) return { key, ask: c.questions[i] };
-  }
-  return null;
-}
 
 /** Bloque para el agente con las indicaciones activas del administrador. Pura (probada). */
 export function notesBlock(notes: AgentNote[]): string {
@@ -187,4 +173,15 @@ export async function loadBusiness(sb: SupabaseClient, tenantId?: string): Promi
   const value = { ...normalizeBusiness(row?.business), company: String(row?.name ?? '') };
   cache.set(k, { at: Date.now(), value });
   return value;
+}
+
+/** Guarda una parte del perfil del negocio sin tocar el resto. */
+export async function saveBusinessPatch(sb: SupabaseClient, tenantId: string, patch: Partial<Record<keyof BusinessProfile, any>>): Promise<BusinessProfile> {
+  const { data, error: readError } = await sb.from('tenants').select('business').eq('id', tenantId).maybeSingle();
+  if (readError) throw new BadRequestException('Falta preparar la base de datos para guardar el perfil del negocio (columna «business»).');
+  const profile = normalizeBusiness({ ...(((data as any)?.business ?? {}) as Record<string, any>), ...patch });
+  const { error } = await sb.from('tenants').update({ business: profile }).eq('id', tenantId);
+  if (error) throw new BadRequestException(error.message);
+  clearBusinessCache();
+  return profile;
 }

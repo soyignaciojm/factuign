@@ -21,11 +21,14 @@ import { CampaignsService } from './campaigns.service';
 import { CampaignsController, CampaignsHookController } from './campaigns.controller';
 import { AgentLabController } from './agent-lab.controller';
 import { AgentLabService } from './agent-lab.service';
+import { AgentRulesController } from './agent-rules.controller';
+import { AgentSetupController } from './agent-setup.controller';
+import { AgentSetupService } from './agent-setup.service';
 
 @Module({
   imports: [PdfModule, AiKnowledgeModule, ClientsModule, SystemeModule, InvoicesModule, forwardRef(() => GoogleCalendarModule), forwardRef(() => AgentFollowupsModule)],
-  controllers: [WhatsappController, WhatsappInboxController, WhatsappLinksController, WhatsappLinksPublicController, WebchatAdminController, WebchatPublicController, CampaignsController, CampaignsHookController, AgentLabController],
-  providers: [WhatsappService, WhatsappInboxService, YCloudProviderService, WhatsappLinksService, WebchatService, CampaignsService, SupabaseService, SupabaseAdminProvider, AgentLabService],
-  exports: [WhatsappService, WhatsappInboxService, YCloudProviderService, CampaignsService],
+  controllers: [WhatsappController, WhatsappInboxController, WhatsappLinksController, WhatsappLinksPublicController, WebchatAdminController, WebchatPublicController, CampaignsController, CampaignsHookController, AgentLabController, AgentRulesController, AgentSetupController],
+  providers: [WhatsappService, WhatsappInboxService, YCloudProviderService, WhatsappLinksService, WebchatService, CampaignsService, SupabaseService, SupabaseAdminProvider, AgentLabService, AgentSetupService],
+  exports: [WhatsappService, WhatsappInboxService, YCloudProviderService, CampaignsService, WhatsappLinksService],
 })
 export class WhatsappModule {}

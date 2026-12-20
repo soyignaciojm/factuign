@@ -105,3 +105,34 @@ describe('gasto por canal', () => {
     expect(r[6]).toMatchObject({ amount: 0.05, count: 1 });
   });
 });
+
+describe('Prospección desglosada', () => {
+  const { prospectingBreakdown, searchRows, channelOf, openaiSpent } = require('../costs.util');
+  const ai = (kind: string, amount: number): CostRow => ({ created_at: '2026-12-19T10:00:00Z', source: 'ai', kind, model: 'gpt-5.5', conversation_id: null, client_id: null, tokens_in: 0, tokens_cached: 0, tokens_out: 0, amount, currency: 'USD', estimated: false });
+  const searches = searchRows([
+    { cost_usd: 0.9287, finished_at: '2026-12-17T11:00:00Z', created_at: '2026-12-17T10:50:00Z' },
+    { cost_usd: '0.8087', finished_at: null, created_at: '2026-12-19T20:00:00Z' },
+    { cost_usd: 0, finished_at: '2026-12-19T20:00:00Z' }, { cost_usd: null, created_at: '2026-12-19T20:00:00Z' },
+  ]);
+  const rows = [...searches, ai('prospeccion', 0.4), ai('prospeccion_correos', 0.25), ai('agente', 3)];
+
+  it('una búsqueda sin coste no cuenta y la fecha es la de cuando terminó', () => {
+    expect(searches).toHaveLength(2);
+    expect(searches[0]).toMatchObject({ source: 'apify', kind: 'prospeccion_busqueda', amount: 0.9287, created_at: '2026-12-17T11:00:00Z' });
+    expect(searches[1].created_at).toBe('2026-12-19T20:00:00Z');
+  });
+  it('separa buscar, puntuar y crear correos, y da el total', () => {
+    expect(prospectingBreakdown(rows)).toMatchObject({ search: 1.7374, searches: 2, scoring: 0.4, scoring_calls: 1, emails: 0.25, emails_calls: 1, total: 2.3874 });
+  });
+  it('los tres van al canal de Prospección', () => {
+    for (const r of rows.slice(0, 4)) expect(channelOf(r, new Set())).toBe('prospeccion');
+    expect(byChannel(rows, new Set()).find(c => c.channel === 'prospeccion')).toMatchObject({ amount: 2.3874, count: 4 });
+  });
+  it('las búsquedas suman al total, pero no como IA ni como WhatsApp, ni restan crédito de OpenAI', () => {
+    const s = summarize(rows);
+    expect(s.totals[0]).toMatchObject({ total: 5.3874, ai: 3.65, whatsapp: 0, search: 1.7374, searches: 2, ai_calls: 3, templates: 0 });
+    expect(s.by_model.every(m => m.model === 'gpt-5.5')).toBe(true);
+    expect(s.people).toHaveLength(0);
+    expect(openaiSpent(rows)).toBe(3.65);
+  });
+});

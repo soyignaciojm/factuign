@@ -77,7 +77,19 @@ export class WhatsappLinksPublicController {
   textarea{width:100%;min-height:120px;border:1px solid #d1d5db;border-radius:12px;padding:12px;font:inherit;font-size:16px;resize:vertical}
   textarea:focus{outline:2px solid #25D366;border-color:transparent}
   button{width:100%;margin-top:14px;border:0;border-radius:12px;background:#25D366;color:#fff;font:inherit;font-size:17px;font-weight:700;padding:14px;cursor:pointer}
-  button:hover{background:#1ebe5b} small{display:block;margin-top:12px;color:#9ca3af;font-size:12px;text-align:center}
+  button:hover{background:#1ebe5b}
+  .legal{margin-top:16px;padding:12px 14px;border-radius:12px;background:#f3f4f6;font-size:13px;line-height:1.5;color:#4b5563}
+  .legal a{color:#111827;font-weight:600}
+  .ok{display:flex;align-items:flex-start;gap:10px;margin:12px 0 0;font-size:14px;font-weight:500;color:#111827;cursor:pointer}
+  .ok input{width:20px;height:20px;margin:1px 0 0;flex:none;accent-color:#25D366}
+  .warn{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font-size:14px;text-align:left}
+  .pol{position:fixed;top:0;left:0;right:0;bottom:0;z-index:20;background:#fff;display:flex;flex-direction:column}
+  .pol[hidden]{display:none}
+  .polbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:15px}
+  .polbar button{width:auto;margin:0;padding:9px 16px;font-size:15px;background:#111827}
+  .polbar button:hover{background:#374151}
+  .pol iframe{flex:1;width:100%;border:0}
+  small{display:block;margin-top:12px;color:#9ca3af;font-size:12px;text-align:center}
 </style></head><body><main class="card">${body}</main></body></html>`;
   }
 
@@ -94,6 +106,8 @@ export class WhatsappLinksPublicController {
   async show(@Param('slug') slug: string, @Req() req: Request, @Res() res: Response) {
     const link = this.svc.find(slug);
     const brand = await this.svc.branding();
+    // Solo con política de privacidad propia (Configuración → Negocio y agente) se pide aceptarla.
+    const privacyUrl = await this.svc.privacyUrl();
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     const head = existsSync(PHOTO_FILE)
@@ -109,28 +123,74 @@ export class WhatsappLinksPublicController {
       const v = String((req.query as any)?.[k] ?? '').slice(0, 80);
       return v ? `<input type="hidden" name="${k}" value="${esc(v)}">` : '';
     }).join('');
+    // Vuelve aquí con ?falta=1 quien llega a /go sin haber aceptado el aviso de privacidad.
+    const missing = String((req.query as any)?.falta ?? '') === '1';
+    const kept = String((req.query as any)?.t ?? '').slice(0, 600);
     res.send(this.page('Escríbeme por WhatsApp', `${head}
 <h1>Escríbeme por WhatsApp</h1>
 <p>Cuéntame qué necesitas. Al pulsar el botón se abre WhatsApp con tu mensaje listo para enviar.</p>
+${missing ? '<p class="warn" role="alert">Para continuar hay que marcar la casilla de la política de privacidad.</p>' : ''}
 <form method="get" action="/wa/${esc(link.slug)}/go">
   ${utmFields}
   <label for="t">Tu mensaje</label>
-  <textarea id="t" name="t" maxlength="600" placeholder="Por ejemplo: quiero información sobre la formación" autofocus></textarea>
-  <button type="submit">Abrir WhatsApp</button>
+  <textarea id="t" name="t" maxlength="600" placeholder="Por ejemplo: quiero información" autofocus>${esc(kept)}</textarea>
+  ${privacyUrl ? `<div class="legal">Usaremos los datos que nos des (tu nombre, tu teléfono y lo que nos cuentes) solo para conocerte y gestionar tu solicitud. Quedarás en nuestra base de datos como persona interesada en lo que ofrecemos. Puedes leer la <a id="pollink" href="${esc(privacyUrl)}">política de privacidad</a>.
+    <label class="ok" for="ok"><input type="checkbox" id="ok" name="ok" value="1" required> <span>He leído y acepto la política de privacidad</span></label>
+  </div>` : ''}
+  <button type="submit">${privacyUrl ? 'Aceptar y continuar' : 'Abrir WhatsApp'}</button>
 </form>
+<div class="pol" id="pol" hidden>
+  <div class="polbar"><b>Política de privacidad</b><button type="button" id="polx">Volver</button></div>
+  <iframe id="polf" title="Política de privacidad"></iframe>
+</div>
+<script>
+(function () {
+  // La política se abre encima de esta página (en el móvil, abrirla aparte hacía perder el mensaje).
+  var pol = document.getElementById('pol'), frame = document.getElementById('polf'), link = document.getElementById('pollink'), t = document.getElementById('t');
+  var key = 'wa-msg-${esc(link.slug)}';
+  function close() { pol.hidden = true; document.body.style.overflow = ''; }
+  if (link && pol && frame) {
+    link.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      if (!frame.getAttribute('src')) frame.setAttribute('src', link.href);
+      pol.hidden = false; document.body.style.overflow = 'hidden';
+    });
+    document.getElementById('polx').addEventListener('click', close);
+  }
+  // Lo escrito se guarda mientras se escribe: si la persona sale y vuelve, sigue ahí.
+  try {
+    if (t && !t.value) t.value = sessionStorage.getItem(key) || '';
+    if (t) t.addEventListener('input', function () { try { sessionStorage.setItem(key, t.value); } catch (e) {} });
+    window.addEventListener('pageshow', function () { if (t && !t.value) t.value = sessionStorage.getItem(key) || ''; });
+  } catch (e) {}
+})();
+</script>
 <small>Se abrirá la aplicación de WhatsApp. Solo tienes que pulsar enviar.</small>`, brand.color));
   }
 
   @Get(':slug/go')
-  go(@Param('slug') slug: string, @Query('t') t: string, @Req() req: Request, @Res() res: Response) {
+  async go(@Param('slug') slug: string, @Query('t') t: string, @Req() req: Request, @Res() res: Response) {
     const link = this.svc.find(slug);
     if (!link || !this.svc.number) { res.redirect(302, `/wa/${encodeURIComponent(slug)}`); return; }
+    // Sin la casilla de privacidad marcada no se abre WhatsApp: se vuelve a la página con el mensaje conservado.
+    const accepted = String((req.query as any)?.ok ?? '') === '1';
+    if (!accepted && await this.svc.privacyUrl()) {
+      const back = new URLSearchParams({ falta: '1' });
+      const kept = String(t ?? '').trim().slice(0, 600);
+      if (kept) back.set('t', kept);
+      for (const k of UTM_KEYS) { const v = String((req.query as any)?.[k] ?? '').trim().slice(0, 80); if (v) back.set(k, v); }
+      res.setHeader('Cache-Control', 'no-store');
+      res.redirect(302, `/wa/${encodeURIComponent(link.slug)}?${back.toString()}`);
+      return;
+    }
     if (this.isRealVisit(req, link.slug, 'clicks')) this.svc.bump(link.slug, 'clicks');
     // El mensaje es solo lo que ha escrito la persona. El origen va en una marca invisible al final
     // y, además, el clic queda apuntado con sus UTM para casarlo con el mensaje cuando llegue.
     const written = String(t ?? '').trim().slice(0, 600) || 'Hola';
     const utm: Record<string, string> = {};
     for (const k of UTM_KEYS) { const v = String((req.query as any)?.[k] ?? '').trim().slice(0, 80); if (v) utm[k] = v; }
+    // La aceptación del aviso de privacidad viaja con el clic y queda en la ficha junto al origen.
+    if (accepted) utm.privacy_at = new Date().toISOString();
     this.svc.registerClick(link.slug, written, utm);
     const text = `${written}${this.svc.marker(link)}`;
     res.setHeader('Cache-Control', 'no-store');

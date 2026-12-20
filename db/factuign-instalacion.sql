@@ -2015,6 +2015,168 @@ CREATE INDEX IF NOT EXISTS usage_costs_client ON usage_costs (client_id);
 ALTER TABLE usage_costs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON usage_costs FROM anon, authenticated;
 
+-- ===== 20261217000041_prospeccion.sql =====
+-- 041 · Prospección: campañas de búsqueda de negocios, negocios encontrados y lista de «no molestar».
+-- Se puede ejecutar más de una vez.
+CREATE TABLE IF NOT EXISTS prospect_campaigns (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  name          TEXT NOT NULL,
+  product       TEXT NOT NULL DEFAULT '',
+  sectors       JSONB NOT NULL DEFAULT '[]',
+  zone          TEXT NOT NULL DEFAULT '',
+  max_leads     INTEGER NOT NULL DEFAULT 30,
+  requirements  JSONB NOT NULL DEFAULT '{}',
+  signals       TEXT NOT NULL DEFAULT '',
+  exclusions    TEXT NOT NULL DEFAULT '',
+  success_case  TEXT NOT NULL DEFAULT '',
+  min_score     INTEGER NOT NULL DEFAULT 60,
+  max_cost_usd  NUMERIC(8, 2) NOT NULL DEFAULT 3,
+  cost_usd      NUMERIC(10, 4) NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL DEFAULT 'borrador' CHECK (status IN ('borrador', 'buscando', 'lista', 'error')),
+  step          TEXT NOT NULL DEFAULT '',
+  error         TEXT,
+  stats         JSONB NOT NULL DEFAULT '{}',
+  started_at    TIMESTAMPTZ,
+  finished_at   TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS prospect_campaigns_tenant ON prospect_campaigns (tenant_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS prospect_leads (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  campaign_id     UUID REFERENCES prospect_campaigns(id) ON DELETE SET NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  place_id        TEXT NOT NULL,
+  name            TEXT NOT NULL,
+  category        TEXT NOT NULL DEFAULT '',
+  address         TEXT NOT NULL DEFAULT '',
+  city            TEXT NOT NULL DEFAULT '',
+  postal_code     TEXT NOT NULL DEFAULT '',
+  lat             DOUBLE PRECISION,
+  lng             DOUBLE PRECISION,
+  phone_e164      TEXT NOT NULL DEFAULT '',
+  phone_kind      TEXT NOT NULL DEFAULT '',
+  emails          JSONB NOT NULL DEFAULT '[]',
+  website         TEXT NOT NULL DEFAULT '',
+  domain          TEXT NOT NULL DEFAULT '',
+  rating          NUMERIC(3, 1),
+  reviews_count   INTEGER NOT NULL DEFAULT 0,
+  opening_hours   JSONB NOT NULL DEFAULT '[]',
+  maps_url        TEXT NOT NULL DEFAULT '',
+  whatsapp_status TEXT NOT NULL DEFAULT 'no_detectado' CHECK (whatsapp_status IN ('confirmado', 'probable', 'no_detectado')),
+  chain           BOOLEAN NOT NULL DEFAULT false,
+  score           INTEGER NOT NULL DEFAULT 0,
+  reasons         JSONB NOT NULL DEFAULT '[]',
+  evidence        JSONB NOT NULL DEFAULT '[]',
+  angle           TEXT NOT NULL DEFAULT '',
+  script          TEXT NOT NULL DEFAULT '',
+  stage           TEXT NOT NULL DEFAULT 'nuevo' CHECK (stage IN ('nuevo', 'volver', 'interesado', 'cita', 'no_interesado', 'descartado')),
+  next_date       DATE,
+  appointment     JSONB,
+  systeme_contact_id BIGINT,
+  history         JSONB NOT NULL DEFAULT '[]',
+  UNIQUE (tenant_id, place_id)
+);
+CREATE INDEX IF NOT EXISTS prospect_leads_campaign ON prospect_leads (campaign_id);
+CREATE INDEX IF NOT EXISTS prospect_leads_stage ON prospect_leads (tenant_id, stage);
+
+CREATE TABLE IF NOT EXISTS prospect_suppression (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  place_id    TEXT,
+  email       TEXT,
+  domain      TEXT,
+  phone       TEXT,
+  name        TEXT NOT NULL DEFAULT '',
+  reason      TEXT NOT NULL DEFAULT 'manual'
+);
+CREATE INDEX IF NOT EXISTS prospect_suppression_tenant ON prospect_suppression (tenant_id);
+
+-- Solo el programa (clave de servicio) lee y escribe: sin reglas y sin permisos para el navegador.
+ALTER TABLE prospect_campaigns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE prospect_leads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE prospect_suppression ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON prospect_campaigns, prospect_leads, prospect_suppression FROM anon, authenticated;
+
+-- ===== 20261217000042_prospeccion_secuencias.sql =====
+-- 042 · Prospección: secuencia de mensajes (correo con seguimiento y plantillas de WhatsApp).
+-- Se puede ejecutar más de una vez.
+ALTER TABLE prospect_campaigns ADD COLUMN IF NOT EXISTS sequence JSONB NOT NULL DEFAULT '{}';
+
+ALTER TABLE prospect_leads ADD COLUMN IF NOT EXISTS seq_state        TEXT CHECK (seq_state IN ('activo', 'terminado', 'parado'));
+ALTER TABLE prospect_leads ADD COLUMN IF NOT EXISTS seq_next_at      TIMESTAMPTZ;
+ALTER TABLE prospect_leads ADD COLUMN IF NOT EXISTS seq_last_sent_at TIMESTAMPTZ;
+ALTER TABLE prospect_leads ADD COLUMN IF NOT EXISTS seq_token        TEXT;
+ALTER TABLE prospect_leads ADD COLUMN IF NOT EXISTS seq              JSONB;
+ALTER TABLE prospect_leads ADD COLUMN IF NOT EXISTS wa_consent_at    TIMESTAMPTZ;
+
+CREATE UNIQUE INDEX IF NOT EXISTS prospect_leads_seq_token ON prospect_leads (seq_token) WHERE seq_token IS NOT NULL;
+CREATE INDEX IF NOT EXISTS prospect_leads_seq_due ON prospect_leads (seq_next_at) WHERE seq_state = 'activo';
+
+-- ===== 20261217000043_prospeccion_campanas_correo.sql =====
+-- 043 · Prospección: las campañas de correo dejan de ir unidas a una búsqueda.
+-- Cada campaña (secuencia de mensajes) es una ficha propia, y en ella puede entrar un negocio de cualquier búsqueda.
+-- Se puede ejecutar más de una vez.
+CREATE TABLE IF NOT EXISTS prospect_sequences (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  name        TEXT NOT NULL,
+  definition  JSONB NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS prospect_sequences_tenant ON prospect_sequences (tenant_id);
+
+ALTER TABLE prospect_leads ADD COLUMN IF NOT EXISTS seq_id UUID REFERENCES prospect_sequences(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS prospect_leads_seq_id ON prospect_leads (seq_id) WHERE seq_id IS NOT NULL;
+
+-- Solo el programa (clave de servicio) lee y escribe: sin reglas y sin permisos para el navegador.
+ALTER TABLE prospect_sequences ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON prospect_sequences FROM anon, authenticated;
+
+-- ===== 20261220000044_costes_prospeccion.sql =====
+-- 044 · Costes de Prospección: cada búsqueda de negocios (Apify) queda apuntada en la tabla de costes, y cada
+-- gasto de Prospección dice a qué búsqueda pertenece. Así el coste no se pierde al repetir o borrar una búsqueda
+-- y se puede calcular el coste por respuesta y por cliente de cada una.
+-- Se puede ejecutar más de una vez.
+
+-- 1) La tabla admite un tercer origen de gasto: las búsquedas de negocios.
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN SELECT conname FROM pg_constraint
+           WHERE conrelid = 'usage_costs'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%source%'
+  LOOP EXECUTE format('ALTER TABLE usage_costs DROP CONSTRAINT %I', c.conname); END LOOP;
+END $$;
+ALTER TABLE usage_costs ADD CONSTRAINT usage_costs_source_check CHECK (source IN ('ai', 'whatsapp', 'apify'));
+
+-- 2) A qué búsqueda pertenece el gasto. Si la búsqueda se borra, el gasto se conserva.
+ALTER TABLE usage_costs ADD COLUMN IF NOT EXISTS search_id UUID REFERENCES prospect_campaigns(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS usage_costs_search ON usage_costs (search_id);
+
+-- 3) Lo ya gastado en las búsquedas hechas hasta hoy (una fila por búsqueda; no se duplica si se repite).
+INSERT INTO usage_costs (tenant_id, created_at, source, kind, amount, currency, estimated, ref, search_id)
+SELECT tenant_id, COALESCE(finished_at, created_at), 'apify', 'prospeccion_busqueda', cost_usd, 'USD', false, 'apify:busqueda:' || id, id
+FROM prospect_campaigns c WHERE cost_usd > 0
+  AND NOT EXISTS (SELECT 1 FROM usage_costs u WHERE u.search_id = c.id AND u.source = 'apify')
+ON CONFLICT (ref) DO NOTHING;
+
+-- 4) La IA ya apuntada: lo consultado mientras duraba una búsqueda es «puntuar negocios» de esa búsqueda…
+UPDATE usage_costs u SET search_id = c.id
+FROM prospect_campaigns c
+WHERE u.source = 'ai' AND u.kind = 'prospeccion' AND u.search_id IS NULL AND u.tenant_id = c.tenant_id
+  AND c.started_at IS NOT NULL AND u.created_at >= c.started_at
+  AND u.created_at <= COALESCE(c.finished_at, c.started_at + interval '30 minutes') + interval '5 seconds';
+
+-- …y lo consultado fuera de una búsqueda, hasta este cambio, era el asistente de campañas (se apuntaba con el
+-- mismo nombre). La fecha fija evita tocar nada posterior si esto se ejecuta otra vez.
+UPDATE usage_costs SET kind = 'prospeccion_correos'
+WHERE source = 'ai' AND kind = 'prospeccion' AND search_id IS NULL AND created_at < '2026-12-20T17:30:00Z';
+
 -- ===== db/install/90_despues.sql =====
 -- ── Columnas que en la instalación original se añadieron a mano ──────────────
 -- No estaban en ninguna migración (detectadas comparando una base nueva con la real).
@@ -2116,7 +2278,11 @@ INSERT INTO schema_migrations (name) VALUES
   ('20261204000035_campaign_results'),
   ('20261205000036_verifactu'),
   ('20261208000038_seguridad_acceso_directo'),
-  ('20261209000039_usage_costs')
+  ('20261209000039_usage_costs'),
+  ('20261217000041_prospeccion'),
+  ('20261217000042_prospeccion_secuencias'),
+  ('20261217000043_prospeccion_campanas_correo'),
+  ('20261220000044_costes_prospeccion')
 ON CONFLICT (name) DO NOTHING;
 
 COMMIT;

@@ -6,6 +6,7 @@ import { BadRequestException } from '@nestjs/common';
  */
 export const EDITABLE_ENV_KEYS: ReadonlySet<string> = new Set([
   'STRIPE_SECRET_KEY', 'STRIPE_PUBLISHABLE_KEY', 'STRIPE_WEBHOOK_SECRET',
+  'APIFY_TOKEN',
   'YCLOUD_API_KEY', 'YCLOUD_PHONE_NUMBER_ID', 'YCLOUD_WABA_ID',
   'SYSTEME_IO_MCP_KEY', 'SYSTEME_IO_LEAD_TAG',
   'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM', 'SMTP_FROM_NAME',

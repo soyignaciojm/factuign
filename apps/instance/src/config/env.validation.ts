@@ -17,6 +17,9 @@ export const envSchema = z.object({
   YCLOUD_BASE_URL: z.string().default('https://api.ycloud.com/v2'),
   SYSTEME_IO_WEBHOOK_SECRET: z.string().default(''),
   SYSTEME_IO_MCP_KEY: z.string().default(''),
+  // Prospección (búsqueda de negocios): viene encendida; PROSPECTING=off la oculta. La clave de Apify se guarda desde Integraciones.
+  PROSPECTING: z.string().default(''),
+  APIFY_TOKEN: z.string().default(''),
   SYSTEME_IO_LEAD_TAG: z.string().default(''),
   LEAD_NOTIFY_EMAIL: z.string().default(''),
   REDIS_HOST: z.string().default('localhost'),
