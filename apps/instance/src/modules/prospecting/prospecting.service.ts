@@ -368,7 +368,7 @@ export class ProspectingService implements OnModuleInit {
     return data;
   }
 
-  /** Apunta el resultado de una visita o llamada. «No interesado» lo mete en la lista de no molestar. */
+  /** Apunta el resultado de una visita o llamada. «No interesado» lo mete en la lista de no molestar; sacarlo de esa fase lo quita de ella. */
   async updateLead(tenantId: string, id: string, dto: any, author: string) {
     await this.guard();
     const l = await this.lead(tenantId, id);
@@ -383,6 +383,11 @@ export class ProspectingService implements OnModuleInit {
     const { data, error } = await this.sb.from('prospect_leads').update(patch).eq('id', id).select().single();
     if (error) throw new BadRequestException(error.message);
     if (stage === 'no_interesado' && l.stage !== 'no_interesado') await this.suppress(tenantId, l, 'no_interesado');
+    // Si el administrador lo saca de «No interesado» (se equivocó al marcarlo), sale también de no molestar. Solo lo que entró por esa marca:
+    // quien pidió la baja por su cuenta (desde el correo o por WhatsApp) sigue en la lista.
+    if (l.stage === 'no_interesado' && stage !== 'no_interesado' && l.place_id) {
+      await this.sb.from('prospect_suppression').delete().eq('tenant_id', tenantId).eq('place_id', l.place_id).eq('reason', 'no_interesado');
+    }
     return data;
   }
 

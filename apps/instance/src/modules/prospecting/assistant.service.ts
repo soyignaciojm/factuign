@@ -225,8 +225,10 @@ export class ProspectingAssistantService {
       const p = findProduct(activeProducts(), state.brief.product_id);
       const info = p ? [p.what, p.extras ? `Se puede ampliar con: ${p.extras}` : ''].filter(Boolean).join('\n') : '';
       const saved: { id: string; name: string; leads: number }[] = [], failed: string[] = [];
+      const existing = new Set((await this.seq.list(tenantId)).map((q: any) => sameName(q.name)));
       for (const c of state.draft.campaigns) {
         const leads = reachable(state.analysis, c.segments);
+        if (existing.has(sameName(c.name))) { failed.push(`«${c.name}»: ya hay una campaña guardada con ese nombre; no se guarda otra vez. Si es una campaña distinta, hay que darle otro nombre`); continue; }
         try {
           const definition = toSequence(c, state.draft.common, state.brief, info);
           const made = await this.seq.create(tenantId, { ...definition, name: c.name,
@@ -235,7 +237,7 @@ export class ProspectingAssistantService {
         } catch (e: any) { failed.push(`«${c.name}»: ${String(e?.message ?? 'error').slice(0, 200)}`); }
       }
       state.saved = [...(state.saved ?? []), ...saved].slice(-10);
-      if (saved.length) delete state.draft;
+      if (saved.length || failed.length === state.draft.campaigns.length) delete state.draft;
       this.logger.log(`Asistente de campañas: ${saved.length} campaña(s) guardada(s) por ${x.author || 'administrador'}; ninguna envía nada.`);
       return { guardadas: saved.map(s => ({ nombre: s.name, negocios_previstos: s.leads })), no_guardadas: failed, nota: 'Guardar no envía nada ni apunta a ningún negocio.' };
     }
@@ -311,6 +313,8 @@ export class ProspectingAssistantService {
     return NO_WEB;
   }
 }
+
+const sameName = (v: unknown) => String(v ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /** Quita el Markdown que se cuele y el texto repetido dos veces seguidas (pasa a veces cuando el modelo contesta en dos trozos). */
 export function tidyReply(v: unknown): string {
