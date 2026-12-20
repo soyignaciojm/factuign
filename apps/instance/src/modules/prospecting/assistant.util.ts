@@ -1,4 +1,4 @@
-import { cleanSequence, type Sequence } from './sequence.util';
+import { cleanSequence, type Sequence, type SeqStep } from './sequence.util';
 import { SEGMENTS, type SegmentKey } from './web-signals.util';
 
 /** Lo que el asistente de campañas va sabiendo. Lo guarda la pantalla y lo devuelve en cada mensaje: el servidor no recuerda nada. */
@@ -16,7 +16,13 @@ export interface Council { schwartz: string; handley: string; godin: string; hal
 export interface DraftCampaign { segments: SegmentKey[]; name: string; subject: string; body: string }
 export interface DraftCommon { wait_days: number; subject: string; body: string }
 export interface Draft { council: Council; campaigns: DraftCampaign[]; common: DraftCommon[]; shown?: boolean }
-export interface AssistantState { brief?: Brief; analysis?: Analysis; draft?: Draft; saved?: SavedCampaign[] }
+export interface AssistantState { brief?: Brief; analysis?: Analysis; draft?: Draft; saved?: SavedCampaign[]; results?: Results; review?: Review }
+/** Cómo van las campañas de la búsqueda, tal como se le enseñó (solo para la pantalla: el servidor lo vuelve a calcular). */
+export interface ResultRow { id: string; name: string; emailed: number; clicked: number; replied: number; unsubscribed: number; reply_rate: number | null; enough: boolean; missing: number }
+export interface Results { at: string; text: string; min_sample: number; campaigns: ResultRow[] }
+/** Cambio propuesto a los mensajes de UNA campaña en marcha, pendiente del visto bueno. */
+export interface ReviewChange { n: number; before: { subject: string; body: string }; after: { subject: string; body: string }; /** Negocios en marcha a los que todavía no les ha salido este correo: los que recibirían el texto nuevo. */ reach?: number }
+export interface Review { seq_id: string; name: string; reason: string; enough: boolean; council: Council; changes: ReviewChange[]; shown?: boolean }
 export interface SavedCampaign { id: string; name: string; leads: number; to?: string[]; excluded?: { name: string; reason: string }[] }
 
 const line = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -54,6 +60,48 @@ export function briefMissing(b: Brief | undefined): string[] {
 /** Negocios de un grupo a los que se podría escribir: con correo, abiertos y sin otra campaña en marcha. */
 export const reachable = (a: Analysis | undefined, segs: SegmentKey[]) => (a?.leads ?? []).filter(l => segs.includes(l.segment) && l.has_email && !l.in_campaign && !l.blocked && !['cita', 'no_interesado', 'descartado'].includes(l.stage));
 
+/** El consejo de expertos, completo o nada: cuatro miradas y al menos tres pautas. */
+export function checkCouncil(c: any): { council: Council } | { error: string } {
+  const council: Council = {
+    schwartz: text(c?.schwartz, 600), handley: text(c?.handley, 600), godin: text(c?.godin, 600), halbert: text(c?.halbert, 600),
+    guidelines: (Array.isArray(c?.pautas) ? c.pautas : []).map((p: unknown) => line(p, 240)).filter(Boolean).slice(0, 8),
+  };
+  for (const k of ['schwartz', 'handley', 'godin', 'halbert'] as const) if (council[k].length < 40) return { error: `Falta el criterio de ${k} en el consejo (al menos una frase completa con lo que pide para ESTA campaña).` };
+  if (council.guidelines.length < 3) return { error: 'El consejo tiene que cerrar con al menos tres pautas de escritura.' };
+  return { council };
+}
+
+/**
+ * Revisa los cambios que el modelo propone para una campaña que ya existe. Solo se tocan el asunto y el texto de
+ * correos que ya están en ella (no se añaden ni se quitan mensajes ni se cambian las esperas) y, como todo
+ * texto, pasa antes por el consejo. Devuelve los cambios limpios y los mensajes tal como quedarían.
+ */
+export function checkReview(dto: any, seq: { id: string; name: string; sequence: Sequence }, enough: boolean): { review: Review; steps: SeqStep[] } | { error: string } {
+  const cc = checkCouncil(dto?.consejo);
+  if ('error' in cc) return cc;
+  const reason = text(dto?.motivo, 600);
+  if (reason.length < 20) return { error: 'Falta el motivo del cambio: qué has visto y qué esperas mejorar, en una o dos frases.' };
+  const raw: any[] = Array.isArray(dto?.mensajes) ? dto.mensajes : [];
+  if (!raw.length) return { error: 'No has indicado qué mensaje cambia.' };
+  const steps = seq.sequence.steps.map(s => ({ ...s }));
+  const changes: ReviewChange[] = [];
+  for (const r of raw) {
+    const n = Math.round(Number(r?.numero));
+    const st = steps[n - 1];
+    if (!st) return { error: `La campaña «${seq.name}» no tiene mensaje ${r?.numero}: tiene ${steps.length}.` };
+    if (st.channel !== 'email') return { error: `El mensaje ${n} es una plantilla de WhatsApp: su texto lo aprueba Meta y aquí no se cambia.` };
+    if (changes.some(c => c.n === n)) return { error: `El mensaje ${n} está dos veces.` };
+    const after = { subject: line(r?.asunto, 150) || st.subject, body: text(r?.cuerpo, 3000) || st.body };
+    if (after.subject === st.subject && after.body === st.body) continue;
+    changes.push({ n, before: { subject: st.subject, body: st.body }, after });
+    st.subject = after.subject; st.body = after.body;
+  }
+  if (!changes.length) return { error: 'Los textos que propones son iguales a los que ya tiene la campaña.' };
+  let clean: Sequence;
+  try { clean = cleanSequence({ ...seq.sequence, steps }, seq.sequence); } catch (e: any) { return { error: String(e?.message ?? 'textos no válidos') }; }
+  return { review: { seq_id: seq.id, name: seq.name, reason, enough, council: cc.council, changes: changes.sort((a, b) => a.n - b.n) }, steps: clean.steps };
+}
+
 /**
  * Revisa el borrador que propone el modelo. Devuelve el borrador limpio o el texto del problema, para que lo corrija.
  * Sin las cuatro miradas del consejo no hay borrador: ningún mensaje se redacta sin pasar antes por él.
@@ -61,13 +109,9 @@ export const reachable = (a: Analysis | undefined, segs: SegmentKey[]) => (a?.le
 export function checkDraft(dto: any, brief: Brief | undefined, analysis: Analysis | undefined): { draft: Draft } | { error: string } {
   if (briefMissing(brief).length) return { error: `Antes de escribir falta preguntar: ${briefMissing(brief).join('; ')}.` };
   if (!analysis?.leads.length) return { error: 'Antes de escribir hay que analizar las webs de los negocios de la búsqueda.' };
-  const c = dto?.consejo ?? {};
-  const council: Council = {
-    schwartz: text(c.schwartz, 600), handley: text(c.handley, 600), godin: text(c.godin, 600), halbert: text(c.halbert, 600),
-    guidelines: (Array.isArray(c.pautas) ? c.pautas : []).map((p: unknown) => line(p, 240)).filter(Boolean).slice(0, 8),
-  };
-  for (const k of ['schwartz', 'handley', 'godin', 'halbert'] as const) if (council[k].length < 40) return { error: `Falta el criterio de ${k} en el consejo (al menos una frase completa con lo que pide para ESTA campaña).` };
-  if (council.guidelines.length < 3) return { error: 'El consejo tiene que cerrar con al menos tres pautas de escritura.' };
+  const cc = checkCouncil(dto?.consejo);
+  if ('error' in cc) return cc;
+  const council = cc.council;
 
   const rawCamps: any[] = Array.isArray(dto?.campanas) ? dto.campanas : [];
   if (!rawCamps.length) return { error: 'No hay ninguna campaña en el borrador.' };

@@ -6,6 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } fro
 import { Coins, Bot, MessageSquare, Users, Loader2, Lock, Info, Radar } from 'lucide-react';
 import { money, type CostTotal } from './CostLine';
 import { CHANNELS, channelRows, type CostsExtra } from '@/pages/dashboard/DashboardCosts';
+import { useFunnel, per as perUnit } from '@/pages/prospecting/FunnelView';
 
 interface Person extends CostTotal { conversation_id: string | null; client_id: string | null; client_name: string | null; name: string; channel: 'web' | 'whatsapp' | null; gone: boolean; last: string }
 interface Summary extends Partial<CostsExtra> {
@@ -92,6 +93,8 @@ export default function CostsPage() {
   const days = (data?.by_day ?? []).filter(d => d.currency === cur).map(d => ({ ...d, label: `${d.day.slice(8, 10)}/${d.day.slice(5, 7)}` }));
   const people = data?.people ?? [];
   const pr = data?.prospecting;
+  const funnel = useFunnel(!!pr && pr.total > 0);
+  const searchCost = main?.search ?? 0;
 
   return (
     <div className="p-6 space-y-5">
@@ -119,7 +122,7 @@ export default function CostsPage() {
 
       {data?.ready && (<>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <Kpi Icon={Coins} label="Total" value={money(main?.total ?? 0, cur)} hint={`Del ${data.from.slice(8, 10)}/${data.from.slice(5, 7)} al ${data.to.slice(8, 10)}/${data.to.slice(5, 7)}`}/>
+          <Kpi Icon={Coins} label="Total" value={money(main?.total ?? 0, cur)} hint={`Del ${data.from.slice(8, 10)}/${data.from.slice(5, 7)} al ${data.to.slice(8, 10)}/${data.to.slice(5, 7)}${searchCost > 0 ? ` · incluye ${money(searchCost, cur)} de búsquedas de negocios` : ''}`}/>
           <Kpi Icon={Bot} label="Inteligencia artificial" value={money(main?.ai ?? 0, cur)} hint={`${main?.ai_calls ?? 0} consultas`}/>
           <Kpi Icon={MessageSquare} label="WhatsApp de pago" value={money(main?.whatsapp ?? 0, cur)} hint={`${main?.templates ?? 0} mensajes cobrados por YCloud`}/>
           <Kpi Icon={Users} label="IA por conversación" value={money(data.ai_per_conversation, 'USD')} hint={`Media de ${data.conversations_with_ai} conversaciones`}/>
@@ -161,7 +164,29 @@ export default function CostsPage() {
                 <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Crear campañas y correos con el asistente (IA)</td><td className="py-2 text-right text-gray-500 whitespace-nowrap">{pr.emails_calls} consultas</td><td className="py-2 text-right font-medium text-gray-900">{money(pr.emails, 'USD')}</td></tr>
                 <tr className="border-t border-gray-200"><td className="py-2 font-semibold text-gray-900">Total de Prospección</td><td/><td className="py-2 text-right font-bold text-gray-900">{money(pr.total, 'USD')}</td></tr>
               </tbody></table>
-              <p className="text-xs text-gray-400 mt-3">Enviar los correos de una campaña no tiene coste por mensaje. El coste de cada búsqueda es el que comunica Apify al terminarla. Lo que preparó el asistente antes del 20 de diciembre está contado dentro de «Puntuar negocios».</p>
+              {!!funnel.data?.searches.length && (
+                <div className="mt-4 overflow-x-auto">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1.5">Lo que ha dado cada búsqueda (desde que se hizo, no solo en estas fechas)</p>
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-xs text-gray-400 uppercase"><th className="pb-1.5 font-semibold">Búsqueda</th><th className="pb-1.5 font-semibold text-right">Gastado</th><th className="pb-1.5 font-semibold text-right">Negocios</th><th className="pb-1.5 font-semibold text-right">Con correo enviado</th><th className="pb-1.5 font-semibold text-right">Respondieron</th><th className="pb-1.5 font-semibold text-right">Clientes</th><th className="pb-1.5 font-semibold text-right">Por respuesta</th><th className="pb-1.5 font-semibold text-right">Por cliente</th></tr></thead>
+                    <tbody>
+                      {funnel.data.searches.filter(s => s.cost.total > 0 || s.funnel.businesses > 0).map(s => (
+                        <tr key={s.id} className="border-t border-gray-100">
+                          <td className="py-1.5 text-gray-800">{s.name}</td>
+                          <td className="py-1.5 text-right font-medium text-gray-900">{money(s.cost.total, 'USD')}</td>
+                          <td className="py-1.5 text-right text-gray-700">{s.funnel.businesses}</td>
+                          <td className="py-1.5 text-right text-gray-700">{s.funnel.emailed}</td>
+                          <td className="py-1.5 text-right text-gray-700">{s.funnel.replied}</td>
+                          <td className="py-1.5 text-right text-gray-700">{s.funnel.clients}</td>
+                          <td className="py-1.5 text-right text-gray-700">{perUnit(s.per.per_reply)}</td>
+                          <td className="py-1.5 text-right text-gray-700">{perUnit(s.per.per_client)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-xs text-gray-400 mt-3">Enviar los correos de una campaña no tiene coste por mensaje. El coste de cada búsqueda es el que comunica Apify. Un negocio cuenta como cliente cuando su correo, su teléfono o su conversación de WhatsApp son los de un cliente. «—» significa que todavía no hay ninguno.{pr.detailed === false ? ' Falta ejecutar la migración 044 para repartir bien lo ya gastado entre puntuar y crear correos, y para saber qué inteligencia artificial gastó cada búsqueda.' : ''}</p>
             </div>
           )}
 

@@ -25,6 +25,10 @@ export class ProspectingController {
   @Get('campaigns')
   campaigns(@CurrentUser() u: AuthUser) { return this.svc.listCampaigns(u.tenantId); }
 
+  /** De los negocios encontrados a los clientes, por búsqueda y por campaña, con el coste de cada paso. */
+  @Get('funnel')
+  funnel(@CurrentUser() u: AuthUser) { return this.svc.funnel(u.tenantId); }
+
   @Post('campaigns')
   create(@CurrentUser() u: AuthUser, @Body() body: any) { return this.svc.createCampaign(u.tenantId, body ?? {}); }
 

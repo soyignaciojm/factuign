@@ -5,9 +5,10 @@ import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import { AdminConfigService } from '../admin-config/admin-config.service';
 import { SystemeMcpService } from '../systeme/systeme-mcp.service';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
-import { trackAi } from '../costs/track';
+import { trackAi, trackSearch } from '../costs/track';
 import { AGENT_MODEL, AGENT_FALLBACKS, askAgentModels, agentModelParams } from '../whatsapp/agent-model.util';
 import { ApifyClient, ACTOR_MAPS, ACTOR_CONTACTS } from './apify.client';
+import { MIN_SAMPLE, campaignResult, clientKeys, clientMatch, compare, costsOf, funnelOf, rate, type FunnelLead } from './funnel.util';
 import {
   CAMPAIGN_TEMPLATES, placeFromApify, contactsFromApify, detectWhatsapp, worksByAppointment, reviewSignals, findChains,
   failedRequirement, baseScore, suppressedReason, dedupe, routeGroups, hoursFor, isOwnSite, domainOf, phoneE164, cleanEmails,
@@ -114,6 +115,47 @@ export class ProspectingService implements OnModuleInit {
     return (data ?? []).map(c => ({ ...c, leads_by_stage: by.get(c.id) ?? {} }));
   }
 
+  /**
+   * Embudo de cada búsqueda y de sus campañas de correo: de los negocios encontrados a los clientes, con lo que
+   * ha costado cada paso. Un negocio cuenta como cliente si su correo, su teléfono o su conversación de WhatsApp
+   * son los de un cliente (nunca por el nombre) y se dio de alta después de encontrarlo; el que ya era cliente
+   * antes se cuenta aparte (`were_clients`) y no como conseguido.
+   */
+  async funnel(tenantId: string) {
+    await this.guard();
+    const [{ data: searches }, { data: leads }, { data: seqs }, { data: clients }, { data: convs }, costs] = await Promise.all([
+      this.sb.from('prospect_campaigns').select('id, name, cost_usd, created_at, status').eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(100),
+      this.sb.from('prospect_leads').select('id, name, campaign_id, stage, emails, phone_e164, seq_id, seq_state, seq, created_at').eq('tenant_id', tenantId).limit(5000),
+      this.sb.from('prospect_sequences').select('id, name').eq('tenant_id', tenantId).limit(100),
+      this.sb.from('clients').select('email, contact_email, billing_email, phone_whatsapp, created_at').eq('tenant_id', tenantId).limit(10000),
+      this.sb.from('whatsapp_conversations').select('id').eq('tenant_id', tenantId).not('client_id', 'is', null).limit(10000),
+      this.sb.from('usage_costs').select('search_id, source, kind, amount').eq('tenant_id', tenantId).not('search_id', 'is', null).limit(20000),
+    ]);
+    // Sin la migración 044 no se sabe qué IA gastó cada búsqueda: se da solo lo que cobró Apify.
+    const detailed = !costs.error;
+    const keys = clientKeys(clients ?? [], (convs ?? []).map((c: any) => String(c.id)));
+    const all: FunnelLead[] = (leads ?? []).map((l: any) => { const m = clientMatch(l, keys); return { ...l, client: m === 'won', was_client: m === 'before' }; });
+    const seqName = new Map((seqs ?? []).map((q: any) => [q.id as string, String(q.name)]));
+    const money = (n: number) => Math.round(n * 10000) / 10000;
+    const out = (searches ?? []).map((s: any) => {
+      const mine = all.filter(l => (l as any).campaign_id === s.id);
+      const f = funnelOf(mine);
+      const own = (costs.data ?? []).filter((r: any) => r.search_id === s.id);
+      const sum = (pick: (r: any) => boolean) => money(own.filter(pick).reduce((t: number, r: any) => t + (Number(r.amount) || 0), 0));
+      const search = detailed && own.some((r: any) => r.source === 'apify') ? sum(r => r.source === 'apify') : money(Number(s.cost_usd) || 0);
+      const scoring = detailed ? sum(r => r.source === 'ai' && r.kind === 'prospeccion') : null;
+      const emails = detailed ? sum(r => r.source === 'ai' && r.kind === 'prospeccion_correos') : null;
+      const cost = { search, scoring, emails, total: money(search + (scoring ?? 0) + (emails ?? 0)) };
+      const ids = [...new Set(mine.map(l => l.seq_id).filter(Boolean) as string[])];
+      const campaigns = ids.map(id => campaignResult(id, seqName.get(id) ?? 'Campaña borrada', mine.filter(l => l.seq_id === id))).sort((a, b) => a.name.localeCompare(b.name));
+      return { id: s.id as string, name: String(s.name), created_at: s.created_at, status: s.status, cost, funnel: f, per: costsOf(f, { search, ai: (scoring ?? 0) + (emails ?? 0), total: cost.total }),
+        reply_rate: rate(f.replied, f.emailed), campaigns, compare: compare(campaigns) };
+    });
+    const tf = funnelOf(all.filter(l => out.some(s => s.id === (l as any).campaign_id)));
+    const total = money(out.reduce((t, s) => t + s.cost.total, 0));
+    return { min_sample: MIN_SAMPLE, detailed, searches: out, totals: { funnel: tf, cost: total, per: costsOf(tf, { search: 0, ai: 0, total }), reply_rate: rate(tf.replied, tf.emailed) } };
+  }
+
   async createCampaign(tenantId: string, dto: any) {
     await this.guard();
     const { data, error } = await this.sb.from('prospect_campaigns').insert({ tenant_id: tenantId, ...this.cleanCampaign(dto) }).select().single();
@@ -160,7 +202,10 @@ export class ProspectingService implements OnModuleInit {
     const req: Requirements = c.requirements ?? {};
     const sectors: string[] = c.sectors ?? [];
     const budget = Number(c.max_cost_usd) || 3;
+    // `cost` es lo de esta vez (para el tope); lo que se guarda es lo gastado en total, también en búsquedas anteriores.
+    const before = Number(c.cost_usd) || 0;
     let cost = 0;
+    const total = () => Math.round((before + cost) * 10000) / 10000;
 
     // 1) Google Maps. Se piden más de los que hacen falta porque parte no pasará el filtro.
     const perTerm = Math.min(120, Math.ceil((c.max_leads * 2.5) / Math.max(1, sectors.length)));
@@ -169,8 +214,9 @@ export class ProspectingService implements OnModuleInit {
       language: 'es', countryCode: 'es', skipClosedPlaces: true, maxReviews: 8, reviewsSort: 'newest',
     }, { maxUsd: budget * 0.75 });
     cost += maps.costUsd;
+    trackSearch({ tenantId, searchId: c.id, runId: maps.runId, usd: maps.costUsd });
     const found = maps.items.map(placeFromApify).filter((p): p is Place => !!p);
-    await this.step(c.id, 'Quitando repetidos y los que no hay que molestar', { cost_usd: cost });
+    await this.step(c.id, 'Quitando repetidos y los que no hay que molestar', { cost_usd: total() });
 
     // 2) Repetidos, ya guardados, lista de no molestar y quienes ya son clientes.
     const [{ data: known }, { data: supp }, { data: clients }] = await Promise.all([
@@ -216,6 +262,7 @@ export class ProspectingService implements OnModuleInit {
           maxRequestsPerStartUrl: 3, maxDepth: 1, sameDomain: true,
         }, { maxUsd: left, maxMinutes: 8 });
         cost += web.costUsd;
+        trackSearch({ tenantId, searchId: c.id, runId: web.runId, usd: web.costUsd });
         for (const it of web.items) {
           const d = domainOf(it?.domain) || domainOf(it?.originalStartUrl);
           if (!d) continue;
@@ -228,7 +275,7 @@ export class ProspectingService implements OnModuleInit {
         if (needsWebData) throw e;
       }
     }
-    await this.step(c.id, 'Comprobando requisitos y puntuando', { cost_usd: cost });
+    await this.step(c.id, 'Comprobando requisitos y puntuando', { cost_usd: total() });
 
     // 4) Requisitos definitivos y puntuación base.
     let passed: Candidate[] = [];
@@ -284,7 +331,7 @@ export class ProspectingService implements OnModuleInit {
       without_email: finalList.filter(x => !x.facts.emails.length).length,
       discards: Object.entries(discards).sort((a, b) => b[1] - a[1]).map(([reason, n]) => ({ reason, n })),
     };
-    await this.sb.from('prospect_campaigns').update({ status: 'lista', step: '', error: null, stats, cost_usd: cost, finished_at: now }).eq('id', c.id);
+    await this.sb.from('prospect_campaigns').update({ status: 'lista', step: '', error: null, stats, cost_usd: total(), finished_at: now }).eq('id', c.id);
     return stats;
   }
 
@@ -316,7 +363,7 @@ export class ProspectingService implements OnModuleInit {
       ...agentModelParams(model, 1800), ...(/^(gpt-5|o\d)/.test(model) ? {} : { temperature: 0.3 }),
     }, { headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, timeout: 60000 }), { models: [AGENT_MODEL, ...AGENT_FALLBACKS] });
     if (!out.res) throw new Error(out.reason);
-    trackAi({ kind: 'prospeccion', model: out.res.data?.model ?? out.model, usage: out.res.data?.usage, tenantId });
+    trackAi({ kind: 'prospeccion', model: out.res.data?.model ?? out.model, usage: out.res.data?.usage, tenantId, searchId: c.id });
     let parsed: any = {};
     try { parsed = JSON.parse(String(out.res.data?.choices?.[0]?.message?.content ?? '{}')); } catch { return 0; }
     const clean = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').replace(/https?:\/\/\S+/g, '').trim().slice(0, max);

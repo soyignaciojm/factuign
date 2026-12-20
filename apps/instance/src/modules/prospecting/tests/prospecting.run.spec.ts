@@ -1,5 +1,6 @@
 import { ProspectingService } from '../prospecting.service';
 import { ACTOR_MAPS, ACTOR_CONTACTS } from '../apify.client';
+import { setSearchCostSink } from '../../costs/track';
 
 /** Base de datos de mentira: guarda lo que se escribe y devuelve lo que se le prepara por tabla. */
 function fakeDb(tables: Record<string, any[]>) {
@@ -80,6 +81,15 @@ describe('búsqueda completa de una campaña (Apify simulado, sin IA)', () => {
     expect(web.o.maxUsd).toBeCloseTo(2.6);          // y para las webs, solo lo que queda tras lo gastado de verdad
     const done = writes.filter(w => w.table === 'prospect_campaigns' && w.op === 'update').pop()!.rows;
     expect(done).toMatchObject({ status: 'lista', cost_usd: 0.5 });
+
+    // «Buscar más» en la misma búsqueda: lo ya gastado no se pierde, se suma; y cada ejecución de Apify se apunta en costes.
+    const paid: any[] = [];
+    setSearchCostSink(e => paid.push(e));
+    const again = fakeDb({ prospect_leads: [], prospect_suppression: [], clients: [] });
+    await new ProspectingService(again.sb, {} as any, {} as any, {} as any).run('t1', { ...campaign, cost_usd: 0.5 }, apify as any);
+    setSearchCostSink(null);
+    expect(again.writes.filter(w => w.table === 'prospect_campaigns').pop()!.rows).toMatchObject({ cost_usd: 1 });
+    expect(paid).toEqual([{ tenantId: 't1', searchId: 'c1', runId: 'r1', usd: 0.4 }, { tenantId: 't1', searchId: 'c1', runId: 'r2', usd: 0.1 }]);
   });
 
   it('si la lectura de webs falla, la búsqueda termina igual (salvo que el correo sea obligatorio)', async () => {

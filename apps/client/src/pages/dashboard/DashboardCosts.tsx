@@ -9,7 +9,7 @@ export interface CostsExtra {
   by_channel: ChannelCost[];
   messages: { whatsapp_sent: number; agent: number; manual: number; templates: number; web: number; received: number } | null;
   ycloud: { amount: number; currency: string } | null;
-  prospecting?: { search: number; searches: number; scoring: number; scoring_calls: number; emails: number; emails_calls: number; total: number; currency: string };
+  prospecting?: { search: number; searches: number; scoring: number; scoring_calls: number; emails: number; emails_calls: number; total: number; currency: string; detailed?: boolean };
 }
 interface Data extends CostsExtra { ready: boolean; totals: CostTotal[]; ai_per_conversation: number; conversations_with_ai: number }
 

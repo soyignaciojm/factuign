@@ -21,6 +21,18 @@ export interface Sequence {
   product: string; product_info: string;
   /** Negocios para los que el asistente preparó la campaña (solo una propuesta: no apunta ni envía a nadie). */
   audience?: SeqAudience;
+  /** Cambios hechos a los mensajes tras revisar resultados, con las cifras que había en ese momento. */
+  log?: SeqChange[];
+}
+export interface SeqChange { at: string; by: string; reason: string; steps: number[]; emailed: number; replied: number }
+/** Limpia el registro de cambios (como mucho los 12 últimos). */
+export function cleanLog(v: any): SeqChange[] {
+  const one = (x: unknown, max: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return (Array.isArray(v) ? v : []).filter(c => c && !Number.isNaN(Date.parse(String(c.at)))).slice(-12).map(c => ({
+    at: new Date(c.at).toISOString(), by: one(c.by, 120), reason: one(c.reason, 400),
+    steps: (Array.isArray(c.steps) ? c.steps : []).map((n: unknown) => Math.round(Number(n))).filter((n: number) => n >= 1 && n <= MAX_STEPS).slice(0, MAX_STEPS),
+    emailed: Math.max(0, Math.round(Number(c.emailed) || 0)), replied: Math.max(0, Math.round(Number(c.replied) || 0)),
+  }));
 }
 export interface SeqAudience { segment: string; label: string; search_id: string; lead_ids: string[] }
 
@@ -126,6 +138,8 @@ export function cleanSequence(dto: any, previous?: Partial<Sequence> | null): Se
     product: dto?.product === undefined ? oneLine(previous?.product, 80) : oneLine(dto.product, 80),
     product_info: dto?.product_info === undefined ? multi(previous?.product_info, 1500) : multi(dto.product_info, 1500),
     ...(() => { const au = cleanAudience(dto?.audience === undefined ? previous?.audience : dto.audience); return au ? { audience: au } : {}; })(),
+    // El registro de cambios no lo escribe la pantalla: se conserva el guardado salvo que el programa añada uno.
+    ...(() => { const log = cleanLog(dto?.log === undefined ? previous?.log : dto.log); return log.length ? { log } : {}; })(),
   };
 }
 

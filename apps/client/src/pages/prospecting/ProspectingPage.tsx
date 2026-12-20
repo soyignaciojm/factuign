@@ -3,10 +3,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import {
   Radar, Loader2, Lock, Plus, Play, Trash2, X, MapPin, Phone, Globe, Mail, MessageCircle, Star, Clock, Route,
-  CalendarPlus, ThumbsDown, ThumbsUp, RotateCcw, AlertTriangle, CheckCircle2, Info, Search, ExternalLink, KeyRound, Send, Ban, ListOrdered, Sparkles,
+  CalendarPlus, ThumbsDown, ThumbsUp, RotateCcw, AlertTriangle, CheckCircle2, Info, Search, ExternalLink, KeyRound, Send, Ban, ListOrdered, Sparkles, LineChart,
 } from 'lucide-react';
 import SequenceTab, { ChooseSequence, SeqNav, type PendingLead } from './SequenceTab';
 import AssistantTab from './AssistantTab';
+import { SearchFunnelCard, useFunnel } from './FunnelView';
 
 interface Requirements { cita_previa?: boolean; whatsapp?: '' | 'confirmado' | 'probable'; web?: boolean; sin_web?: boolean; telefono?: boolean; email?: boolean; min_resenas?: number; excluir_cadenas?: boolean }
 interface Template { key: string; label: string; product: string; sectors: string[]; requirements: Requirements; signals: string }
@@ -195,8 +196,9 @@ function CampaignForm({ templates, onClose }: { templates: Template[]; onClose: 
 }
 
 /* ── Campañas ───────────────────────────────────────────────── */
-function Campaigns({ access, onSee, onAssist }: { access: Access; onSee: (id: string) => void; onAssist: (c: { id: string; name: string }) => void }) {
+function Campaigns({ access, onSee, onAssist }: { access: Access; onSee: (id: string) => void; onAssist: (c: { id: string; name: string; mode?: 'review' }) => void }) {
   const qc = useQueryClient();
+  const funnel = useFunnel();
   const [form, setForm] = useState(false);
   const [confirm, setConfirm] = useState<Campaign | null>(null);
   const [remove, setRemove] = useState<Campaign | null>(null);
@@ -204,7 +206,7 @@ function Campaigns({ access, onSee, onAssist }: { access: Access; onSee: (id: st
     queryKey: ['prospecting-campaigns'], queryFn: () => api.get('/prospecting/campaigns').then(r => r.data),
     refetchInterval: q => ((q.state.data as Campaign[] | undefined)?.some(c => c.status === 'buscando') ? 4000 : false),
   });
-  const refresh = () => { qc.invalidateQueries({ queryKey: ['prospecting-campaigns'] }); qc.invalidateQueries({ queryKey: ['prospecting-leads'] }); qc.invalidateQueries({ queryKey: ['prospecting-route'] }); };
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['prospecting-campaigns'] }); qc.invalidateQueries({ queryKey: ['prospecting-leads'] }); qc.invalidateQueries({ queryKey: ['prospecting-route'] }); qc.invalidateQueries({ queryKey: ['prospecting-funnel'] }); };
   const run = useMutation({ mutationFn: (id: string) => api.post(`/prospecting/campaigns/${id}/run`).then(r => r.data), onSuccess: () => { setConfirm(null); refresh(); } });
   const del = useMutation({ mutationFn: (id: string) => api.delete(`/prospecting/campaigns/${id}`).then(r => r.data), onSuccess: () => { setRemove(null); refresh(); } });
 
@@ -219,6 +221,7 @@ function Campaigns({ access, onSee, onAssist }: { access: Access; onSee: (id: st
       {!isLoading && !data?.length && <div className="card p-8 text-center text-sm text-gray-500">Todavía no hay ninguna búsqueda. Crea la primera con «Nueva búsqueda».</div>}
       {(data ?? []).map(c => {
         const total = Object.values(c.leads_by_stage).reduce((a, b) => a + b, 0);
+        const res = funnel.data?.searches.find(s => s.id === c.id);
         return (
           <div key={c.id} className="card p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -253,8 +256,10 @@ function Campaigns({ access, onSee, onAssist }: { access: Access; onSee: (id: st
                 {Object.entries(c.leads_by_stage).map(([s, n]) => <span key={s} className={STAGE[s]?.cls ?? 'badge-draft'}>{STAGE[s]?.label ?? s}: {n}</span>)}
                 <button type="button" className="btn-ghost text-xs" onClick={() => onSee(c.id)}>Ver sus negocios</button>
                 {access.sequences && access.ai && c.status === 'lista' && <button type="button" className="btn-outline text-xs" onClick={() => onAssist({ id: c.id, name: c.name })}><Sparkles size={13}/> Crear campaña con el asistente</button>}
+                {access.sequences && access.ai && !!res?.funnel.in_campaign && <button type="button" className="btn-outline text-xs" onClick={() => onAssist({ id: c.id, name: c.name, mode: 'review' })}><LineChart size={13}/> Revisar resultados con el asistente</button>}
               </div>
             )}
+            {res && funnel.data && res.funnel.businesses > 0 && <SearchFunnelCard s={res} detailed={funnel.data.detailed} min={funnel.data.min_sample}/>}
           </div>
         );
       })}
@@ -470,7 +475,7 @@ export default function ProspectingPage() {
   const [campaignId, setCampaignId] = useState('');
   const [seqId, setSeqId] = useState('');
   const [pending, setPending] = useState<PendingLead | null>(null);
-  const [assist, setAssist] = useState<{ id: string; name: string; n: number } | null>(null);
+  const [assist, setAssist] = useState<{ id: string; name: string; n: number; mode?: 'review' } | null>(null);
   const seqNav = useMemo(() => ({ open: (id: string, lead?: PendingLead) => { setSeqId(id); setPending(lead ?? null); setTab('secuencia'); } }), []);
   const { data: access, isLoading, error } = useQuery<Access>({ queryKey: ['prospecting-access'], queryFn: () => api.get('/prospecting/access').then(r => r.data), retry: false });
 
@@ -487,7 +492,7 @@ export default function ProspectingPage() {
     <div className="p-6 space-y-5">
       <div>
         <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2"><Radar size={20}/> Prospección</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Busca negocios por tipo y zona, se queda con los que encajan y te prepara la ruta para visitarlos. Solo reciben mensajes los que tú metas en una campaña de correo.</p>
+        <p className="text-sm text-gray-500 mt-0.5">Busca negocios por tipo y zona, se queda con los que encajan y te prepara la ruta para visitarlos. Solo reciben mensajes los que estén en una campaña de correo que hayas aprobado.</p>
       </div>
       {!access.ready ? (
         <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> Falta crear las tablas en la base de datos (migración 041). Hasta entonces no se puede guardar nada.</div>
