@@ -101,7 +101,7 @@ export class ProspectingAssistantService {
         model, messages: convo, tools: TOOLS, tool_choice: 'auto', ...agentModelParams(model, 4500), ...(/^(gpt-[5-9]|o\d)/.test(model) ? {} : { temperature: 0.5 }),
       }, key, 120000), { models: [AGENT_MODEL, ...AGENT_FALLBACKS] });
       if (!out.res) throw new Error(`La inteligencia artificial no responde (${out.reason}).`);
-      trackAi({ kind: 'prospeccion', model: out.res.data?.model ?? out.model, usage: out.res.data?.usage, tenantId });
+      trackAi({ kind: 'prospeccion_correos', model: out.res.data?.model ?? out.model, usage: out.res.data?.usage, tenantId });
       const msg = out.res.data?.choices?.[0]?.message ?? {};
       const calls: any[] = msg.tool_calls ?? [];
       if (!calls.length) {

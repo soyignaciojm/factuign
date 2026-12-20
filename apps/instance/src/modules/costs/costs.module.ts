@@ -10,7 +10,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../auth/types';
 import type { AuthUser } from '../auth/types';
-import { aiCost, audioCost, byChannel, creditBalance, openaiSpent, OPENAI_BILLING_URL, roughTokens, summarize, whatsappCharge, type CostRow } from './costs.util';
+import { aiCost, audioCost, byChannel, creditBalance, prospectingBreakdown, searchRows, openaiSpent, OPENAI_BILLING_URL, roughTokens, summarize, whatsappCharge, type CostRow } from './costs.util';
 import { setAiDownSink, setCostSink, type AiCostEvent, type AiDownEvent } from './track';
 import { YCloudProviderService } from '../whatsapp/ycloud-provider.service';
 
@@ -220,6 +220,7 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
     const start = new Date(from.getTime() - 2 * 3600000).toISOString();
     const end = new Date(to.getTime() + 26 * 3600000).toISOString();
     const rows = await this.rows(tenantId, q => q.gte('created_at', start).lt('created_at', end));
+    rows.push(...await this.searchCosts(tenantId, start, end));
     const s = summarize(rows);
     // Nombre de cada persona: el del cliente o el que dio en la conversación.
     const convIds = [...new Set(rows.map(r => r.conversation_id).filter(Boolean) as string[])].slice(0, 2000);
@@ -247,7 +248,19 @@ export class CostsService implements OnModuleInit, OnModuleDestroy {
     });
     const web = new Set([...convs.values()].filter(c => String(c.phone).startsWith('web:')).map(c => c.id as string));
     const [messages, ycloud] = await Promise.all([this.messages(tenantId, start, end), this.ycloudBalance()]);
-    return { ready: true, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), ...s, people, by_channel: byChannel(rows, web), messages, ycloud };
+    return { ready: true, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), ...s, people, by_channel: byChannel(rows, web), prospecting: prospectingBreakdown(rows), messages, ycloud };
+  }
+
+  /**
+   * Lo que costó cada búsqueda de negocios de Prospección (lo cobra Apify y queda guardado en la propia búsqueda).
+   * No se copia a `usage_costs`: se lee de ahí cada vez. Si el módulo no está instalado, no hay nada que sumar.
+   */
+  private async searchCosts(tenantId: string, start: string, end: string): Promise<CostRow[]> {
+    try {
+      const { data, error } = await this.sb.from('prospect_campaigns').select('cost_usd, finished_at, created_at').eq('tenant_id', tenantId).gt('cost_usd', 0).limit(2000);
+      if (error) return [];
+      return searchRows((data ?? []) as any[]).filter(r => r.created_at >= start && r.created_at < end);
+    } catch { return []; }
   }
 
   /** Mensajes enviados en el periodo: por el agente, a mano, plantillas; y aparte los del chat de la web, que no pasan por WhatsApp. */

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { Coins, Bot, MessageSquare, Users, Loader2, Lock, Info } from 'lucide-react';
+import { Coins, Bot, MessageSquare, Users, Loader2, Lock, Info, Radar } from 'lucide-react';
 import { money, type CostTotal } from './CostLine';
 import { CHANNELS, channelRows, type CostsExtra } from '@/pages/dashboard/DashboardCosts';
 
@@ -11,8 +11,8 @@ interface Person extends CostTotal { conversation_id: string | null; client_id: 
 interface Summary extends Partial<CostsExtra> {
   ready: boolean; message?: string; from: string; to: string;
   totals: CostTotal[];
-  by_day: { day: string; currency: string; ai: number; whatsapp: number }[];
-  by_kind: { source: 'ai' | 'whatsapp'; kind: string; currency: string; amount: number; count: number }[];
+  by_day: { day: string; currency: string; ai: number; whatsapp: number; search?: number }[];
+  by_kind: { source: 'ai' | 'whatsapp' | 'apify'; kind: string; currency: string; amount: number; count: number }[];
   by_model: { model: string; currency: string; amount: number; count: number; tokens_in: number; tokens_cached: number; tokens_out: number }[];
   people: Person[];
   ai_per_conversation: number; conversations_with_ai: number;
@@ -28,7 +28,9 @@ const KIND: Record<string, string> = {
   'ai|correo': 'Borradores de respuesta a correos',
   'ai|informe': 'Informes de reunión',
   'ai|campana': 'Análisis de campañas',
+  'apify|prospeccion_busqueda': 'Prospección: buscar negocios (Apify)',
   'ai|prospeccion': 'Prospección: puntuar negocios y preparar el guion',
+  'ai|prospeccion_correos': 'Prospección: crear campañas y correos con el asistente',
   'whatsapp|marketing': 'Plantillas de promoción',
   'whatsapp|utility': 'Plantillas de aviso (recordatorios, facturas)',
   'whatsapp|authentication': 'Plantillas de verificación',
@@ -89,13 +91,14 @@ export default function CostsPage() {
   const others = (data?.totals ?? []).filter(t => t.currency !== cur);
   const days = (data?.by_day ?? []).filter(d => d.currency === cur).map(d => ({ ...d, label: `${d.day.slice(8, 10)}/${d.day.slice(5, 7)}` }));
   const people = data?.people ?? [];
+  const pr = data?.prospecting;
 
   return (
     <div className="p-6 space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2"><Coins size={20}/> Costes</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Lo que cuesta la inteligencia artificial y las plantillas de WhatsApp. Solo lo ves tú, como administrador.</p>
+          <p className="text-sm text-gray-500 mt-0.5">Lo que cuesta la inteligencia artificial, las plantillas de WhatsApp y las búsquedas de Prospección. Solo lo ves tú, como administrador.</p>
         </div>
         <select className="input w-auto" value={range} onChange={e => setRange(e.target.value)}>
           {options.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
@@ -140,10 +143,27 @@ export default function CostsPage() {
                 <Tooltip formatter={(v: any, n: any) => [money(Number(v), cur), n]} contentStyle={{ borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 12 }}/>
                 <Legend wrapperStyle={{ fontSize: 12 }}/>
                 <Bar dataKey="ai" name="Inteligencia artificial" stackId="a" fill="var(--primary)"/>
+                {days.some(d => (d.search ?? 0) > 0) && <Bar dataKey="search" name="Búsquedas de negocios" stackId="a" fill="#f59e0b"/>}
                 <Bar dataKey="whatsapp" name="WhatsApp de pago" stackId="a" fill="#10b981" radius={[4, 4, 0, 0]}/>
               </BarChart>
             </ResponsiveContainer>
           </div>
+
+          {pr && pr.total > 0 && (
+            <div className="card p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                <h2 className="text-sm font-semibold text-gray-700 flex items-center gap-2"><Radar size={16}/> Prospección</h2>
+                <Link to="/prospeccion" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>Ir a Prospección</Link>
+              </div>
+              <table className="w-full text-sm"><tbody>
+                <tr><td className="py-2 text-gray-700">Buscar negocios (Apify)</td><td className="py-2 text-right text-gray-500 whitespace-nowrap">{pr.searches} {pr.searches === 1 ? 'búsqueda' : 'búsquedas'}</td><td className="py-2 text-right font-medium text-gray-900 w-28">{money(pr.search, 'USD')}</td></tr>
+                <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Puntuar negocios y preparar el guion (IA)</td><td className="py-2 text-right text-gray-500 whitespace-nowrap">{pr.scoring_calls} consultas</td><td className="py-2 text-right font-medium text-gray-900">{money(pr.scoring, 'USD')}</td></tr>
+                <tr className="border-t border-gray-100"><td className="py-2 text-gray-700">Crear campañas y correos con el asistente (IA)</td><td className="py-2 text-right text-gray-500 whitespace-nowrap">{pr.emails_calls} consultas</td><td className="py-2 text-right font-medium text-gray-900">{money(pr.emails, 'USD')}</td></tr>
+                <tr className="border-t border-gray-200"><td className="py-2 font-semibold text-gray-900">Total de Prospección</td><td/><td className="py-2 text-right font-bold text-gray-900">{money(pr.total, 'USD')}</td></tr>
+              </tbody></table>
+              <p className="text-xs text-gray-400 mt-3">Enviar los correos de una campaña no tiene coste por mensaje. El coste de cada búsqueda es el que comunica Apify al terminarla. Lo que preparó el asistente antes del 20 de diciembre está contado dentro de «Puntuar negocios».</p>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="card p-5">

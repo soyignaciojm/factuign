@@ -9,6 +9,7 @@ export interface CostsExtra {
   by_channel: ChannelCost[];
   messages: { whatsapp_sent: number; agent: number; manual: number; templates: number; web: number; received: number } | null;
   ycloud: { amount: number; currency: string } | null;
+  prospecting?: { search: number; searches: number; scoring: number; scoring_calls: number; emails: number; emails_calls: number; total: number; currency: string };
 }
 interface Data extends CostsExtra { ready: boolean; totals: CostTotal[]; ai_per_conversation: number; conversations_with_ai: number }
 
@@ -19,7 +20,7 @@ export const CHANNELS: Record<string, { label: string; unit: string; Icon: any }
   correos: { label: 'Correos (borradores de respuesta)', unit: 'borradores', Icon: Mail },
   informes: { label: 'Informes de reunión', unit: 'informes', Icon: FileText },
   campanas: { label: 'Análisis de campañas', unit: 'análisis', Icon: Megaphone },
-  prospeccion: { label: 'Prospección (puntuar negocios)', unit: 'consultas a la IA', Icon: Radar },
+  prospeccion: { label: 'Prospección (buscar, puntuar y crear correos)', unit: 'usos', Icon: Radar },
   conocimiento: { label: 'Base de conocimiento', unit: 'búsquedas', Icon: BookOpen },
   plantillas: { label: 'Plantillas y mensajes de pago (YCloud)', unit: 'mensajes cobrados', Icon: MessageSquare },
 };
