@@ -119,7 +119,7 @@ export function pageText(html: string, max = 9000): string {
 /** Motivo por el que la IA no contesta, dicho en llano. */
 export function aiProblem(reason: unknown): string {
   const r = String(reason ?? '');
-  if (/credit|quota|billing/i.test(r)) return 'La cuenta de OpenAI no tiene crédito. Añádelo en OpenAI y vuelve a enviar el mensaje: lo que has contado no se pierde.';
-  if (/api key|401|unauthor|invalid_api/i.test(r)) return 'OpenAI no acepta la clave guardada. Revísala en Configuración → Integraciones y vuelve a enviar el mensaje.';
+  if (/credit|quota|billing/i.test(r)) return 'La cuenta de la inteligencia artificial no tiene crédito. Añádelo desde Configuración → Integraciones y vuelve a enviar el mensaje: lo que has contado no se pierde.';
+  if (/api[ -]key|401|unauthor|invalid_api/i.test(r)) return 'La clave de la inteligencia artificial no es válida. Revísala en Configuración → Integraciones y vuelve a enviar el mensaje.';
   return 'La inteligencia artificial no responde ahora mismo. Vuelve a enviar el mensaje en un minuto.';
 }
