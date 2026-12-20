@@ -2,13 +2,13 @@
 
 export interface AiUsage {
   prompt_tokens?: number; completion_tokens?: number; total_tokens?: number;
-  prompt_tokens_details?: { cached_tokens?: number };
+  prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
 }
 
 /**
  * Precio en USD por millón de tokens: [modelo, entrada, entrada repetida (con descuento), salida].
  * Se busca por el principio del nombre, así que el más largo va antes («gpt-5.4-mini» antes que «gpt-5.4»).
- * Si OpenAI cambia un precio hay que cambiarlo aquí: el programa no lo consulta.
+ * Si OpenAI o Anthropic cambian un precio hay que cambiarlo aquí: el programa no lo consulta.
  */
 export const AI_PRICES: [string, number, number, number][] = [
   ['gpt-5.4-mini', 0.75, 0.075, 4.5],
@@ -21,6 +21,9 @@ export const AI_PRICES: [string, number, number, number][] = [
   ['gpt-4.1', 2, 0.5, 8],
   ['gpt-4o-mini', 0.15, 0.075, 0.6],
   ['gpt-4o', 2.5, 1.25, 10],
+  // Claude (tarifa pública, nov-2026). El segundo es el que entra si el principal declina una consulta.
+  ['claude-opus-5-5', 4, 0.2, 20],
+  ['claude-opus', 5, 0.5, 25],
   ['text-embedding-3-small', 0.02, 0.02, 0],
   ['text-embedding-3-large', 0.13, 0.13, 0],
 ];
@@ -39,9 +42,11 @@ export function aiCost(model: string, usage?: AiUsage | null) {
   const total = int(usage?.prompt_tokens);
   const cached = Math.min(total, int(usage?.prompt_tokens_details?.cached_tokens));
   const out = int(usage?.completion_tokens);
+  // Claude cobra un 25 % más lo que guarda para repetirlo después con descuento.
+  const written = Math.min(total - cached, int(usage?.prompt_tokens_details?.cache_write_tokens));
   return {
     tokens_in: total, tokens_cached: cached, tokens_out: out,
-    amount: round6(((total - cached) * pin + cached * pcached + out * pout) / 1e6),
+    amount: round6(((total - cached + written * 0.25) * pin + cached * pcached + out * pout) / 1e6),
     estimated: !price || !usage,
   };
 }
@@ -184,15 +189,21 @@ export function byChannel(rows: CostRow[], webConversations: Set<string>) {
 /** Dónde se añade crédito a la cuenta de OpenAI. */
 export const OPENAI_BILLING_URL = 'https://platform.openai.com/settings/organization/billing/overview';
 
-/** Lo gastado en OpenAI (en dólares) según lo apuntado: no cuenta lo que contestó la IA de apoyo de Google. */
-export function openaiSpent(rows: Pick<CostRow, 'source' | 'model' | 'amount' | 'currency'>[]): number {
+/** Dónde se añade crédito para usar Claude desde un programa (no es la suscripción de Claude). */
+export const CLAUDE_BILLING_URL = 'https://platform.claude.com/settings/billing';
+
+export type CreditProvider = 'openai' | 'claude';
+const spentBy = (model: unknown): CreditProvider | '' => (/gemini/i.test(String(model ?? '')) ? '' : /claude/i.test(String(model ?? '')) ? 'claude' : 'openai');
+export function openaiSpent(rows: Pick<CostRow, 'source' | 'model' | 'amount' | 'currency'>[]): number { return providerSpent(rows, 'openai'); }
+/** Lo gastado en la cuenta de un proveedor (en dólares) según lo apuntado. Lo de la IA de apoyo de Google no cuenta en ninguno. */
+export function providerSpent(rows: Pick<CostRow, 'source' | 'model' | 'amount' | 'currency'>[], provider: CreditProvider): number {
   let total = 0;
   for (const r of rows) {
-    if (r.source !== 'ai' || String(r.currency ?? 'USD') !== 'USD' || /gemini/i.test(String(r.model ?? ''))) continue;
+    if (r.source !== 'ai' || String(r.currency ?? 'USD') !== 'USD' || spentBy(r.model) !== provider) continue;
     total += Number(r.amount) || 0;
   }
   return Math.round(total * 10000) / 10000;
 }
 
-/** Saldo estimado de OpenAI: lo que había en la cuenta el día anotado menos lo gastado desde entonces. */
+/** Saldo estimado de la cuenta: lo que había en la cuenta el día anotado menos lo gastado desde entonces. */
 export function creditBalance(amount: number, spent: number): number { return Math.round((amount - spent) * 100) / 100; }

@@ -39,7 +39,7 @@ function setup(opts: { camp?: Record<string, unknown>; people?: any[]; windowOpe
   };
   const svc = new CampaignsService(sb, inbox, { configured: false } as any);
   svc.onModuleInit();
-  (svc as any).openai = async () => ({ chat: { completions: { create } } });
+  (svc as any).complete = create;
   const row = (id = 'p1') => sb.db.wa_campaign_contacts.find((r: any) => r.id === id);
   const camp = () => sb.db.wa_campaigns[0];
   /** Ejecuta el envío que le toca a una persona, como haría el motor. */
@@ -297,10 +297,10 @@ describe('Campañas: recomendaciones', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('sin clave de OpenAI se rechaza con un mensaje claro', async () => {
-    delete process.env.OPENAI_API_KEY;
+  it('sin clave de ninguna IA se rechaza con un mensaje claro', async () => {
+    delete process.env.OPENAI_API_KEY; delete process.env.ANTHROPIC_API_KEY;
     const { svc } = setup({ people: crowd(MIN_PEOPLE_FOR_ANALYSIS) });
-    await expect(svc.analyze(T, 'c1')).rejects.toThrow('clave de OpenAI');
+    await expect(svc.analyze(T, 'c1')).rejects.toThrow('clave de la inteligencia artificial');
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -325,7 +325,7 @@ describe('Campañas: recomendaciones', () => {
     expect(input.messages[0]).toMatchObject({ n: 1, text: STEPS[0].text, reached: 60, reached_pct: 100, clicked_after: 15, paid_sends: 60 });
     expect(input.messages[1]).toMatchObject({ n: 2, reached: 40, wait: '1 día(s) después del anterior' });
     expect(input.messages[0].replied_after + input.messages[1].replied_after).toBe(12);
-    expect(create.mock.calls[0][0]).toMatchObject({ model: 'gpt-4o-mini', response_format: { type: 'json_schema' } });
+    expect(create.mock.calls[0][0]).toMatchObject({ openai: [{ model: 'gpt-4o-mini' }], response_format: { type: 'json_schema' } });
     expect(input).toEqual(JSON.parse(JSON.stringify(analysisInput(campaign(), people))));
 
     // Se guarda en la campaña, limpio, y no cambia ningún mensaje.

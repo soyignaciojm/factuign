@@ -59,6 +59,8 @@ export const envSchema = z.object({
   ENV_FILE:               z.string().default(''),
   LICENSE_CHECK_INTERVAL_H: z.coerce.number().default(24),
   LICENSE_GRACE_PERIOD_H:   z.coerce.number().default(72),
+  // Clave de Claude (Anthropic): con ella, Claude contesta en todo lo que es texto y OpenAI queda de reserva.
+  ANTHROPIC_API_KEY: z.string().default(''),
   OPENAI_API_KEY: z.string().default(''),
   // IA de apoyo de Google (Gemini): contesta el agente cuando OpenAI no puede.
   GOOGLE_AI_API_KEY: z.string().default(''),

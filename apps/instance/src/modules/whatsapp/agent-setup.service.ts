@@ -13,8 +13,8 @@ import { AiKnowledgeService } from '../ai-knowledge/ai-knowledge.service';
 import { trackAi } from '../costs/track';
 import { approves } from '../prospecting/assistant.util';
 import { isPublicIp, safeWebUrl } from '../prospecting/web-signals.util';
-import { AGENT_FALLBACKS, AGENT_MODEL, agentModelParams, askAgentModels } from './agent-model.util';
-import { askOpenai } from './agent-openai.util';
+import { agentModelParams, textModels } from './agent-model.util';
+import { askInOrder, hasTextAi, NO_AI_KEY } from './ai-ask';
 import { aiProblem, checkProposal, cleanFacts, faqDocument, FAQ_TITLE, missingTopics, pageText, profilePatch, SETUP_TOPICS, type SetupFacts, type SetupProposal, type SetupWeb } from './agent-setup.util';
 
 interface Msg { role: 'user' | 'assistant'; content: string }
@@ -47,11 +47,11 @@ export class AgentSetupService {
 
   async status(tenantId: string) {
     const s: any = await this.knowledge.getAgentSettings(tenantId);
-    return { completed: !!s?.ai_agent_setup_completed, ai: !!(process.env.OPENAI_API_KEY || '').trim(), topics: SETUP_TOPICS.map(({ key, title, required }) => ({ key, title, required })), undo: this.previous(tenantId)?.at ?? null };
+    return { completed: !!s?.ai_agent_setup_completed, ai: hasTextAi(), topics: SETUP_TOPICS.map(({ key, title, required }) => ({ key, title, required })), undo: this.previous(tenantId)?.at ?? null };
   }
 
   start(tenantId: string, body: any, author: string): { job: string } {
-    if (!(process.env.OPENAI_API_KEY || '').trim()) throw new BadRequestException('Falta la clave de OpenAI (Configuración → Integraciones).');
+    if (!hasTextAi()) throw new BadRequestException(NO_AI_KEY);
     const messages: Msg[] = (Array.isArray(body?.messages) ? body.messages : []).slice(-60)
       .map((m: any) => ({ role: m?.role === 'assistant' ? 'assistant' as const : 'user' as const, content: String(m?.content ?? '').slice(0, 6000) })).filter((m: Msg) => m.content.trim());
     if (!messages.length || messages[messages.length - 1].role !== 'user') throw new BadRequestException('Escribe un mensaje.');
@@ -79,7 +79,6 @@ export class AgentSetupService {
   /* ── Conversación ───────────────────────────────────────── */
 
   private async run(tenantId: string, messages: Msg[], state: SetupState, rawProposal: any, job: Job, author: string): Promise<string> {
-    const key = (process.env.OPENAI_API_KEY || '').trim();
     const lastUser = messages[messages.length - 1].content;
     const now = await this.current(tenantId);
     const sources = () => [messages.filter(m => m.role === 'user').map(m => m.content).join('\n'), state.web?.url ?? '', state.web?.text ?? '', now].join('\n');
@@ -89,7 +88,7 @@ export class AgentSetupService {
     let presented = false;
     const reply = (t: string) => { if (presented && state.proposal) state.proposal.shown = true; return t; };
     for (let round = 0; round < 7; round++) {
-      const out = await askAgentModels((model: string) => askOpenai({ model, messages: convo, tools: TOOLS, tool_choice: 'auto', ...agentModelParams(model, 6000) }, key, 120000), { models: [AGENT_MODEL, ...AGENT_FALLBACKS] });
+      const out = await askInOrder(model => ({ model, messages: convo, tools: TOOLS, tool_choice: 'auto', cache_loop: true, ...agentModelParams(model, 6000, 'medium') }), { models: textModels(), timeout: 180000, warn: x => this.logger.warn(x) });
       if (!out.res) throw new Error(aiProblem(out.reason));
       trackAi({ kind: 'configurar_agente', model: out.res.data?.model ?? out.model, usage: out.res.data?.usage, tenantId });
       const msg = out.res.data?.choices?.[0]?.message ?? {};
@@ -99,7 +98,7 @@ export class AgentSetupService {
         if (t) return reply(t);
         break;
       }
-      convo.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
+      convo.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls, ...(msg.claude_content ? { claude_content: msg.claude_content } : {}) });
       for (const c of calls) {
         let args: any = {};
         try { args = JSON.parse(c.function?.arguments || '{}'); } catch { /* ilegible: vacío */ }

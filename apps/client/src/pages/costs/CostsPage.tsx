@@ -292,7 +292,7 @@ export default function CostsPage() {
         </>)}
 
         <p className="text-xs text-gray-400">
-          El coste de la IA se calcula con lo que consume cada consulta y la tarifa pública de OpenAI; el de las plantillas es el que comunica YCloud al entregarlas. Puede haber pequeñas diferencias con las facturas de cada proveedor.
+          El coste de la IA se calcula con lo que consume cada consulta y la tarifa pública de Claude, OpenAI o Google; el de las plantillas es el que comunica YCloud al entregarlas. Puede haber pequeñas diferencias con las facturas de cada proveedor.
         </p>
       </>)}
     </div>

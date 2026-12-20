@@ -77,7 +77,7 @@ export class GoogleCalendarController {
   @Post('appointments/:id/brief')
   async brief(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     const brief = await this.appts.refreshBrief(u.tenantId, id);
-    if (!brief) throw new BadRequestException('No se ha podido preparar el resumen: la cita no tiene conversación de WhatsApp o falta la clave de OpenAI.');
+    if (!brief) throw new BadRequestException('No se ha podido preparar el resumen: la cita no tiene conversación de WhatsApp o falta la clave de la inteligencia artificial.');
     return { brief };
   }
 

@@ -108,7 +108,7 @@ export default function AgentSetup({ status, onManual, onSaved, onClose }: { sta
       {!status.ai && (
         <div className="card p-4 border border-amber-200 bg-amber-50/80 text-sm text-amber-900 flex gap-2 items-start">
           <AlertTriangle size={16} className="shrink-0 mt-0.5"/>
-          <p>Antes hace falta la clave de OpenAI: sin ella ni esta entrevista ni el agente pueden contestar. Se pone en <Link className="underline font-medium" to="/settings?tab=integrations" reloadDocument>Configuración → Integraciones</Link>.</p>
+          <p>Antes hace falta la clave de Claude o la de OpenAI: sin ninguna, ni esta entrevista ni el agente pueden contestar. Se pone en <Link className="underline font-medium" to="/settings?tab=integrations" reloadDocument>Configuración → Integraciones</Link>.</p>
         </div>
       )}
 

@@ -1,10 +1,13 @@
 import { SystemeMcpService } from '../systeme/systeme-mcp.service';
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ADMIN } from '../../config/supabase.provider';
 import axios from 'axios';
 import { askGoogle, googleError, googleModel } from '../whatsapp/agent-google';
+import { anthropicKey, askClaude, CLAUDE_MODEL } from '../whatsapp/agent-claude';
+import { forgetModelFailures, providerDown } from '../whatsapp/agent-model.util';
+import { trackAi } from '../costs/track';
 import { writeFileSync, readFileSync, existsSync, renameSync } from 'fs';
 import { join, resolve } from 'path';
 import { applyEnvVars } from './env-file.util';
@@ -49,6 +52,10 @@ export class AdminConfigService {
         port:       g('SMTP_PORT', '587'),
         user:       g('SMTP_USER'),
         from:       g('SMTP_FROM'),
+      },
+      claude: {
+        configured:  !!anthropicKey(),
+        key_preview: this.preview(anthropicKey()),
       },
       openai: {
         configured:  !!g('OPENAI_API_KEY'),
@@ -220,6 +227,37 @@ export class AdminConfigService {
     if (dto.api_key) vars.GOOGLE_AI_API_KEY = dto.api_key.trim();
     await this.updateEnvVars(vars);
     return { ok: true, message: 'IA de apoyo de Google guardada' };
+  }
+
+  async saveClaudeConfig(dto: { api_key?: string; remove?: boolean }) {
+    if (dto.remove) {
+      // El fichero no admite valores vacíos: «off» cuenta como sin clave (ver `anthropicKey`).
+      await this.updateEnvVars({ ANTHROPIC_API_KEY: 'off' });
+      forgetModelFailures();
+      return { ok: true, saved: true, removed: true };
+    }
+    const key = String(dto.api_key ?? '').trim();
+    if (!/^sk-ant-[\w-]{20,}$/.test(key)) throw new BadRequestException('Esa no parece una clave de Claude: empiezan por «sk-ant-». Se crean en la consola de Claude (platform.claude.com), no en la suscripción de Claude.');
+    // Se prueba antes de guardar: con una clave mala, cada mensaje esperaría a que fallase Claude.
+    const test = await this.testClaude(key);
+    if (!test.ok) return { ok: false, saved: false, error: test.error };
+    await this.updateEnvVars({ ANTHROPIC_API_KEY: key });
+    forgetModelFailures();
+    return { ok: true, saved: true, model: test.model };
+  }
+
+  /** Prueba de verdad: una respuesta corta del modelo que usa el programa (cuesta menos de un céntimo). */
+  async testClaude(apiKey?: string): Promise<{ ok: boolean; model?: string; error?: string }> {
+    const key = (apiKey || anthropicKey()).trim();
+    if (!key) return { ok: false, error: 'No hay clave guardada. Guarda la clave primero.' };
+    try {
+      const res = await askClaude({ model: CLAUDE_MODEL, messages: [{ role: 'system', content: 'Responde solo: vale' }, { role: 'user', content: 'Hola' }], max_completion_tokens: 1000 }, key, 30000);
+      trackAi({ kind: 'prueba', model: res.data.model ?? CLAUDE_MODEL, usage: res.data.usage });
+      return res.data.choices[0].message.content ? { ok: true, model: res.data.model } : { ok: false, error: 'Claude ha respondido vacío.' };
+    } catch (e: any) {
+      const why = providerDown(e);
+      return { ok: false, error: why === 'credit' ? 'La cuenta de la consola de Claude no tiene crédito.' : why === 'key' ? 'Claude no reconoce esa clave.' : String(e.message).replace(/sk-[\w*-]+/g, 'sk-…') };
+    }
   }
 
   /** Prueba de verdad: pide una respuesta corta al modelo que usaría el agente. */

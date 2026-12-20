@@ -67,7 +67,7 @@ describe('modelo del agente: fijo y con reserva', () => {
     const r = await askAgentModels(ask, { models: ['a', 'b', GOOGLE_AGENT], wait, down });
     expect(r.model).toBe(GOOGLE_AGENT);
     expect(ask.mock.calls.map(c => c[0])).toEqual(['a', GOOGLE_AGENT]);
-    expect(down).toHaveBeenCalledWith('credit', expect.stringContaining('quota'));
+    expect(down).toHaveBeenCalledWith('credit', expect.stringContaining('quota'), 'openai');
     // El mensaje siguiente va directo al apoyo, sin hacer esperar al cliente.
     ask.mockClear();
     await askAgentModels(ask, { models: ['a', 'b', GOOGLE_AGENT], wait, down });

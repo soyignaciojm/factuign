@@ -8,8 +8,8 @@ import { SequenceService } from './sequence.service';
 import { ProspectingService } from './prospecting.service';
 import { trackAi } from '../costs/track';
 import { suppressedReason, type Suppressed } from './prospecting.util';
-import { askOpenai } from '../whatsapp/agent-openai.util';
-import { AGENT_MODEL, AGENT_FALLBACKS, askAgentModels, agentModelParams } from '../whatsapp/agent-model.util';
+import { askInOrder, hasTextAi, NO_AI_KEY } from '../whatsapp/ai-ask';
+import { agentModelParams, textModels } from '../whatsapp/agent-model.util';
 import { findProduct, type AgentProduct } from '../whatsapp/agent-products';
 import { ruleReader, type RuleProfile } from '../whatsapp/agent-rules';
 import { WhatsappLinksService } from '../whatsapp/whatsapp-links.service';
@@ -50,7 +50,7 @@ export class ProspectingAssistantService {
 
   start(tenantId: string, body: any, author: string): { job: string } {
     if (!this.prospecting.enabled()) throw new NotFoundException();
-    if (!(process.env.OPENAI_API_KEY || '').trim()) throw new BadRequestException('Falta la clave de OpenAI (Configuración → Integraciones).');
+    if (!hasTextAi()) throw new BadRequestException(NO_AI_KEY);
     const messages: ChatMsg[] = (Array.isArray(body?.messages) ? body.messages : []).slice(-40)
       .map((m: any) => ({ role: m?.role === 'assistant' ? 'assistant' as const : 'user' as const, content: String(m?.content ?? '').slice(0, 4000) })).filter((m: ChatMsg) => m.content.trim());
     if (!messages.length || messages[messages.length - 1].role !== 'user') throw new BadRequestException('Escribe un mensaje.');
@@ -108,7 +108,6 @@ export class ProspectingAssistantService {
   /* ── Conversación ───────────────────────────────────────── */
 
   private async run(tenantId: string, messages: ChatMsg[], state: AssistantState, job: Job, author: string): Promise<string> {
-    const key = (process.env.OPENAI_API_KEY || '').trim();
     const lastUser = messages[messages.length - 1].content;
     const hadDraftShown = !!state.draft?.shown, hadReviewShown = !!state.review?.shown;
     const convo: any[] = [{ role: 'system', content: this.rules(await loadBusiness(this.sb, tenantId)) }, { role: 'system', content: await this.context(tenantId, state) }, ...messages];
@@ -116,9 +115,9 @@ export class ProspectingAssistantService {
     const seen = () => { if (presented && state.draft) state.draft.shown = true; if (proposed && state.review) state.review.shown = true; };
     for (let round = 0; round < 6; round++) {
       job.step = round === 0 ? 'Pensando…' : job.step;
-      const out = await askAgentModels((model: string) => askOpenai({
-        model, messages: convo, tools: TOOLS, tool_choice: 'auto', ...agentModelParams(model, 4500), ...(/^(gpt-[5-9]|o\d)/.test(model) ? {} : { temperature: 0.5 }),
-      }, key, 120000), { models: [AGENT_MODEL, ...AGENT_FALLBACKS] });
+      const out = await askInOrder(model => ({
+        model, messages: convo, tools: TOOLS, tool_choice: 'auto', cache_loop: true, ...agentModelParams(model, 4500, 'medium'), ...(/^(gpt-[5-9]|o\d|claude)/.test(model) ? {} : { temperature: 0.5 }),
+      }), { models: textModels(), timeout: 180000, warn: t => this.logger.warn(t) });
       if (!out.res) throw new Error(`La inteligencia artificial no responde (${out.reason}).`);
       trackAi({ kind: 'prospeccion_correos', model: out.res.data?.model ?? out.model, usage: out.res.data?.usage, tenantId, searchId: state.brief?.search_id });
       const msg = out.res.data?.choices?.[0]?.message ?? {};
@@ -127,7 +126,7 @@ export class ProspectingAssistantService {
         seen();
         return tidyReply(msg.content) || 'No he sabido qué responder. ¿Me lo dices de otra forma?';
       }
-      convo.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
+      convo.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls, ...(msg.claude_content ? { claude_content: msg.claude_content } : {}) });
       for (const c of calls) {
         let args: any = {};
         try { args = JSON.parse(c.function?.arguments || '{}'); } catch { /* argumentos ilegibles: se tratan como vacíos */ }
