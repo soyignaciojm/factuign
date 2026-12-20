@@ -1,5 +1,5 @@
 import { webSignals, segmentOf, signalDetail, isPublicIp, safeWebUrl, NO_WEB } from '../web-signals.util';
-import { approves, briefMissing, cleanBrief, checkDraft, reachable, toSequence, type Analysis, type Brief } from '../assistant.util';
+import { approves, briefMissing, cleanBrief, checkDraft, reachable, toSequence, whyNot, type Analysis, type Brief } from '../assistant.util';
 import { cleanSequence, cleanAudience, fillVars, businessName } from '../sequence.util';
 import { tidyReply } from '../assistant.service';
 
@@ -85,6 +85,12 @@ describe('borrador de campañas', () => {
   it('a quién se podría escribir: con correo, abierto y sin otra campaña', () => {
     expect(reachable(analysis, ['whatsapp_boton']).map(l => l.id)).toEqual([ID(1)]);
     expect(reachable(analysis, ['plataforma_reservas'])).toEqual([]);
+  });
+  it('el reparto deja fuera a quien está en no molestar o ya respondió, y dice por qué', () => {
+    const a: Analysis = { ...analysis, leads: [lead(1, 'whatsapp_boton', { blocked: 'está en no molestar' }), lead(2, 'whatsapp_boton'), lead(3, 'whatsapp_boton', { in_campaign: true }), lead(4, 'whatsapp_boton', { has_email: false })] };
+    expect(reachable(a, ['whatsapp_boton']).map(l => l.id)).toEqual([ID(2)]);
+    expect(a.leads.map(whyNot)).toEqual(['está en no molestar', '', 'ya está en otra campaña', 'sin correo']);
+    expect(approves('Sí, visto bueno')).toBe(true);
   });
   it('la campaña que se guarda lleva el primer correo y los comunes, con el producto', () => {
     const r: any = checkDraft(draft(), brief, analysis);

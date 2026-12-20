@@ -5,16 +5,16 @@ import { SeqNav } from './SequenceTab';
 
 interface Msg { role: 'user' | 'assistant'; content: string }
 interface Brief { search_id?: string; product_name?: string; business_type?: string; zone?: string; search_name?: string; link?: string; link_text?: string; intro?: string; truths?: string; avoid?: string }
-interface ALead { id: string; name: string; segment: string; detail: string; has_email: boolean; stage: string; in_campaign: boolean }
+interface ALead { id: string; name: string; segment: string; detail: string; has_email: boolean; stage: string; in_campaign: boolean; blocked?: string }
 interface Draft {
   council: { schwartz: string; handley: string; godin: string; halbert: string; guidelines: string[] };
   campaigns: { segments: string[]; name: string; subject: string; body: string }[];
   common: { wait_days: number; subject: string; body: string }[];
 }
-interface State { brief?: Brief; analysis?: { search_name: string; leads: ALead[] }; draft?: Draft; saved?: { id: string; name: string; leads: number }[] }
+interface State { brief?: Brief; analysis?: { search_name: string; leads: ALead[] }; draft?: Draft; saved?: { id: string; name: string; leads: number; to?: string[]; excluded?: { name: string; reason: string }[] }[] }
 
 const STORE = 'prospecting_assistant_v1';
-const HELLO: Msg = { role: 'assistant', content: 'Hola. Preparo la campaña a partir de una búsqueda: analizo la web de todos sus negocios, te cuento qué tipo de cliente hay y, con lo que me digas, escribo los correos para ese cliente. No guardo nada hasta que me digas que sí, y nunca envío nada.\n\nVe a la pestaña «Búsquedas» y pulsa «Crear campaña con el asistente» en la que quieras, o dime aquí para cuál la preparo.' };
+const HELLO: Msg = { role: 'assistant', content: 'Hola. Preparo la campaña a partir de una búsqueda: analizo la web de todos sus negocios, te cuento qué tipo de cliente hay y, con lo que me digas, escribo los correos y decido a qué negocio va cada uno. Tú solo das el visto bueno a los textos: hasta entonces no sale nada.\n\nVe a la pestaña «Búsquedas» y pulsa «Crear campaña con el asistente» en la que quieras, o dime aquí para cuál la preparo.' };
 const SEG: Record<string, string> = {
   whatsapp_citas: 'A · WhatsApp como recepción', whatsapp_boton: 'B · Botón de WhatsApp sin nadie detrás', whatsapp_boton_24h: 'B urgencias · WhatsApp y urgencias 24 h',
   plataforma_reservas: 'C · La agenda es de otro', solo_telefono: 'D · Solo teléfono', chat_automatico: 'Ya tiene un chat automático (revisar a mano)', revisar: 'Sin web o no carga (revisar a mano)',
@@ -88,14 +88,14 @@ export default function AssistantTab({ search, onUsed, onPickSearch }: { search:
   }, [search]);
 
   function restart() {
-    if (messages.length > 1 && !window.confirm('¿Empezar una campaña nueva? Se borra esta conversación (las campañas ya guardadas no se tocan).')) return;
+    if (messages.length > 1 && !window.confirm('¿Empezar una campaña nueva? Se borra esta conversación (las campañas ya lanzadas siguen en marcha).')) return;
     setMessages([HELLO]); setState({}); setError('');
   }
 
   const b = state.brief ?? {};
   const known = ([['Se ofrece', b.product_name], ['Búsqueda', b.search_name], ['Botón', b.link ? `${b.link_text || 'Enlace'} → ${b.link}` : ''], ['Presentación', b.intro], ['Se puede decir', b.truths], ['No decir', b.avoid]] as [string, string | undefined][]).filter(([, v]) => v);
   const groups = Object.keys(SEG).map(k => ({ key: k, leads: (state.analysis?.leads ?? []).filter(l => l.segment === k) })).filter(g => g.leads.length);
-  const canWrite = (l: ALead) => l.has_email && !l.in_campaign && !CLOSED.includes(l.stage);
+  const canWrite = (l: ALead) => l.has_email && !l.in_campaign && !l.blocked && !CLOSED.includes(l.stage);
   const d = state.draft;
 
   return (
@@ -131,21 +131,25 @@ export default function AssistantTab({ search, onUsed, onPickSearch }: { search:
             <p>1. Eliges una búsqueda. Leo la web de todos sus negocios y los reparto en grupos según cómo atienden hoy.</p>
             <p>2. Te cuento qué cliente hay ahí y te pregunto lo que falta: qué ofreces, a dónde lleva el botón y qué se puede decir que sea verdad.</p>
             <p>3. Paso por el consejo de expertos y escribo los correos para ese cliente. Aquí los verás enteros para corregirlos.</p>
-            <p>4. Con tu «sí», guardo una campaña por grupo. No se envía nada: lanzar se hace después, desde cada campaña.</p>
+            <p>4. Con tu visto bueno, meto a cada negocio en su campaña y los correos empiezan a salir solos, de lunes a viernes de 9 a 19 h.</p>
             <button type="button" className="btn-primary mt-1" onClick={onPickSearch}>Elegir una búsqueda <ArrowRight size={14}/></button>
           </div>
         )}
 
         {!!state.saved?.length && (
-          <div className="card p-4 border border-emerald-200 bg-emerald-50/70 space-y-2">
-            <p className="text-sm font-semibold text-emerald-900 flex items-center gap-2"><CheckCircle2 size={16}/> Campañas guardadas, sin enviar</p>
+          <div className="card p-4 border border-emerald-200 bg-emerald-50/70 space-y-2.5">
+            <p className="text-sm font-semibold text-emerald-900 flex items-center gap-2"><CheckCircle2 size={16}/> Campañas en marcha</p>
             {state.saved.map(s => (
-              <div key={s.id} className="flex flex-wrap items-center gap-2 text-sm text-emerald-900">
-                <span className="flex-1 min-w-[180px]">{s.name} <span className="text-emerald-700">· {s.leads} negocio{s.leads === 1 ? '' : 's'} previsto{s.leads === 1 ? '' : 's'}</span></span>
-                <button type="button" className="btn-outline text-xs" onClick={() => nav.open(s.id)}>Abrir la campaña <ArrowRight size={13}/></button>
+              <div key={s.id} className="text-sm text-emerald-900">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="flex-1 min-w-[180px] font-medium">{s.name} <span className="font-normal text-emerald-700">· {s.leads} negocio{s.leads === 1 ? '' : 's'}</span></span>
+                  <button type="button" className="btn-outline text-xs" onClick={() => nav.open(s.id)}>Abrir la campaña <ArrowRight size={13}/></button>
+                </div>
+                {!!s.to?.length && <p className="text-xs text-emerald-800 mt-0.5">Va a: {s.to.join(', ')}</p>}
+                {!!s.excluded?.length && <p className="text-xs text-amber-800 mt-0.5">No se les escribe: {s.excluded.map(e => `${e.name} (${e.reason.toLowerCase()})`).join(', ')}</p>}
               </div>
             ))}
-            <p className="text-xs text-emerald-800">Abre cada una, mira la vista previa de a quién le iría y confirma allí. Hasta entonces no sale ningún correo.</p>
+            <p className="text-xs text-emerald-800">Los correos salen solos de lunes a viernes de 9 a 19 h, espaciados. Cada secuencia se para sola si el negocio responde o se da de baja. Puedes pausarla o pararla en «Campañas de correo».</p>
           </div>
         )}
 
@@ -170,6 +174,7 @@ export default function AssistantTab({ search, onUsed, onPickSearch }: { search:
                       <span className="text-gray-800">{l.name}</span> — {l.detail}
                       {!l.has_email && <span className="text-amber-700"> · sin correo</span>}
                       {l.in_campaign && <span className="text-amber-700"> · ya está en otra campaña</span>}
+                      {!!l.blocked && <span className="text-amber-700"> · {l.blocked}</span>}
                       {CLOSED.includes(l.stage) && <span className="text-amber-700"> · cerrado</span>}
                     </li>
                   ))}
@@ -192,24 +197,24 @@ export default function AssistantTab({ search, onUsed, onPickSearch }: { search:
             </div>
 
             <div className="card p-4 space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 flex items-center gap-2"><Mail size={13}/> Borrador · todavía sin guardar</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 flex items-center gap-2"><Mail size={13}/> Borrador · pendiente de tu visto bueno</p>
               <div className="flex flex-wrap gap-2">
                 {d.campaigns.map((c, i) => <button key={i} type="button" className={i === Math.min(open, d.campaigns.length - 1) ? 'btn-primary text-xs' : 'btn-outline text-xs'} onClick={() => setOpen(i)}>{c.name}</button>)}
               </div>
               {(() => {
                 const c = d.campaigns[Math.min(open, d.campaigns.length - 1)];
-                const n = (state.analysis?.leads ?? []).filter(l => c.segments.includes(l.segment) && canWrite(l)).length;
+                const to = (state.analysis?.leads ?? []).filter(l => c.segments.includes(l.segment) && canWrite(l)); const n = to.length;
                 return (
                   <div className="space-y-2">
-                    <p className="text-xs text-gray-500">Para {c.segments.map(s => SEG[s] ?? s).join(' + ')} · {n} negocio{n === 1 ? '' : 's'} previsto{n === 1 ? '' : 's'}. La firma y el pie de baja los añade el programa.</p>
+                    <p className="text-xs text-gray-600"><b className="text-gray-800">Se envía a {n} negocio{n === 1 ? '' : 's'}</b> ({c.segments.map(s => SEG[s] ?? s).join(' + ')}): {to.map(l => l.name).join(', ')}. La firma y el pie de baja los añade el programa.</p>
                     <Mail1 title="Correo 1" when="al entrar en la campaña" subject={c.subject} body={c.body}/>
                     {d.common.map((m, i) => <Mail1 key={i} title={`Correo ${i + 2}`} when={`${m.wait_days} día${m.wait_days === 1 ? '' : 's'} después · igual en todas`} subject={m.subject} body={m.body}/>)}
                   </div>
                 );
               })()}
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button type="button" className="btn-primary" disabled={busy} onClick={() => send('Sí, guárdalas')}><CheckCircle2 size={15}/> Guardar las campañas (no envía nada)</button>
-                <p className="text-xs text-gray-500">Para cambiar algo, díselo al asistente en el chat.</p>
+                <button type="button" className="btn-primary" disabled={busy} onClick={() => send('Sí, visto bueno')}><CheckCircle2 size={15}/> Dar el visto bueno y lanzar</button>
+                <p className="text-xs text-gray-500">Al darlo, los correos empiezan a salir solos (lunes a viernes, 9 a 19 h) a los {d.campaigns.reduce((t, c) => t + (state.analysis?.leads ?? []).filter(l => c.segments.includes(l.segment) && canWrite(l)).length, 0)} negocios repartidos arriba. Para cambiar un texto, díselo al asistente.</p>
               </div>
             </div>
           </>

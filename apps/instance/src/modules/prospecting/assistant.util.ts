@@ -10,13 +10,14 @@ export interface Brief {
   truths?: string;     // lo que se puede decir porque es verdad
   avoid?: string;      // lo que no se dice
 }
-export interface AnalysedLead { id: string; name: string; city: string; segment: SegmentKey; detail: string; has_email: boolean; stage: string; in_campaign: boolean }
+export interface AnalysedLead { id: string; name: string; city: string; segment: SegmentKey; detail: string; has_email: boolean; stage: string; in_campaign: boolean; /** Por qué no se le escribe aunque tenga correo: está en no molestar o ya respondió. */ blocked?: string }
 export interface Analysis { search_id: string; search_name: string; at: string; leads: AnalysedLead[] }
 export interface Council { schwartz: string; handley: string; godin: string; halbert: string; guidelines: string[] }
 export interface DraftCampaign { segments: SegmentKey[]; name: string; subject: string; body: string }
 export interface DraftCommon { wait_days: number; subject: string; body: string }
 export interface Draft { council: Council; campaigns: DraftCampaign[]; common: DraftCommon[]; shown?: boolean }
-export interface AssistantState { brief?: Brief; analysis?: Analysis; draft?: Draft; saved?: { id: string; name: string; leads: number }[] }
+export interface AssistantState { brief?: Brief; analysis?: Analysis; draft?: Draft; saved?: SavedCampaign[] }
+export interface SavedCampaign { id: string; name: string; leads: number; to?: string[]; excluded?: { name: string; reason: string }[] }
 
 const line = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const text = (v: unknown, max: number) => String(v ?? '').replace(/\r/g, '').trim().slice(0, max);
@@ -51,7 +52,7 @@ export function briefMissing(b: Brief | undefined): string[] {
 }
 
 /** Negocios de un grupo a los que se podría escribir: con correo, abiertos y sin otra campaña en marcha. */
-export const reachable = (a: Analysis | undefined, segs: SegmentKey[]) => (a?.leads ?? []).filter(l => segs.includes(l.segment) && l.has_email && !l.in_campaign && !['cita', 'no_interesado', 'descartado'].includes(l.stage));
+export const reachable = (a: Analysis | undefined, segs: SegmentKey[]) => (a?.leads ?? []).filter(l => segs.includes(l.segment) && l.has_email && !l.in_campaign && !l.blocked && !['cita', 'no_interesado', 'descartado'].includes(l.stage));
 
 /**
  * Revisa el borrador que propone el modelo. Devuelve el borrador limpio o el texto del problema, para que lo corrija.
@@ -100,11 +101,16 @@ export function toSequence(c: DraftCampaign, common: DraftCommon[], brief: Brief
   }, null);
 }
 
+/** Por qué no se le puede escribir a un negocio, en llano; '' si se puede. */
+export function whyNot(l: AnalysedLead): string {
+  return l.blocked ? l.blocked : l.in_campaign ? 'ya está en otra campaña' : !l.has_email ? 'sin correo' : ['cita', 'no_interesado', 'descartado'].includes(l.stage) ? 'cerrado' : '';
+}
+
 /** Resumen de los grupos para el modelo y para la pantalla. */
 export function segmentSummary(a: Analysis) {
   return (Object.keys(SEGMENTS) as SegmentKey[]).map(key => {
     const all = a.leads.filter(l => l.segment === key);
     return { key, letter: SEGMENTS[key].letter, label: SEGMENTS[key].label, pain: SEGMENTS[key].pain, total: all.length, reachable: reachable(a, [key]).length,
-      leads: all.map(l => ({ id: l.id, name: l.name, detail: l.detail, has_email: l.has_email, stage: l.stage, in_campaign: l.in_campaign })) };
+      leads: all.map(l => ({ id: l.id, name: l.name, detail: l.detail, has_email: l.has_email, stage: l.stage, in_campaign: l.in_campaign, blocked: l.blocked ?? '' })) };
   }).filter(s => s.total);
 }
