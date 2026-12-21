@@ -88,6 +88,14 @@ describe('secuencia: correo, horario y máquinas', () => {
     ]);
     expect([...hits.keys()]).toEqual(['a']);
   });
+  it('una respuesta automática no cuenta, y la de una persona que llega después sí', () => {
+    const lead = { id: 'a', emails: ['info@sol.es'], domain: 'sol.es', first_sent_at: '2026-12-14T10:00:00Z' };
+    const auto = { from: [{ address: 'info@sol.es' }], date: '2026-12-14T10:00:05Z', auto: true }, real = { from: [{ address: 'info@sol.es' }], date: '2026-12-15T09:00:00Z' };
+    expect(matchReplies([lead], [auto]).size).toBe(0);
+    expect(matchReplies([lead], [auto, real], true).get('a')).toBe('2026-12-14T10:00:05.000Z');
+    expect(matchReplies([lead], [auto, real]).get('a')).toBe('2026-12-15T09:00:00.000Z');
+    expect(matchReplies([{ ...lead, ignore_until: '2026-12-15T10:00:00Z' }], [real]).size).toBe(0);
+  });
   it('resume sin llamar «leído» a una apertura', () => {
     const s = seqSummary([
       { seq_state: 'activo', seq: { sent: [{ channel: 'email' }], opened_at: 'x' } as any },
@@ -120,7 +128,7 @@ function memDb(tables: Record<string, any[]>) {
       eq: (k: string, v: any) => { f.push(r => r[k] === v); return c; }, in: (k: string, v: any[]) => { f.push(r => v.includes(r[k])); return c; },
       is: (k: string, v: any) => { f.push(r => (r[k] ?? null) === v); return c; }, not: (k: string) => { f.push(r => (r[k] ?? null) !== null); return c; },
       lte: (k: string, v: any) => { f.push(r => r[k] != null && r[k] <= v); return c; }, gte: (k: string, v: any) => { f.push(r => r[k] != null && r[k] >= v); return c; },
-      order: () => c, limit: (n: number) => { lim = n; return c; }, maybeSingle: () => { single = true; return c; }, single: () => { single = true; return c; },
+      order: () => c, limit: (n: number) => { lim = n; return c; }, range: () => c, maybeSingle: () => { single = true; return c; }, single: () => { single = true; return c; },
       then: (ok: any, ko: any) => Promise.resolve(run()).then(ok, ko),
     };
     return c;
@@ -151,6 +159,35 @@ describe('secuencia: motor', () => {
     expect(r.excluded.map(e => e.reason)).toEqual(['No tiene correo', 'Está cerrado (cita, no interesado o descartado)']);
     expect(r.preview[0].subject).toBe('Una idea para Clínica A');
     expect(tables.prospect_leads.every(l => l.seq_state === null)).toBe(true);
+  });
+
+  it('una respuesta automática no para la campaña ni avisa; la de una persona sí, y se puede corregir', async () => {
+    const { svc, tables, notices } = setup([lead({ id: 'a', name: 'Clínica A' })]);
+    await svc.enroll('t1', S1, { ids: [uid('a')], confirm: true }, 'yo');
+    const l = () => tables.prospect_leads[0];
+    const sentAt = new Date(Date.now() - 3_600_000).toISOString();
+    Object.assign(l(), { seq_last_sent_at: sentAt, seq: { ...l().seq, step: 1, last_sent_at: sentAt, sent: [{ step_id: 'x', channel: 'email', at: sentAt, to: 'a@negocio.es' }] } });
+    const messages: any[] = [{ from: [{ address: 'a@negocio.es' }], date: new Date(Date.now() - 3_595_000).toISOString(), auto: true }];
+    (svc as any).mail = { mailbox: async () => ({ messages }) };
+    await svc.checkReplies(); await svc.checkReplies();
+    expect(l().seq_state).toBe('activo');
+    expect(l().seq.replied_at).toBeUndefined();
+    expect(l().seq.auto_reply_at).toBeTruthy();
+    expect(l().history.filter((h: any) => /automática/.test(h.note))).toHaveLength(1);
+    expect(notices).toHaveLength(0);
+    await expect(svc.resumeLead('t1', l().id, 'yo')).rejects.toThrow('Solo se puede');
+
+    messages.push({ from: [{ address: 'a@negocio.es' }], date: new Date(Date.now() - 60_000).toISOString(), auto: false });
+    await svc.checkReplies();
+    expect(l().seq_state).toBe('parado');
+    expect(notices).toHaveLength(1);
+
+    await svc.resumeLead('t1', l().id, 'yo');
+    expect(l().seq_state).toBe('activo');
+    expect(l().seq.replied_at).toBeUndefined();
+    expect(Date.parse(l().seq_next_at)).toBe(Date.parse(sentAt) + 3 * DAY); // los tres días de siempre desde el último correo
+    await svc.checkReplies(); // ese mismo mensaje sigue en el buzón: ya no cuenta
+    expect(l().seq_state).toBe('activo');
   });
 
   it('no mete a quien está en la lista de no molestar', async () => {

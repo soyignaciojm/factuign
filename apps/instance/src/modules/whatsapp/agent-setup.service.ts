@@ -13,7 +13,7 @@ import { AiKnowledgeService } from '../ai-knowledge/ai-knowledge.service';
 import { trackAi } from '../costs/track';
 import { approves } from '../prospecting/assistant.util';
 import { isPublicIp, safeWebUrl } from '../prospecting/web-signals.util';
-import { agentModelParams, textModels } from './agent-model.util';
+import { agentModelParams, agentModels } from './agent-model.util';
 import { askInOrder, hasTextAi, NO_AI_KEY } from './ai-ask';
 import { aiProblem, checkProposal, cleanFacts, faqDocument, FAQ_TITLE, missingTopics, pageText, profilePatch, SETUP_TOPICS, type SetupFacts, type SetupProposal, type SetupWeb } from './agent-setup.util';
 
@@ -88,7 +88,7 @@ export class AgentSetupService {
     let presented = false;
     const reply = (t: string) => { if (presented && state.proposal) state.proposal.shown = true; return t; };
     for (let round = 0; round < 7; round++) {
-      const out = await askInOrder(model => ({ model, messages: convo, tools: TOOLS, tool_choice: 'auto', cache_loop: true, ...agentModelParams(model, 6000, 'medium') }), { models: textModels(), timeout: 180000, warn: x => this.logger.warn(x) });
+      const out = await askInOrder(model => ({ model, messages: convo, tools: TOOLS, tool_choice: 'auto', cache_loop: true, ...agentModelParams(model, 6000, 'medium') }), { models: agentModels(), timeout: 180000, warn: x => this.logger.warn(x) });
       if (!out.res) throw new Error(aiProblem(out.reason));
       trackAi({ kind: 'configurar_agente', model: out.res.data?.model ?? out.model, usage: out.res.data?.usage, tenantId });
       const msg = out.res.data?.choices?.[0]?.message ?? {};

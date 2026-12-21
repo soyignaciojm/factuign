@@ -24,6 +24,11 @@ export const AI_PRICES: [string, number, number, number][] = [
   // Claude (tarifa pública, nov-2026). El segundo es el que entra si el principal declina una consulta.
   ['claude-opus-5-5', 4, 0.2, 20],
   ['claude-opus', 5, 0.5, 25],
+  // Gemini, la IA de apoyo (tarifa pública, dic-2026). Los «flash» cuestan la mitad hasta el 31-dic-2026: va ya el de enero.
+  ['gemini-3.5-flash-lite', 0.3, 0.03, 2.5],
+  ['gemini-3.1-flash-lite', 0.25, 0.025, 1.5],
+  ['gemini-3.8-flash', 1.5, 0.15, 7.5],
+  ['gemini-3.6-flash', 1.5, 0.15, 7.5],
   ['text-embedding-3-small', 0.02, 0.02, 0],
   ['text-embedding-3-large', 0.13, 0.13, 0],
 ];

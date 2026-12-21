@@ -92,17 +92,29 @@ export class SequenceService implements OnModuleInit {
 
   /* ── Definición ───────────────────────────────────────────── */
 
+  /** Los negocios metidos en alguna campaña, de mil en mil (la base de datos no da más de una vez). */
+  private async enrolled(tenantId: string): Promise<any[]> {
+    const out: any[] = [];
+    for (let from = 0; from < 20_000; from += 1000) {
+      const { data, error } = await this.sb.from('prospect_leads').select('seq_id, seq_state, seq').eq('tenant_id', tenantId).not('seq_id', 'is', null).order('id').range(from, from + 999);
+      if (error) throw new BadRequestException(error.message);
+      out.push(...(data ?? []));
+      if ((data ?? []).length < 1000) break;
+    }
+    return out;
+  }
+
   /** Todas las campañas de correo, con un resumen de cómo va cada una. */
   async list(tenantId: string) {
     await this.guard();
-    const [{ data: seqs }, { data: leads }] = await Promise.all([
+    const [{ data: seqs }, leads] = await Promise.all([
       this.sb.from('prospect_sequences').select('id, name, definition, updated_at').eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(MAX_SEQUENCES),
-      this.sb.from('prospect_leads').select('seq_id, seq_state, seq').eq('tenant_id', tenantId).not('seq_id', 'is', null).limit(5000),
+      this.enrolled(tenantId),
     ]);
     return (seqs ?? []).map((q: any) => {
-      const d = this.seqOf(q), sum = seqSummary((leads ?? []).filter(l => l.seq_id === q.id) as any);
+      const d = this.seqOf(q), sum = seqSummary(leads.filter(l => l.seq_id === q.id));
       return { id: q.id, name: q.name, steps: d.steps.length, first_channel: d.steps[0]?.channel ?? null, paused: d.paused, updated_at: q.updated_at,
-        total: sum.total, active: sum.active, replied: sum.replied, clicked: sum.clicked };
+        total: sum.total, active: sum.active, emailed: sum.emailed, emails: sum.emails, opened_approx: sum.opened_approx, replied: sum.replied, clicked: sum.clicked, unsubscribed: sum.unsubscribed };
     });
   }
 
@@ -138,7 +150,7 @@ export class SequenceService implements OnModuleInit {
     return {
       id: l.id, name: l.name, city: l.city, stage: l.stage, state: l.seq_state, next_at: l.seq_state === 'activo' ? l.seq_next_at : null,
       sent: (s.sent ?? []).length, last_sent_at: s.last_sent_at ?? null, opened_approx: !!s.opened_at, clicked_at: s.clicked_at ?? null,
-      replied_at: s.replied_at ?? null, replied_via: s.replied_via ?? null, stopped_reason: s.stopped_reason ?? '', error: s.error ?? '',
+      replied_at: s.replied_at ?? null, replied_via: s.replied_via ?? null, auto_reply_at: s.auto_reply_at ?? null, stopped_reason: s.stopped_reason ?? '', error: s.error ?? '',
       skipped: (s.skipped ?? []).map(k => k.reason),
     };
   }
@@ -379,6 +391,37 @@ export class SequenceService implements OnModuleInit {
     if (via === 'email') await this.notify(l.tenant_id, 'reply', l.name, 'Ha contestado a tu correo. La secuencia se ha parado para ese negocio. Tienes su respuesta en «Correos».');
   }
 
+  /** Una respuesta automática se apunta en su historial y nada más: sigue en la campaña y no se avisa a nadie. */
+  private async markAutoReply(l: any, at: string) {
+    await this.sb.from('prospect_leads').update({
+      seq: { ...(l.seq ?? {}), auto_reply_at: at },
+      history: [...(l.history ?? []), { at, type: 'secuencia', note: 'Ha llegado una respuesta automática suya: no cuenta como respuesta', by: 'secuencia' }].slice(-50),
+    }).eq('id', l.id);
+  }
+
+  /** «No era una respuesta»: vuelve a la campaña por donde iba. Solo si la paró una respuesta por correo. */
+  async resumeLead(tenantId: string, leadId: string, author: string) {
+    await this.guard();
+    if (!UUID.test(String(leadId ?? ''))) throw new NotFoundException('No existe ese negocio.');
+    const { data: l } = await this.sb.from('prospect_leads').select('id, name, stage, emails, domain, seq_id, seq_state, seq, history').eq('tenant_id', tenantId).eq('id', leadId).maybeSingle();
+    if (!l) throw new NotFoundException('No existe ese negocio.');
+    const st: SeqState = (l.seq ?? {}) as SeqState;
+    if (!l.seq_id || l.seq_state !== 'parado' || st.stopped_reason !== 'respuesta' || st.replied_via !== 'email') throw new BadRequestException('Solo se puede volver a poner en marcha a quien se paró por una respuesta por correo.');
+    if (CLOSED_STAGES.includes(l.stage)) throw new BadRequestException('Ese negocio está cerrado en la lista.');
+    const next = this.seqOf(await this.one(tenantId, l.seq_id)).steps[st.step ?? 0];
+    const { stopped_reason, replied_at, replied_via, ...rest } = st;
+    const now = new Date();
+    // Con los días de espera de siempre desde el último correo; nunca antes de una hora, por si ha sido sin querer.
+    const at = new Date(Math.max(now.getTime() + 3_600_000, (Date.parse(st.last_sent_at ?? '') || now.getTime()) + (next?.wait_days ?? 0) * 86_400_000)).toISOString();
+    const { data: done, error } = await this.sb.from('prospect_leads').update({
+      seq_state: next ? 'activo' : 'terminado', seq_next_at: next ? at : null, updated_at: now.toISOString(),
+      seq: { ...rest, reply_ignored_at: now.toISOString() },
+      history: [...(l.history ?? []), { at: now.toISOString(), type: 'secuencia', note: 'No era una respuesta: sigue en la campaña', by: author || 'secuencia' }].slice(-50),
+    }).eq('id', l.id).eq('seq_state', 'parado').select('id');
+    if (error || !done?.length) throw new BadRequestException(error?.message ?? 'Ha cambiado mientras tanto. Vuelve a abrir la campaña.');
+    return { ok: true, next_at: next ? at : null };
+  }
+
   /** Cada 10 minutos se mira el buzón: quien contesta sale de la secuencia. */
   @Cron('50 */10 * * * *')
   async checkReplies(): Promise<void> {
@@ -391,8 +434,9 @@ export class SequenceService implements OnModuleInit {
       let box: any;
       try { box = await this.mail.mailbox(open[0].tenant_id, 'inbox', 100); }
       catch (e: any) { if (!this.inboxWarned) { this.inboxWarned = true; this.logger.warn(`No se pueden detectar respuestas por correo: ${e.message}`); } return; }
-      const hits = matchReplies(open.map(l => ({ id: l.id, emails: l.emails ?? [], domain: l.domain ?? '', first_sent_at: l.seq.sent[0].at })), box.messages ?? []);
-      for (const l of open) { const at = hits.get(l.id); if (at) await this.markReplied(l, 'email', at); }
+      const who = open.map(l => ({ id: l.id, emails: l.emails ?? [], domain: l.domain ?? '', first_sent_at: l.seq.sent[0].at, ignore_until: l.seq.reply_ignored_at }));
+      const hits = matchReplies(who, box.messages ?? []), autos = matchReplies(who, box.messages ?? [], true);
+      for (const l of open) { const at = hits.get(l.id); if (at) await this.markReplied(l, 'email', at); else if (autos.has(l.id) && !l.seq?.auto_reply_at) await this.markAutoReply(l, autos.get(l.id)!); }
     } catch (e: any) { this.logger.warn(`respuestas: ${e.message}`); }
   }
 

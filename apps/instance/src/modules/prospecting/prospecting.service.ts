@@ -5,7 +5,7 @@ import { AdminConfigService } from '../admin-config/admin-config.service';
 import { SystemeMcpService } from '../systeme/systeme-mcp.service';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { trackAi, trackSearch } from '../costs/track';
-import { agentModelParams, textModels } from '../whatsapp/agent-model.util';
+import { agentModelParams, agentModels } from '../whatsapp/agent-model.util';
 import { askInOrder, hasTextAi } from '../whatsapp/ai-ask';
 import { ApifyClient, ACTOR_MAPS, ACTOR_CONTACTS } from './apify.client';
 import { MIN_SAMPLE, campaignResult, clientKeys, clientMatch, compare, costsOf, funnelOf, rate, type FunnelLead } from './funnel.util';
@@ -360,7 +360,7 @@ export class ProspectingService implements OnModuleInit {
       model, response_format: { type: 'json_object' },
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       ...agentModelParams(model, 1800), ...(/^(gpt-5|o\d|claude)/.test(model) ? {} : { temperature: 0.3 }),
-    }), { models: textModels(), timeout: 60000, warn: t => this.logger.warn(t) });
+    }), { models: agentModels(), timeout: 60000, warn: t => this.logger.warn(t) });
     if (!out.res) throw new Error(out.reason);
     trackAi({ kind: 'prospeccion', model: out.res.data?.model ?? out.model, usage: out.res.data?.usage, tenantId, searchId: c.id });
     let parsed: any = {};

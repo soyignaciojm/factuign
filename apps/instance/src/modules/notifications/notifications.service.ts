@@ -521,8 +521,8 @@ export class NotificationsService {
         ? `${opts.provider} ha rechazado una consulta del programa porque la clave guardada no es válida (caducada, borrada o mal copiada).`
         : `Según las cuentas del programa, a tu cuenta de ${opts.provider} le quedan unos ${usd(opts.balance ?? 0)}. Es una estimación: no cuenta lo gastado con esa cuenta desde otros programas.`;
     const now = opts.kind === 'low'
-      ? (opts.backup ? `Si se acaba, el agente seguirá contestando con ${opts.backup}.` : 'Si se acaba, el agente dejará de contestar: a cada cliente se le dirá que se le pasa nota y te llegará un aviso. No hay IA de apoyo configurada.')
-      : (opts.backup ? `<strong>Ha contestado ${opts.backup}</strong>, así que el agente no se ha quedado callado.${opts.backup.includes('Google') ? ' Lo demás (fichas de contacto, informes, borradores de correo) puede no funcionar hasta que lo resuelvas.' : ''}`
+      ? (opts.backup ? `Si se acaba, el agente y lo demás que escribe el programa (fichas, informes, borradores de correo) seguirán con ${opts.backup}.` : 'Si se acaba, el agente dejará de contestar: a cada cliente se le dirá que se le pasa nota y te llegará un aviso. No hay IA de apoyo configurada.')
+      : (opts.backup ? `<strong>Ha contestado ${opts.backup}</strong>, así que no se ha parado nada: ni el agente, ni las fichas, los informes o los borradores de correo. Es un apoyo para salir del paso: puede ir algo más lento y escribir un poco peor.`
         : '<strong>El agente no está contestando</strong>: a cada cliente se le dice que se le pasa nota. No hay IA de apoyo configurada.');
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
