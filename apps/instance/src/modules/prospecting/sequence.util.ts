@@ -51,6 +51,10 @@ export interface SeqState {
   sent: SeqSent[]; skipped: { step_id: string; reason: string; at: string }[];
   opened_at?: string | null; opens?: number; clicked_at?: string | null; clicks?: number;
   replied_at?: string | null; replied_via?: 'email' | 'whatsapp' | null;
+  /** Ha llegado una respuesta automática suya: se apunta, pero ni cuenta como respuesta ni para la campaña. */
+  auto_reply_at?: string | null;
+  /** «No era una respuesta»: los correos suyos hasta esta fecha no cuentan. */
+  reply_ignored_at?: string | null;
   stopped_reason?: string; error?: string;
   /** Lo enviado en campañas anteriores: al entrar en otra no se pierde. */
   past?: SeqSent[];
@@ -229,22 +233,24 @@ export function isAutomatedHit(ua: string | undefined, msSinceSend: number, kind
 
 const NO_PERSON = /^(mailer-daemon|postmaster|no-?reply|noreply|do-?not-?reply|bounce|bounces|notifications?)@/i;
 const FREE_MAIL = /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|icloud|me|telefonica|movistar|orange|ono|terra|proton|protonmail|gmx|aol)\./i;
-export interface InboxMsg { from: { address: string }[]; date: string }
-export interface ReplyCandidate { id: string; emails: string[]; domain: string; first_sent_at: string }
+export interface InboxMsg { from: { address: string }[]; date: string; /** Lo ha mandado una máquina («hemos recibido tu mensaje»). */ auto?: boolean }
+export interface ReplyCandidate { id: string; emails: string[]; domain: string; first_sent_at: string; /** Hasta esta fecha no se miran: Ignacio ha dicho que no era una respuesta. */ ignore_until?: string | null }
 /**
  * Qué negocios han contestado por correo: un mensaje recibido después del primer envío desde una de sus
  * direcciones o desde su propio dominio (no desde un dominio de correo gratuito, que comparte medio mundo).
+ * Las respuestas automáticas no cuentan; con `auto` se buscan justo esas, solo para dejarlo apuntado.
  */
-export function matchReplies(leads: ReplyCandidate[], inbox: InboxMsg[]): Map<string, string> {
+export function matchReplies(leads: ReplyCandidate[], inbox: InboxMsg[], auto = false): Map<string, string> {
   const out = new Map<string, string>();
   for (const m of inbox) {
+    if (!!m.auto !== auto) continue;
     const at = Date.parse(m.date);
     for (const f of m.from ?? []) {
       const addr = String(f.address ?? '').toLowerCase();
       if (!addr.includes('@') || NO_PERSON.test(addr)) continue;
       const dom = addr.split('@')[1] ?? '';
       for (const l of leads) {
-        if (out.has(l.id) || !(at > Date.parse(l.first_sent_at))) continue;
+        if (out.has(l.id) || !(at > Date.parse(l.first_sent_at)) || (l.ignore_until && at <= Date.parse(l.ignore_until))) continue;
         const same = l.emails.map(e => e.toLowerCase()).includes(addr)
           || (!!l.domain && isOwnSite(l.domain) && !FREE_MAIL.test(dom) && (dom === l.domain || dom.endsWith(`.${l.domain}`)));
         if (same) out.set(l.id, new Date(at).toISOString());
@@ -257,12 +263,13 @@ export function matchReplies(leads: ReplyCandidate[], inbox: InboxMsg[]): Map<st
 export interface SeqLeadRow { seq_state?: string | null; seq?: SeqState | null }
 /** Resumen de una secuencia. Las aperturas son orientativas y así se llaman. */
 export function seqSummary(leads: SeqLeadRow[]) {
-  const s = { total: 0, active: 0, finished: 0, stopped: 0, emails: 0, whatsapps: 0, opened_approx: 0, clicked: 0, replied: 0, unsubscribed: 0, errors: 0 };
+  const s = { total: 0, active: 0, finished: 0, stopped: 0, emailed: 0, emails: 0, whatsapps: 0, opened_approx: 0, clicked: 0, replied: 0, unsubscribed: 0, errors: 0 };
   for (const l of leads) {
     if (!l.seq_state || !l.seq) continue;
     s.total++;
     if (l.seq_state === 'activo') s.active++; else if (l.seq_state === 'terminado') s.finished++; else s.stopped++;
     for (const x of l.seq.sent ?? []) x.channel === 'email' ? s.emails++ : s.whatsapps++;
+    if ((l.seq.sent ?? []).some(x => x.channel === 'email')) s.emailed++;
     if (l.seq.opened_at) s.opened_approx++;
     if (l.seq.clicked_at) s.clicked++;
     if (l.seq.replied_at) s.replied++;

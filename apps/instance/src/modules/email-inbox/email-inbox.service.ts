@@ -1,6 +1,7 @@
 import { ModuleRef } from '@nestjs/core';
 import { WhatsappInboxService } from '../whatsapp/whatsapp-inbox.service';
 import { AGENT_MODEL, agentModelParams } from '../whatsapp/agent-model.util';
+import { AUTO_HEADERS, isAutoReply } from './auto-reply.util';
 import { askText, hasTextAi, NO_AI_KEY } from '../whatsapp/ai-ask';
 import { Injectable, Inject, Logger, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -293,7 +294,7 @@ export class EmailInboxService {
         const total = (imap.mailbox as any)?.exists ?? 0;
         if (total > 0) {
           const from = Math.max(1, total - Math.min(100, Math.max(1, limit)) + 1);
-          for await (const m of imap.fetch(`${from}:*`, { envelope: true, flags: true, uid: true, bodyStructure: true } as any)) {
+          for await (const m of imap.fetch(`${from}:*`, { envelope: true, flags: true, uid: true, bodyStructure: true, headers: AUTO_HEADERS } as any)) {
             const e: any = m.envelope ?? {};
             const one = (l: any[]) => (l ?? []).map(x => ({ name: x.name || '', address: String(x.address || '').toLowerCase() }));
             const fromL = one(e.from), toL = one(e.to);
@@ -302,7 +303,7 @@ export class EmailInboxService {
             const hasAtt = JSON.stringify((m as any).bodyStructure ?? {}).includes('"disposition":"attachment"');
             out.push({
               uid: m.uid, key: String(e.messageId || `inbox:${m.uid}`).slice(0, 300), subject: String(e.subject ?? '(sin asunto)').slice(0, 300), date: new Date(e.date ?? Date.now()).toISOString(),
-              from: fromL, to: toL, unread: !(m.flags as Set<string>)?.has('\\Seen'), has_attachments: hasAtt, client: match,
+              from: fromL, to: toL, auto: isAutoReply(String((m as any).headers ?? ''), String(e.subject ?? '')), unread: !(m.flags as Set<string>)?.has('\\Seen'), has_attachments: hasAtt, client: match,
               draft: drafts[String(e.messageId || `inbox:${m.uid}`).slice(0, 300)] ? (drafts[String(e.messageId || `inbox:${m.uid}`).slice(0, 300)].sent_at ? 'sent' : 'ready') : null,
             });
           }

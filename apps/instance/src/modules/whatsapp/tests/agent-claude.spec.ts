@@ -1,5 +1,5 @@
 import { askClaude, claudeClient, claudeError, CLAUDE_MODEL, fromClaudeMessage, onlyJson, toClaudeBody } from '../agent-claude';
-import { agentModelParams, agentModels, forgetModelFailures, mainProvider, textModels, AGENT_MODEL, AGENT_FALLBACKS, GOOGLE_AGENT } from '../agent-model.util';
+import { agentModelParams, agentModels, forgetModelFailures, mainProvider, AGENT_MODEL, AGENT_FALLBACKS, GOOGLE_AGENT } from '../agent-model.util';
 import * as openai from '../agent-openai.util';
 import { askInOrder, askText, hasTextAi, plainBody } from '../ai-ask';
 import { setAiDownSink } from '../../costs/track';
@@ -30,7 +30,6 @@ describe('quién contesta primero', () => {
   it('con clave de Claude contesta Claude y OpenAI queda de reserva', () => {
     process.env.GOOGLE_AI_API_KEY = 'g';
     expect(agentModels()).toEqual([CLAUDE_MODEL, AGENT_MODEL, ...AGENT_FALLBACKS, GOOGLE_AGENT]);
-    expect(textModels()).not.toContain(GOOGLE_AGENT);
     expect(mainProvider()).toBe('claude');
   });
   it('sin clave de OpenAI no se prueban sus modelos', () => {
@@ -119,7 +118,7 @@ describe('sin crédito, clave mala y reservas', () => {
   it('Claude sin crédito: contesta OpenAI y se avisa diciendo quién ha contestado', async () => {
     claude(broke); const sink = jest.fn(); setAiDownSink(sink);
     const gpt = jest.spyOn(openai, 'askOpenai').mockResolvedValue({ data: { choices: [{ message: { content: 'Hola' } }] } } as any);
-    const r = await askInOrder(body, { models: textModels() });
+    const r = await askInOrder(body, { models: agentModels() });
     expect(r.model).toBe(AGENT_MODEL);
     expect(gpt).toHaveBeenCalledTimes(1);
     expect(sink).toHaveBeenCalledWith(expect.objectContaining({ provider: 'claude', why: 'credit', backup: true, by: 'OpenAI' }));

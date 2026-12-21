@@ -1,4 +1,5 @@
 import { anthropicKey, CLAUDE_MODEL, isClaudeModel } from './agent-claude';
+import { forgetGoogleFailures } from './agent-google';
 
 /**
  * Modelo de OpenAI con el que contesta el agente de WhatsApp y del chat de la web.
@@ -14,14 +15,15 @@ export function agentModels(): string[] {
   // En una instalación en marcha el modelo es siempre el fijo: la variable solo cuenta en pruebas.
   const test = process.env.NODE_ENV === 'production' ? '' : (process.env.WHATSAPP_AGENT_MODEL || '').trim();
   const claude = anthropicKey() ? [CLAUDE_MODEL] : [];
-  // Sin clave de OpenAI sus modelos no pintan nada si ya contesta Claude.
-  const openai = openaiKey() || !claude.length ? [AGENT_MODEL, ...AGENT_FALLBACKS] : [];
   // Con clave de Google guardada, su modelo queda el último: contesta cuando los demás no pueden.
-  const google = (process.env.GOOGLE_AI_API_KEY || '').trim() ? [GOOGLE_AGENT] : [];
+  const google = googleBackup();
+  // Sin clave de OpenAI sus modelos no pintan nada si hay otra IA que conteste.
+  const openai = openaiKey() || !(claude.length || google.length) ? [AGENT_MODEL, ...AGENT_FALLBACKS] : [];
   return [...new Set([...(test ? [test] : []), ...claude, ...openai, ...google])];
 }
-/** Los mismos modelos sin el apoyo de Google, que solo cubre las respuestas del agente. */
-export function textModels(): string[] { return agentModels().filter(m => !isGoogleAgent(m)); }
+
+/** La IA de apoyo de Google, si hay clave guardada: cubre las respuestas del agente y cualquier otro texto. */
+export function googleBackup(): string[] { return (process.env.GOOGLE_AI_API_KEY || '').trim() ? [GOOGLE_AGENT] : []; }
 
 export function openaiKey(): string { return (process.env.OPENAI_API_KEY || '').trim(); }
 
@@ -48,7 +50,7 @@ export function providerDown(err: any): 'credit' | 'key' | '' {
 export const MODEL_REST_MS = 10 * 60_000;
 const resting = new Map<string, number>();
 /** Olvida los descansos: al cambiar una clave (y en las pruebas) se vuelve a probar desde el primero. */
-export function forgetModelFailures() { resting.clear(); }
+export function forgetModelFailures() { resting.clear(); forgetGoogleFailures(); }
 
 /** Una respuesta sirve si trae texto o una función que ejecutar. */
 export function usableAnswer(res: any): boolean {

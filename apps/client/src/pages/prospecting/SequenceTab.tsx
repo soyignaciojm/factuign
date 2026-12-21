@@ -2,13 +2,13 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Loader2, Plus, Trash2, X, Mail, MessageCircle, Send, Pause, Play, AlertTriangle, CheckCircle2, Info, MousePointerClick, Reply, Ban, Clock, Zap, Hourglass, Flag, Hand, ArrowUp, ArrowDown, Link2, Eye, ChevronRight, Sparkles, Target } from 'lucide-react';
+import { Loader2, Plus, Trash2, X, Mail, MessageCircle, Send, Pause, Play, AlertTriangle, CheckCircle2, Info, MousePointerClick, Reply, Ban, Clock, Zap, Hourglass, Flag, Hand, ArrowUp, ArrowDown, Link2, Eye, ChevronRight, Sparkles, Target, RotateCcw, BarChart3 } from 'lucide-react';
 
 type When = 'siempre' | 'clic' | 'sin_clic';
 interface Step { id?: string; channel: 'email' | 'whatsapp'; wait_days: number; when: When; subject: string; body: string; template: string; params: string[] }
 interface Sequence { steps: Step[]; link: string; link_text: string; daily_limit: number; paused: boolean; product?: string; product_info?: string; audience?: { segment: string; label: string; lead_ids: string[] } }
-interface Person { id: string; name: string; city: string; stage: string; state: 'activo' | 'terminado' | 'parado'; next_at: string | null; sent: number; last_sent_at: string | null; opened_approx: boolean; clicked_at: string | null; replied_at: string | null; replied_via: string | null; stopped_reason: string; error: string; skipped: string[] }
-export interface SeqItem { id: string; name: string; steps: number; first_channel: 'email' | 'whatsapp' | null; paused: boolean; total: number; active: number; replied: number; clicked: number }
+interface Person { id: string; name: string; city: string; stage: string; state: 'activo' | 'terminado' | 'parado'; next_at: string | null; sent: number; last_sent_at: string | null; opened_approx: boolean; clicked_at: string | null; replied_at: string | null; replied_via: string | null; auto_reply_at: string | null; stopped_reason: string; error: string; skipped: string[] }
+export interface SeqItem { id: string; name: string; steps: number; first_channel: 'email' | 'whatsapp' | null; paused: boolean; total: number; active: number; replied: number; clicked: number; emailed: number; emails: number; opened_approx: number; unsubscribed: number }
 export interface PendingLead { id: string; name: string }
 /** Abre el editor de una campaña desde cualquier punto de Prospección; con `lead`, recuerda a quién hay que enviársela. */
 export const SeqNav = createContext<{ open: (seqId: string, lead?: PendingLead) => void }>({ open: () => undefined });
@@ -309,6 +309,52 @@ function PickLeads({ seqId, needsEmail, onPick }: { seqId: string; needsEmail: b
   );
 }
 
+const share = (n: number, of: number) => of > 0 ? ` · ${String(Math.round((n / of) * 1000) / 10).replace('.', ',')} %` : '';
+
+/** Cómo van todas las campañas, de un vistazo. Pulsar una la abre debajo. */
+function Overview({ all, cid, onOpen }: { all: SeqItem[]; cid: string; onOpen: (id: string) => void }) {
+  const sent = all.filter(c => c.emailed > 0), idle = all.length - sent.length;
+  if (!sent.length) return null;
+  const sum = (k: 'emails' | 'emailed' | 'opened_approx' | 'clicked' | 'replied' | 'unsubscribed') => sent.reduce((n, c) => n + c[k], 0);
+  const total = { emails: sum('emails'), emailed: sum('emailed'), opened_approx: sum('opened_approx'), clicked: sum('clicked'), replied: sum('replied'), unsubscribed: sum('unsubscribed') };
+  const line = (c: typeof total) => <p className="text-xs font-normal text-gray-500 mt-0.5">Correos: {c.emails} · abiertos: {c.opened_approx} · pulsaron: {c.clicked} · respondieron: {c.replied}{c.unsubscribed > 0 ? ` · bajas: ${c.unsubscribed}` : ''}</p>;
+  const cells = (c: Pick<SeqItem, 'emails' | 'emailed' | 'opened_approx' | 'clicked' | 'replied' | 'unsubscribed'>) => (<>
+    <td className="py-2 px-2 text-right">{c.emailed}</td>
+    <td className="py-2 px-2 text-right">{c.emails}</td>
+    {[c.opened_approx, c.clicked, c.replied].map((n, i) => <td key={i} className="py-2 px-2 text-right whitespace-nowrap">{n}<span className="text-xs font-normal text-gray-400">{share(n, c.emailed)}</span></td>)}
+    <td className="py-2 pl-2 text-right">{c.unsubscribed}</td>
+  </>);
+  return (
+    <div className="card p-5">
+      <h3 className="font-semibold text-gray-900 flex items-center gap-2"><BarChart3 size={16} className="text-gray-400"/> Todas las campañas</h3>
+      <ul className="sm:hidden mt-3 text-sm text-gray-700">
+        {sent.map(c => (
+          <li key={c.id} className="border-t border-gray-100 py-2">
+            <button type="button" onClick={() => onOpen(c.id)} aria-current={c.id === cid ? 'true' : undefined} className={`text-left ${c.id === cid ? 'font-semibold text-gray-900' : ''}`}>{c.name}</button>{c.paused && <span className="badge-draft ml-2">En pausa</span>}
+            {line(c)}
+          </li>
+        ))}
+        {sent.length > 1 && <li className="border-t border-gray-300 py-2 font-semibold text-gray-900">Total{line(total)}</li>}
+      </ul>
+      <div className="hidden sm:block overflow-x-auto mt-3">
+        <table className="w-full text-sm text-gray-700">
+          <thead><tr className="text-right text-xs text-gray-400 uppercase tracking-wide"><th className="pb-2 pr-2 text-left">Campaña</th><th className="pb-2 px-2">Negocios</th><th className="pb-2 px-2">Correos</th><th className="pb-2 px-2">Abiertos</th><th className="pb-2 px-2">Pulsaron</th><th className="pb-2 px-2">Respondieron</th><th className="pb-2 pl-2">Bajas</th></tr></thead>
+          <tbody>
+            {sent.map(c => (
+              <tr key={c.id} className="border-t border-gray-100">
+                <td className="py-2 pr-2 min-w-[180px]"><button type="button" onClick={() => onOpen(c.id)} aria-current={c.id === cid ? 'true' : undefined} className={`text-left hover:underline ${c.id === cid ? 'font-semibold text-gray-900' : ''}`}>{c.name}</button>{c.paused && <span className="badge-draft ml-2">En pausa</span>}</td>
+                {cells(c)}
+              </tr>
+            ))}
+          </tbody>
+          {sent.length > 1 && <tfoot><tr className="border-t border-gray-300 font-semibold text-gray-900"><td className="py-2 pr-2">Total</td>{cells(total)}</tr></tfoot>}
+        </table>
+      </div>
+      <p className="text-xs text-gray-500 mt-3">Los porcentajes son sobre los negocios que ya han recibido algún correo. Las aperturas son orientativas: algunos programas de correo abren los mensajes solos y otros no avisan. Las respuestas automáticas no cuentan.{idle > 0 ? ` ${idle === 1 ? 'Hay 1 campaña' : `Hay ${idle} campañas`} sin envíos todavía.` : ''}</p>
+    </div>
+  );
+}
+
 export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPending }: { ready: boolean; seqId: string; setSeqId: (v: string) => void; pending: PendingLead | null; clearPending: () => void }) {
   const qc = useQueryClient();
   const list = useQuery<SeqItem[]>({ queryKey: ['prospecting-sequences'], queryFn: () => api.get('/prospecting/sequences').then(r => r.data), enabled: ready });
@@ -331,6 +377,7 @@ export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPend
   const save = useMutation({ mutationFn: () => api.put(`/prospecting/sequences/${cid}`, { ...seq, name }).then(r => r.data), onSuccess: () => { setDirty(false); refresh(); } });
   const pause = useMutation({ mutationFn: (paused: boolean) => api.post(`/prospecting/sequences/${cid}/pause`, { paused }).then(r => r.data), onSuccess: refresh });
   const stop = useMutation({ mutationFn: (id: string) => api.post(`/prospecting/leads/${id}/sequence/stop`).then(r => r.data), onSuccess: refresh });
+  const resume = useMutation({ mutationFn: (id: string) => api.post(`/prospecting/leads/${id}/sequence/resume`).then(r => r.data), onSuccess: refresh, onError: e => window.alert(errText(e)) });
   const del = useMutation({ mutationFn: () => api.delete(`/prospecting/sequences/${cid}`).then(r => r.data), onSuccess: () => { setPanel(null); setSeqId(''); clearPending(); refresh(); qc.invalidateQueries({ queryKey: ['prospecting-leads'] }); } });
 
   if (!ready) return <div className="card p-5 text-sm text-amber-800 bg-amber-50 border border-amber-200 flex gap-2"><AlertTriangle size={16} className="flex-shrink-0 mt-0.5"/> Falta actualizar la base de datos para las campañas de correo (migración 043). Hasta entonces no se puede enviar nada.</div>;
@@ -356,11 +403,14 @@ export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPend
   const s = data?.summary;
   const cur = panel?.kind === 'message' || panel?.kind === 'wait' ? steps[panel.i] : undefined;
 
+  const change = (id: string) => { if (id !== cid && (!dirty || window.confirm('Hay cambios sin guardar en esta campaña. ¿Cambiar de campaña y perderlos?'))) { clearPending(); setSeqId(id); } };
+
   return (
     <div className="space-y-4">
+      <Overview all={all} cid={cid} onOpen={change}/>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-sm text-gray-500">Campaña
-          <select className="input w-auto max-w-[260px]" value={cid} onChange={e => { if (!dirty || window.confirm('Hay cambios sin guardar en esta campaña. ¿Cambiar de campaña y perderlos?')) { clearPending(); setSeqId(e.target.value); } }} aria-label="Campaña de correo">
+          <select className="input w-auto max-w-[260px]" value={cid} onChange={e => change(e.target.value)} aria-label="Campaña de correo">
             {all.map(c => <option key={c.id} value={c.id}>{c.name}{c.steps ? '' : ' (sin escribir)'}</option>)}
           </select>
         </label>
@@ -530,9 +580,10 @@ export default function SequenceTab({ ready, seqId, setSeqId, pending, clearPend
                       <td className="py-2 pr-3 text-gray-700 space-y-0.5">
                         {p.replied_at && <p style={{ color: 'var(--primary)' }} className="font-medium"><Reply size={13} className="inline -mt-0.5"/> Respondió por {p.replied_via === 'whatsapp' ? 'WhatsApp' : 'correo'} · {fmtWhen(p.replied_at)}</p>}
                         {p.clicked_at && <p><MousePointerClick size={13} className="inline -mt-0.5 text-gray-400"/> Pulsó el enlace · {fmtWhen(p.clicked_at)}</p>}
+                        {p.auto_reply_at && !p.replied_at && <p className="text-gray-500">Respuesta automática · {fmtWhen(p.auto_reply_at)}</p>}
                         {!p.replied_at && !p.clicked_at && <p className="text-gray-400">{p.opened_approx ? 'Puede que lo haya abierto' : 'Nada todavía'}</p>}
                       </td>
-                      <td className="py-2 text-right">{p.state === 'activo' && <button type="button" className="btn-ghost text-xs" disabled={stop.isPending} onClick={() => stop.mutate(p.id)}><Ban size={13}/> Parar</button>}</td>
+                      <td className="py-2 text-right">{p.state === 'activo' && <button type="button" className="btn-ghost text-xs" disabled={stop.isPending} onClick={() => stop.mutate(p.id)}><Ban size={13}/> Parar</button>}{p.state === 'parado' && p.stopped_reason === 'respuesta' && p.replied_via === 'email' && <button type="button" className="btn-ghost text-xs" disabled={resume.isPending} title="Era un mensaje automático: seguirá recibiendo los correos que faltan" onClick={() => { if (window.confirm(`¿Seguir con la campaña para ${p.name}? Recibirá los correos que le faltan.`)) resume.mutate(p.id); }}><RotateCcw size={13}/> No era una respuesta</button>}</td>
                     </tr>
                   ))}
                 </tbody>

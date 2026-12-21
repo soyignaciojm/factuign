@@ -1,16 +1,17 @@
 import { anthropicKey, askClaude, CLAUDE_MODEL, isClaudeModel } from './agent-claude';
 import { askGoogle, googleAiKey } from './agent-google';
 import { askOpenai } from './agent-openai.util';
-import { agentModelParams, askAgentModels, isGoogleAgent, openaiKey, providerOf, type AiProvider } from './agent-model.util';
+import { agentModelParams, askAgentModels, isGoogleAgent, googleBackup, openaiKey, providerOf, type AiProvider } from './agent-model.util';
 import { reportAiDown } from '../costs/track';
 
 /**
  * Una sola puerta para preguntar a la IA desde cualquier parte del programa: con clave de Claude contesta Claude y
- * OpenAI queda de reserva; sin ella, todo sigue yendo a OpenAI como siempre. Nadie elige el modelo en pantalla.
+ * OpenAI queda de reserva; sin ella, todo sigue yendo a OpenAI como siempre. Si hay clave de Google, su IA entra la
+ * última, cuando las demás no pueden. Nadie elige el modelo en pantalla.
  */
 export const NO_AI_KEY = 'Falta la clave de la inteligencia artificial: pon la de Claude o la de OpenAI en Configuración → Integraciones.';
-/** ¿Hay alguna IA con la que escribir (Claude u OpenAI)? */
-export function hasTextAi(): boolean { return !!(anthropicKey() || openaiKey()); }
+/** ¿Hay alguna IA con la que escribir (Claude, OpenAI o la de apoyo de Google)? */
+export function hasTextAi(): boolean { return !!(anthropicKey() || openaiKey() || googleAiKey()); }
 
 /** Quita lo que solo entiende Claude antes de preguntar a otra IA. */
 export function plainBody(body: any): any {
@@ -47,10 +48,11 @@ export interface TextAsk {
 
 /** Consulta suelta (ficha, informes, borradores…). Devuelve la respuesta en forma de chat o lanza con el motivo. */
 export async function askText(o: TextAsk): Promise<any> {
-  const models = [...(anthropicKey() ? [CLAUDE_MODEL] : []), ...(openaiKey() || !anthropicKey() ? o.openai.map(x => x.model) : [])];
+  const models = [...(anthropicKey() ? [CLAUDE_MODEL] : []), ...(openaiKey() || !(anthropicKey() || googleAiKey()) ? o.openai.map(x => x.model) : []), ...googleBackup()];
   const out = await askInOrder(model => ({
     model, messages: o.messages, ...(o.response_format ? { response_format: o.response_format } : {}),
-    ...(isClaudeModel(model) ? agentModelParams(model, o.max, o.effort) : o.openai.find(x => x.model === model)?.params ?? {}),
+    // Al de Google siempre se le dice el tope (`max`): sin él la respuesta saldría cortada.
+    ...(isClaudeModel(model) || /^gemini-/.test(model) ? agentModelParams(model, o.max, o.effort) : o.openai.find(x => x.model === model)?.params ?? {}),
   }), { models, timeout: o.timeout, warn: o.warn });
   if (!out.res) throw new Error(out.reason);
   return { ...out.res.data, model: out.res.data?.model ?? out.model };

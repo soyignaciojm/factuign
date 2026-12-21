@@ -92,6 +92,10 @@ export class ProspectingController {
   @Post('leads/:id/sequence/stop')
   stopSequence(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.seq.stop(u.tenantId, id); }
 
+  /** «No era una respuesta»: el negocio vuelve a la campaña por donde iba. */
+  @Post('leads/:id/sequence/resume')
+  resumeSequence(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.seq.resumeLead(u.tenantId, id, u.email ?? ''); }
+
   @Post('leads/:id/wa-consent')
   waConsent(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) { return this.seq.setWaConsent(u.tenantId, id, body?.on !== false, u.email ?? ''); }
 }

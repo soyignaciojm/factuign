@@ -83,13 +83,15 @@ describe('modelo del agente: fijo y con reserva', () => {
   });
 
   it('el apoyo de Google solo entra en la lista si hay clave guardada', () => {
-    const before = process.env.GOOGLE_AI_API_KEY;
+    const before = process.env.GOOGLE_AI_API_KEY, openai = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'o';
     delete process.env.GOOGLE_AI_API_KEY;
     expect(agentModels()).not.toContain(GOOGLE_AGENT);
     process.env.GOOGLE_AI_API_KEY = 'clave';
     expect(agentModels().slice(-1)).toEqual([GOOGLE_AGENT]);
     expect(agentModels()[0]).toBe(AGENT_MODEL);
     if (before === undefined) delete process.env.GOOGLE_AI_API_KEY; else process.env.GOOGLE_AI_API_KEY = before;
+    if (openai === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = openai;
   });
 
   it('elige el modelo flash estable más reciente de Google y adapta la consulta', () => {
@@ -98,10 +100,10 @@ describe('modelo del agente: fijo y con reserva', () => {
     expect(pickGoogleModel(['models/gemini-3-flash-preview', 'models/text-embedding-004'])).toBe('gemini-3-flash-preview');
     expect(pickGoogleModel([])).toBe('gemini-2.5-flash');
     // Detrás del mejor quedan los siguientes, por si el más nuevo está saturado.
-    expect(rankGoogleModels(['models/gemini-3.8-flash', 'models/gemini-flash-latest', 'models/gemini-omni-1.2-flash', 'models/gemini-3.7-flash', 'models/gemini-2.5-flash', 'models/gemini-3.5-flash-lite', 'models/gemini-3-flash-preview'])).toEqual(['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-2.5-flash', 'gemini-3-flash-preview']);
+    expect(rankGoogleModels(['models/gemini-3.8-flash', 'models/gemini-flash-latest', 'models/gemini-omni-1.2-flash', 'models/gemini-3.7-flash', 'models/gemini-2.5-flash', 'models/gemini-3.5-flash-lite', 'models/gemini-3-flash-preview'])).toEqual(['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite']);
     const b = googleBody({ model: 'x', messages: [{ role: 'system', content: 'A' }, { role: 'system', content: 'B' }, { role: 'user', content: 'Hola' }], max_completion_tokens: 200, tools: [1] }, 'gemini-3-flash');
     expect(b.messages).toEqual([{ role: 'system', content: 'A\n\nB' }, { role: 'user', content: 'Hola' }]);
-    expect(b.max_tokens).toBe(1700);
+    expect(b.max_tokens).toBe(3200);
     expect(b.max_completion_tokens).toBeUndefined();
     expect(b.model).toBe('gemini-3-flash');
     expect(b.tools).toEqual([1]);

@@ -162,7 +162,7 @@ export default function AiCreditCard({ claude, google, onSaved }: { claude?: Key
           <p className="font-semibold text-sm text-gray-900 flex items-center gap-1.5"><ShieldCheck size={15} className="text-gray-400"/> IA de apoyo (Google)</p>
           <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${google?.configured ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{google?.configured ? 'Configurada' : 'Sin configurar'}</span>
         </div>
-        <p className="text-xs text-gray-500 mt-1">Si {claude?.configured ? 'Claude y OpenAI se quedan' : 'OpenAI se queda'} sin crédito o {claude?.configured ? 'dejan' : 'deja'} de responder, el agente de WhatsApp y del chat de la web contesta con la IA de Google en vez de quedarse callado. Solo se usa en ese caso.{google?.key_preview ? ` Clave guardada: ${google.key_preview}` : ''}</p>
+        <p className="text-xs text-gray-500 mt-1">Si {claude?.configured ? 'Claude y OpenAI se quedan' : 'OpenAI se queda'} sin crédito o {claude?.configured ? 'dejan' : 'deja'} de responder, sigue la IA de Google: contesta a los clientes, escribe las fichas, los informes, los borradores y las campañas, y pasa a texto las notas de voz. Solo se usa en ese caso.{google?.key_preview ? ` Clave guardada: ${google.key_preview}` : ''}</p>
         <div className="flex gap-2 mt-2 flex-wrap">
           <label className="sr-only" htmlFor="google-ai-key">Clave de Google AI</label>
           <input id="google-ai-key" className="input flex-1 min-w-[220px]" type="password" autoComplete="off" placeholder={google?.configured ? 'Pega aquí una clave nueva para cambiarla' : 'Clave de Google AI Studio'} value={gkey} onChange={e => setGkey(e.target.value)}/>

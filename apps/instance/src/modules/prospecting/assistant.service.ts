@@ -9,7 +9,7 @@ import { ProspectingService } from './prospecting.service';
 import { trackAi } from '../costs/track';
 import { suppressedReason, type Suppressed } from './prospecting.util';
 import { askInOrder, hasTextAi, NO_AI_KEY } from '../whatsapp/ai-ask';
-import { agentModelParams, textModels } from '../whatsapp/agent-model.util';
+import { agentModelParams, agentModels } from '../whatsapp/agent-model.util';
 import { activeProducts, findProduct } from '../whatsapp/agent-products';
 import { agentRule } from '../whatsapp/agent-rules';
 import { webSignals, segmentOf, signalDetail, safeWebUrl, isPublicIp, NO_WEB, SEGMENTS, type WebSignals } from './web-signals.util';
@@ -112,7 +112,7 @@ export class ProspectingAssistantService {
       job.step = round === 0 ? 'Pensando…' : job.step;
       const out = await askInOrder(model => ({
         model, messages: convo, tools: TOOLS, tool_choice: 'auto', cache_loop: true, ...agentModelParams(model, 4500, 'medium'), ...(/^(gpt-[5-9]|o\d|claude)/.test(model) ? {} : { temperature: 0.5 }),
-      }), { models: textModels(), timeout: 180000, warn: t => this.logger.warn(t) });
+      }), { models: agentModels(), timeout: 180000, warn: t => this.logger.warn(t) });
       if (!out.res) throw new Error(`La inteligencia artificial no responde (${out.reason}).`);
       trackAi({ kind: 'prospeccion_correos', model: out.res.data?.model ?? out.model, usage: out.res.data?.usage, tenantId, searchId: state.brief?.search_id });
       const msg = out.res.data?.choices?.[0]?.message ?? {};
