@@ -17,7 +17,7 @@ interface Data extends CostsExtra { ready: boolean; totals: CostTotal[]; ai_per_
 export const CHANNELS: Record<string, { label: string; unit: string; Icon: any }> = {
   whatsapp: { label: 'Agente en WhatsApp', unit: 'consultas a la IA', Icon: Bot },
   web: { label: 'Agente en el chat de la web', unit: 'consultas a la IA', Icon: Globe },
-  correos: { label: 'Correos (borradores de respuesta)', unit: 'borradores', Icon: Mail },
+  correos: { label: 'Correos (borradores y comprobar si piden información)', unit: 'usos', Icon: Mail },
   informes: { label: 'Informes de reunión', unit: 'informes', Icon: FileText },
   campanas: { label: 'Análisis de campañas', unit: 'análisis', Icon: Megaphone },
   prospeccion: { label: 'Prospección (buscar, puntuar y crear correos)', unit: 'usos', Icon: Radar },

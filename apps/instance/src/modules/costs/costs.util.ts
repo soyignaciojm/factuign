@@ -171,7 +171,7 @@ export function prospectingBreakdown(rows: CostRow[]) {
 export function channelOf(r: Pick<CostRow, 'source' | 'kind' | 'conversation_id'>, webConversations: Set<string>): CostChannel {
   if (r.source === 'whatsapp') return 'plantillas';
   if (r.source === 'apify' || PROSPECTING_KINDS.includes(r.kind)) return 'prospeccion';
-  if (r.kind === 'correo') return 'correos';
+  if (r.kind === 'correo' || r.kind === 'correo_filtro') return 'correos';
   if (r.kind === 'informe') return 'informes';
   if (r.kind === 'campana') return 'campanas';
   if (r.conversation_id) return webConversations.has(r.conversation_id) ? 'web' : 'whatsapp';

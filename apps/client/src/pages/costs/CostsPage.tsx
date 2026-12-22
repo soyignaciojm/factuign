@@ -27,6 +27,7 @@ const KIND: Record<string, string> = {
   'ai|audio': 'Pasar a texto las notas de voz',
   'ai|conocimiento': 'Buscar en la base de conocimiento',
   'ai|correo': 'Borradores de respuesta a correos',
+  'ai|correo_filtro': 'Correos: comprobar si piden información (antes del borrador)',
   'ai|informe': 'Informes de reunión',
   'ai|campana': 'Análisis de campañas',
   'apify|prospeccion_busqueda': 'Prospección: buscar negocios (Apify)',
